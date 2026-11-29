@@ -1,0 +1,115 @@
+---
+export const prerender = false;
+
+if (!import.meta.env.DEV) {
+  return new Response(null, { status: 404 });
+}
+
+let conectado = false;
+let cantidad = 0;
+
+try {
+  const { supabase } = await import("../lib/supabase.server");
+
+  const { count, error } = await supabase.from("semestres").select("*", {
+    count: "exact",
+    head: true,
+  });
+
+  if (error) {
+    throw error;
+  }
+
+  conectado = true;
+  cantidad = count ?? 0;
+} catch (error) {
+  console.error("Error de conexión SIMRA:", error);
+  Astro.response.status = 503;
+}
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SIMRA | Conexión</title>
+  </head>
+
+  <body>
+    <main>
+      <h1>SIMRA</h1>
+
+      <p>Sistema de Monitoreo y Remuneraciones Académicas</p>
+
+      <section class:list={["resultado", conectado ? "exito" : "error"]}>
+        <h2>{conectado ? "Conexión exitosa" : "Error de conexión"}</h2>
+
+        <p>
+          {conectado
+            ? "Astro está conectado correctamente con Supabase."
+            : "No se pudo establecer la conexión."}
+        </p>
+
+        {conectado && (
+          <div>
+            <hr />
+            <p>Base de datos: PostgreSQL</p>
+            <p>Tabla consultada: semestres</p>
+            <p>Registros encontrados: {cantidad}</p>
+          </div>
+        )}
+      </section>
+
+      <footer>SIMRA - Fase 1 | Prueba de conexión</footer>
+    </main>
+  </body>
+</html>
+
+<style>
+  body {
+    margin: 0;
+    background: #f1f5f9;
+    font-family: Arial, sans-serif;
+    color: #1e293b;
+  }
+
+  main {
+    max-width: 650px;
+    margin: 80px auto;
+    padding: 32px;
+    background: white;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px #0000000d;
+  }
+
+  h1 {
+    color: #1e40af;
+    font-size: 36px;
+    margin: 0;
+  }
+
+  .resultado {
+    margin-top: 28px;
+    padding: 24px;
+    border-radius: 10px;
+  }
+
+  .exito {
+    background: #f0fdf4;
+    border: 1px solid #86efac;
+    color: #166534;
+  }
+
+  .error {
+    background: #fef2f2;
+    border: 1px solid #fca5a5;
+    color: #991b1b;
+  }
+
+  footer {
+    margin-top: 30px;
+    font-size: 13px;
+    color: #64748b;
+  }
+</style>
