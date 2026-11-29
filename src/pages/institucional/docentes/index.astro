@@ -1,0 +1,398 @@
+---
+export const prerender = false;
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import Button from "../../../components/ui/Button.astro";
+import Alert from "../../../components/ui/Alert.astro";
+import type { Docente, TipoContrato } from "../../../types/docente";
+
+if (!import.meta.env.DEV)
+  return new Response("Acceso no disponible", { status: 403 });
+Astro.response.headers.set("Cache-Control", "no-store");
+let docentes: Docente[] = [];
+let contratos: TipoContrato[] = [];
+let error = "";
+let cargaCorrecta = false;
+let valores = {
+  id: "",
+  nombres: "",
+  apellidos: "",
+  correo: "",
+  celular: "",
+  contratos: [] as string[],
+};
+const post = Astro.request.method === "POST";
+const guardado = Astro.url.searchParams.get("guardado");
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+try {
+  const servicio = await import("../../../services/docentes.server");
+  contratos = await servicio.listarTiposContrato();
+  if (post) {
+    const f = await Astro.request.formData();
+    const texto = (k: string) => String(f.get(k) ?? "").trim();
+    valores = {
+      id: texto("id"),
+      nombres: texto("nombres").replace(/\s+/g, " "),
+      apellidos: texto("apellidos").replace(/\s+/g, " "),
+      correo: texto("correo"),
+      celular: texto("celular"),
+      contratos: [...new Set(f.getAll("contratos").map(String))],
+    };
+    if (valores.id && !uuid.test(valores.id)) error = "Identificador inválido.";
+    else if (
+      !valores.nombres ||
+      !valores.apellidos ||
+      valores.nombres.length > 150 ||
+      valores.apellidos.length > 150
+    )
+      error = "Ingresa nombres y apellidos válidos (hasta 150 caracteres).";
+    else if (
+      valores.correo &&
+      (valores.correo.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valores.correo))
+    )
+      error = "El correo no es válido.";
+    else if (
+      valores.celular &&
+      (valores.celular.length > 25 ||
+        !/^[0-9+\s()-]+$/.test(valores.celular) ||
+        valores.celular.replace(/\D/g, "").length < 7)
+    )
+      error = "El celular no es válido.";
+    else if (
+      !valores.contratos.length ||
+      valores.contratos.some((id) => !contratos.some((c) => c.id === id))
+    )
+      error = "Selecciona al menos un tipo de contrato válido.";
+    else {
+      try {
+        await servicio.guardarDocente(valores.id || null, {
+          nombres: valores.nombres,
+          apellidos: valores.apellidos,
+          correo: valores.correo || null,
+          celular: valores.celular || null,
+          contratos: valores.contratos,
+        });
+        return Astro.redirect(
+          "/institucional/docentes?guardado=" +
+            (valores.id ? "editado" : "creado"),
+          303,
+        );
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        error =
+          code === "23503"
+            ? "No se puede retirar un contrato utilizado en una asignación."
+            : code === "P0002"
+              ? "El docente ya no existe."
+              : "No se pudo guardar el docente.";
+        console.error("Error guardando docente:", code);
+      }
+    }
+    if (error) Astro.response.status = 400;
+  }
+  docentes = await servicio.listarDocentes();
+  cargaCorrecta = true;
+} catch (e) {
+  error = "No se pudo cargar la información de docentes.";
+  Astro.response.status = 503;
+  console.error("Error consultando docentes:", (e as { code?: string }).code);
+}
+const mapa = new Map(contratos.map((c) => [c.id, c.nombre]));
+const campo =
+  "w-full rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm";
+---
+
+<AdminLayout
+  titulo="Docentes"
+  seccion="Institucional"
+  descripcion="Registro y administración de docentes."
+>
+  <div class="mx-auto max-w-7xl space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-slate-900">Docentes</h1>
+        <p class="mt-1 text-sm text-slate-500">
+          Administra los docentes y sus tipos de contrato.
+        </p>
+      </div>
+      <Button id="nuevo-docente" disabled={!cargaCorrecta || !contratos.length}>
+        + Nuevo docente
+      </Button>
+    </div>
+    {guardado === "creado" && (
+      <Alert tipo="success" mensaje="Docente registrado correctamente." />
+    )}
+    {guardado === "editado" && (
+      <Alert tipo="success" mensaje="Docente actualizado correctamente." />
+    )}
+    {error && <Alert tipo="error" mensaje={error} />}
+    {cargaCorrecta && !contratos.length && (
+      <Alert tipo="warning" mensaje="No hay tipos de contrato registrados." />
+    )}
+    <section class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div class="grid gap-4 border-b border-slate-200 p-5 md:grid-cols-2">
+        <div>
+          <label for="buscador" class="mb-2 block text-sm font-medium">
+            Buscar docente
+          </label>
+          <input
+            id="buscador"
+            type="search"
+            class={campo}
+            placeholder="Nombres, apellidos o correo..."
+          />
+        </div>
+        <div>
+          <label for="filtro-contrato" class="mb-2 block text-sm font-medium">
+            Tipo de contrato
+          </label>
+          <select id="filtro-contrato" class={campo}>
+            <option value="">Todos los contratos</option>
+            {contratos.map((c) => (
+              <option value={c.id}>{c.nombre}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-50 text-slate-600">
+            <tr>
+              {[
+                "Apellidos y nombres",
+                "Correo",
+                "Celular",
+                "Tipos de contrato",
+                "Acciones",
+              ].map((t) => (
+                <th scope="col" class="px-5 py-4 font-semibold">
+                  {t}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            {docentes.map((d) => (
+              <tr
+                data-fila
+                data-busqueda={`${d.apellidos} ${d.nombres} ${d.nombres} ${d.apellidos} ${d.correo || ""}`}
+                data-contratos={d.contratos.join(",")}
+                class="hover:bg-slate-50"
+              >
+                <td class="px-5 py-4 font-medium">
+                  {d.apellidos}, {d.nombres}
+                </td>
+                <td class="px-5 py-4">{d.correo || "—"}</td>
+                <td class="px-5 py-4 whitespace-nowrap">{d.celular || "—"}</td>
+                <td class="px-5 py-4">
+                  <div class="flex flex-wrap gap-1">
+                    {d.contratos.map((id) => (
+                      <span class="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">
+                        {mapa.get(id) || "No disponible"}
+                      </span>
+                    ))}
+                    {!d.contratos.length && "Sin contrato"}
+                  </div>
+                </td>
+                <td class="px-5 py-4">
+                  <button
+                    type="button"
+                    data-editar={JSON.stringify(d)}
+                    class="font-medium text-blue-600 hover:underline"
+                  >
+                    Editar
+                  </button>
+                </td>
+              </tr>
+            ))}
+            <tr id="sin-resultados" hidden={docentes.length > 0}>
+              <td colspan="5" class="px-5 py-12 text-center text-slate-500">
+                {cargaCorrecta
+                  ? "No se encontraron docentes."
+                  : "No se pudo cargar la información."}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div
+        class="border-t border-slate-200 px-5 py-4 text-sm text-slate-500"
+        id="contador"
+      >
+        {docentes.length} registro(s)
+      </div>
+    </section>
+  </div>
+  <dialog
+    id="modal-docente"
+    aria-labelledby="titulo-modal"
+    data-error={post && error && cargaCorrecta ? "true" : "false"}
+    class="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-black/40"
+  >
+    <form method="POST" class="space-y-5 p-6" id="form-docente">
+      <h2 id="titulo-modal" class="text-xl font-bold">
+        {valores.id ? "Editar docente" : "Nuevo docente"}
+      </h2>
+      {post && error && (
+        <div id="error-modal">
+          <Alert tipo="error" mensaje={error} />
+        </div>
+      )}
+      <input type="hidden" name="id" value={valores.id} />
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label for="nombres" class="mb-2 block text-sm font-medium">
+            Nombres *
+          </label>
+          <input
+            id="nombres"
+            name="nombres"
+            required
+            maxlength="150"
+            value={valores.nombres}
+            class={campo}
+          />
+        </div>
+        <div>
+          <label for="apellidos" class="mb-2 block text-sm font-medium">
+            Apellidos *
+          </label>
+          <input
+            id="apellidos"
+            name="apellidos"
+            required
+            maxlength="150"
+            value={valores.apellidos}
+            class={campo}
+          />
+        </div>
+        <div>
+          <label for="correo" class="mb-2 block text-sm font-medium">
+            Correo electrónico
+          </label>
+          <input
+            id="correo"
+            name="correo"
+            type="email"
+            maxlength="254"
+            value={valores.correo}
+            class={campo}
+          />
+        </div>
+        <div>
+          <label for="celular" class="mb-2 block text-sm font-medium">
+            Celular
+          </label>
+          <input
+            id="celular"
+            name="celular"
+            type="tel"
+            maxlength="25"
+            value={valores.celular}
+            class={campo}
+          />
+        </div>
+      </div>
+      <fieldset class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+        <legend class="px-1 font-medium">Tipos de contrato *</legend>
+        <p class="mb-3 text-xs text-slate-500">
+          Puedes seleccionar más de uno.
+        </p>
+        <div class="flex flex-wrap gap-4">
+          {contratos.map((c) => (
+            <label class="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="contratos"
+                value={c.id}
+                checked={valores.contratos.includes(c.id)}
+                class="size-4 accent-blue-600"
+              />
+              {c.nombre}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div class="flex justify-end gap-3 border-t border-slate-200 pt-5">
+        <Button id="cancelar-docente" variant="secondary">
+          Cancelar
+        </Button>
+        <Button type="submit" disabled={!cargaCorrecta || !contratos.length}>
+          Guardar docente
+        </Button>
+      </div>
+    </form>
+  </dialog>
+  <script>
+    import type { Docente } from "../../../types/docente";
+    const modal = document.querySelector<HTMLDialogElement>("#modal-docente");
+    const form = document.querySelector<HTMLFormElement>("#form-docente");
+    const titulo = document.getElementById("titulo-modal");
+    function abrir(d?: Docente) {
+      if (!form || !modal) return;
+      for (const k of [
+        "id",
+        "nombres",
+        "apellidos",
+        "correo",
+        "celular",
+      ] as const) {
+        const input = form.elements.namedItem(k) as HTMLInputElement;
+        input.value = d?.[k] || "";
+      }
+      form
+        .querySelectorAll<HTMLInputElement>('input[name="contratos"]')
+        .forEach((c) => {
+          c.checked = d?.contratos.includes(c.value) ?? false;
+        });
+      if (titulo) titulo.textContent = d ? "Editar docente" : "Nuevo docente";
+      const aviso = document.getElementById("error-modal");
+      if (aviso) aviso.hidden = true;
+      modal.showModal();
+    }
+    document
+      .getElementById("nuevo-docente")
+      ?.addEventListener("click", () => abrir());
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-editar]")
+      .forEach((b) =>
+        b.addEventListener("click", () =>
+          abrir(JSON.parse(b.dataset.editar || "{}") as Docente),
+        ),
+      );
+    document
+      .getElementById("cancelar-docente")
+      ?.addEventListener("click", () => modal?.close());
+    const buscador = document.querySelector<HTMLInputElement>("#buscador");
+    const filtro =
+      document.querySelector<HTMLSelectElement>("#filtro-contrato");
+    const normalizar = (s: string) =>
+      s
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+    function filtrar() {
+      let n = 0;
+      document
+        .querySelectorAll<HTMLTableRowElement>("[data-fila]")
+        .forEach((f) => {
+          const visible =
+            normalizar(f.dataset.busqueda || "").includes(
+              normalizar(buscador?.value || ""),
+            ) &&
+            (!filtro?.value ||
+              (f.dataset.contratos || "").split(",").includes(filtro.value));
+          f.hidden = !visible;
+          if (visible) n++;
+        });
+      const vacio = document.getElementById("sin-resultados");
+      if (vacio) vacio.hidden = n > 0;
+      const contador = document.getElementById("contador");
+      if (contador) contador.textContent = `${n} registro(s)`;
+    }
+    buscador?.addEventListener("input", filtrar);
+    filtro?.addEventListener("change", filtrar);
+    if (modal?.dataset.error === "true") modal.showModal();
+  </script>
+</AdminLayout>
