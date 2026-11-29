@@ -1,1 +1,31 @@
 @import "tailwindcss";
+
+@theme {
+    --color-simra-primary: #2563eb;
+    --color-simra-sidebar: #14243a;
+    --color-simra-background: #f4f6fa;
+}
+
+html {
+    font-family: "Segoe UI", Arial, sans-serif;
+}
+
+body {
+    margin: 0;
+}
+
+button:not(:disabled) {
+    cursor: pointer;
+}
+
+input,
+select,
+textarea,
+button {
+    font: inherit;
+}
+
+::selection {
+    background: #dbeafe;
+    color: #1e3a8a;
+}

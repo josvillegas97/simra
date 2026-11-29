@@ -1,0 +1,367 @@
+---
+export const prerender = false;
+
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import Button from "../../../components/ui/Button.astro";
+import Alert from "../../../components/ui/Alert.astro";
+
+import type { Semestre } from "../../../types/semestre";
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", { status: 403 });
+}
+
+let semestres: Semestre[] = [];
+let mensajeError = "";
+
+let valores = {
+  id: "",
+  codigo: "",
+  inicio: "",
+  fin: "",
+};
+
+const guardado = Astro.url.searchParams.get("guardado");
+
+try {
+  const { listarSemestres, crearSemestre, actualizarSemestre } =
+    await import("../../../services/semestres.server");
+
+  if (Astro.request.method === "POST") {
+    const formulario = await Astro.request.formData();
+
+    valores = {
+      id: String(formulario.get("id") ?? "").trim(),
+      codigo: String(formulario.get("codigo") ?? "").trim(),
+      inicio: String(formulario.get("inicio") ?? ""),
+      fin: String(formulario.get("fin") ?? ""),
+    };
+
+    if (!/^\d{4}-[12]$/.test(valores.codigo)) {
+      mensajeError = "El código debe tener el formato 2027-1 o 2027-2.";
+    } else if (valores.inicio && valores.fin && valores.fin < valores.inicio) {
+      mensajeError = "La fecha final no puede ser anterior a la inicial.";
+    } else if (
+      valores.id &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        valores.id,
+      )
+    ) {
+      mensajeError = "El identificador del semestre no es válido.";
+    } else {
+      const datos = {
+        codigo: valores.codigo,
+        inicio: valores.inicio || null,
+        fin: valores.fin || null,
+      };
+
+      try {
+        if (valores.id) {
+          await actualizarSemestre(valores.id, datos);
+
+          return Astro.redirect(
+            "/institucional/semestres?guardado=editado",
+            303,
+          );
+        }
+
+        await crearSemestre(datos);
+
+        return Astro.redirect("/institucional/semestres?guardado=creado", 303);
+      } catch (error) {
+        const codigoError = (error as { code?: string }).code;
+
+        if (codigoError === "23505") {
+          mensajeError = "Ya existe un semestre con ese código.";
+        } else if (codigoError === "23514") {
+          mensajeError = "Los datos no cumplen las restricciones.";
+        } else {
+          mensajeError = "No se pudo guardar el semestre.";
+          console.error("Error guardando semestre:", codigoError);
+        }
+      }
+    }
+
+    if (mensajeError) {
+      Astro.response.status = 400;
+    }
+  }
+
+  semestres = await listarSemestres();
+} catch (error) {
+  mensajeError = "No se pudo consultar la información de semestres.";
+  Astro.response.status = 503;
+  console.error(
+    "Error consultando semestres:",
+    (error as { code?: string }).code,
+  );
+}
+
+function formatearFecha(fecha: string | null) {
+  if (!fecha) return "Sin definir";
+
+  const [anio, mes, dia] = fecha.split("-");
+
+  return `${dia}/${mes}/${anio}`;
+}
+---
+
+<AdminLayout
+  titulo="Semestres académicos"
+  seccion="Institucional"
+  descripcion="Registro y administración de periodos académicos."
+>
+  <div class="mx-auto max-w-7xl space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-slate-900">Semestres académicos</h1>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Registra y administra los periodos académicos de SIMRA.
+        </p>
+      </div>
+
+      <Button id="nuevo-semestre">+ Nuevo semestre</Button>
+    </div>
+
+    {guardado === "creado" && (
+      <Alert tipo="success" mensaje="Semestre registrado correctamente." />
+    )}
+
+    {guardado === "editado" && (
+      <Alert tipo="success" mensaje="Semestre actualizado correctamente." />
+    )}
+
+    {mensajeError && <Alert tipo="error" mensaje={mensajeError} />}
+
+    <section
+      class="overflow-hidden rounded-xl
+                    border border-slate-200 bg-white"
+    >
+      <div class="border-b border-slate-200 p-5">
+        <label for="buscador" class="mb-2 block text-sm font-medium">
+          Buscar semestre
+        </label>
+
+        <input
+          id="buscador"
+          type="search"
+          placeholder="Ejemplo: 2027-1"
+          class="w-full rounded-lg border border-slate-300
+                 px-4 py-2.5 text-sm sm:max-w-xs"
+        />
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full whitespace-nowrap text-left text-sm">
+          <thead class="bg-slate-50 text-slate-600">
+            <tr>
+              <th class="px-5 py-4 font-semibold">Semestre</th>
+              <th class="px-5 py-4 font-semibold">Fecha de inicio</th>
+              <th class="px-5 py-4 font-semibold">Fecha de fin</th>
+              <th class="px-5 py-4 font-semibold">Acciones</th>
+            </tr>
+          </thead>
+
+          <tbody id="tabla-semestres" class="divide-y divide-slate-100">
+            {semestres.map((semestre) => (
+              <tr
+                data-fila
+                data-busqueda={semestre.codigo.toLowerCase()}
+                class="hover:bg-slate-50"
+              >
+                <td class="px-5 py-4 font-semibold">{semestre.codigo}</td>
+
+                <td class="px-5 py-4 text-slate-600">
+                  {formatearFecha(semestre.inicio)}
+                </td>
+
+                <td class="px-5 py-4 text-slate-600">
+                  {formatearFecha(semestre.fin)}
+                </td>
+
+                <td class="px-5 py-4">
+                  <button
+                    type="button"
+                    data-editar
+                    data-id={semestre.id}
+                    data-codigo={semestre.codigo}
+                    data-inicio={semestre.inicio || ""}
+                    data-fin={semestre.fin || ""}
+                    class="font-medium text-blue-600 hover:underline"
+                  >
+                    Editar
+                  </button>
+                </td>
+              </tr>
+            ))}
+
+            <tr id="sin-resultados" hidden={semestres.length > 0}>
+              <td colspan="4" class="px-5 py-12 text-center text-slate-500">
+                No se encontraron semestres.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="border-t border-slate-200 px-5 py-4">
+        <p id="contador" class="text-sm text-slate-500">
+          {semestres.length} registro(s)
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <dialog
+    id="modal-semestre"
+    data-error={
+      mensajeError && Astro.request.method === "POST" ? "true" : "false"
+    }
+    aria-labelledby="titulo-modal"
+    class="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl
+           border border-slate-200 bg-white p-0
+           shadow-xl backdrop:bg-black/40"
+  >
+    <form method="POST" class="space-y-5 p-6">
+      <h2 id="titulo-modal" class="text-xl font-bold">
+        Nuevo semestre
+      </h2>
+
+      {mensajeError && Astro.request.method === "POST" && (
+        <Alert tipo="error" mensaje={mensajeError} />
+      )}
+
+      <input type="hidden" name="id" id="semestre-id" value={valores.id} />
+
+      <div>
+        <label for="codigo" class="mb-2 block text-sm font-medium">
+          Código del semestre *
+        </label>
+
+        <input
+          id="codigo"
+          name="codigo"
+          type="text"
+          required
+          maxlength="6"
+          pattern="[0-9]{4}-[12]"
+          value={valores.codigo}
+          placeholder="2027-1"
+          class="w-full rounded-lg border border-slate-300 px-4 py-2.5"
+        />
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label for="inicio" class="mb-2 block text-sm font-medium">
+            Fecha de inicio
+          </label>
+
+          <input
+            id="inicio"
+            name="inicio"
+            type="date"
+            value={valores.inicio}
+            class="w-full rounded-lg border border-slate-300 px-3 py-2.5"
+          />
+        </div>
+
+        <div>
+          <label for="fin" class="mb-2 block text-sm font-medium">
+            Fecha de fin
+          </label>
+
+          <input
+            id="fin"
+            name="fin"
+            type="date"
+            value={valores.fin}
+            class="w-full rounded-lg border border-slate-300 px-3 py-2.5"
+          />
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-3 border-t border-slate-200 pt-5">
+        <Button id="cancelar-semestre" variant="secondary">
+          Cancelar
+        </Button>
+
+        <Button type="submit">Guardar semestre</Button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const modal = document.querySelector<HTMLDialogElement>("#modal-semestre");
+    const titulo = document.getElementById("titulo-modal");
+
+    const campoId = document.querySelector<HTMLInputElement>("#semestre-id");
+    const codigo = document.querySelector<HTMLInputElement>("#codigo");
+    const inicio = document.querySelector<HTMLInputElement>("#inicio");
+    const fin = document.querySelector<HTMLInputElement>("#fin");
+
+    document.getElementById("nuevo-semestre")?.addEventListener("click", () => {
+      if (campoId) campoId.value = "";
+      if (codigo) codigo.value = "";
+      if (inicio) inicio.value = "";
+      if (fin) fin.value = "";
+
+      if (titulo) titulo.textContent = "Nuevo semestre";
+
+      modal?.showModal();
+    });
+
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-editar]")
+      .forEach((boton) => {
+        boton.addEventListener("click", () => {
+          if (campoId) campoId.value = boton.dataset.id || "";
+          if (codigo) codigo.value = boton.dataset.codigo || "";
+          if (inicio) inicio.value = boton.dataset.inicio || "";
+          if (fin) fin.value = boton.dataset.fin || "";
+
+          if (titulo) titulo.textContent = "Editar semestre";
+
+          modal?.showModal();
+        });
+      });
+
+    document
+      .getElementById("cancelar-semestre")
+      ?.addEventListener("click", () => {
+        modal?.close();
+      });
+
+    const buscador = document.querySelector<HTMLInputElement>("#buscador");
+
+    buscador?.addEventListener("input", () => {
+      const texto = buscador.value.trim().toLowerCase();
+      let visibles = 0;
+
+      document
+        .querySelectorAll<HTMLTableRowElement>("[data-fila]")
+        .forEach((fila) => {
+          const coincide = (fila.dataset.busqueda || "").includes(texto);
+
+          fila.hidden = !coincide;
+
+          if (coincide) visibles++;
+        });
+
+      const sinResultados = document.getElementById("sin-resultados");
+      const contador = document.getElementById("contador");
+
+      if (sinResultados) sinResultados.hidden = visibles > 0;
+      if (contador) contador.textContent = `${visibles} registro(s)`;
+    });
+
+    if (modal?.dataset.error === "true") {
+      if (titulo && campoId?.value) {
+        titulo.textContent = "Editar semestre";
+      }
+
+      modal.showModal();
+    }
+  </script>
+</AdminLayout>

@@ -1,0 +1,167 @@
+---
+const pathname = Astro.url.pathname;
+
+const grupos = [
+  {
+    titulo: "Institucional",
+    opciones: [
+      {
+        nombre: "Semestres académicos",
+        ruta: "/institucional/semestres",
+        disponible: true,
+      },
+      {
+        nombre: "Facultades",
+        ruta: "/institucional/facultades",
+        disponible: false,
+      },
+      {
+        nombre: "Escuelas profesionales",
+        ruta: "/institucional/escuelas",
+        disponible: false,
+      },
+      {
+        nombre: "Docentes",
+        ruta: "/institucional/docentes",
+        disponible: false,
+      },
+      { nombre: "Cursos", ruta: "/institucional/cursos", disponible: false },
+      {
+        nombre: "Asignaciones docentes",
+        ruta: "/institucional/asignaciones",
+        disponible: false,
+      },
+    ],
+  },
+  {
+    titulo: "Económico",
+    opciones: [
+      {
+        nombre: "Tarifarios",
+        ruta: "/economico/tarifarios",
+        disponible: false,
+      },
+      {
+        nombre: "Remuneraciones",
+        ruta: "/economico/remuneraciones",
+        disponible: false,
+      },
+      {
+        nombre: "Control de pagos",
+        ruta: "/economico/pagos",
+        disponible: false,
+      },
+      {
+        nombre: "Presupuestos",
+        ruta: "/economico/presupuestos",
+        disponible: false,
+      },
+      { nombre: "Asesores", ruta: "/economico/asesores", disponible: false },
+      {
+        nombre: "Diseñadores y recursos",
+        ruta: "/economico/disenadores",
+        disponible: false,
+      },
+    ],
+  },
+  {
+    titulo: "Reportes",
+    opciones: [
+      {
+        nombre: "Costos por ciclo",
+        ruta: "/reportes/costos",
+        disponible: false,
+      },
+      {
+        nombre: "Pago a asesores",
+        ruta: "/reportes/asesores",
+        disponible: false,
+      },
+      {
+        nombre: "Diseñadores y recursos",
+        ruta: "/reportes/disenadores",
+        disponible: false,
+      },
+      {
+        nombre: "Consolidado financiero",
+        ruta: "/reportes/consolidado",
+        disponible: false,
+      },
+    ],
+  },
+];
+---
+
+<aside
+  id="sidebar"
+  class="fixed inset-y-0 left-0 z-40 flex w-64
+         -translate-x-full flex-col bg-[#14243a]
+         text-white transition-transform duration-200
+         lg:translate-x-0"
+>
+  <div class="border-b border-slate-700 px-6 py-6">
+    <div class="flex items-center gap-3">
+      <div
+        class="flex h-10 w-10 items-center justify-center
+                  rounded-lg bg-blue-600 text-2xl font-bold"
+      >
+        S
+      </div>
+
+      <div>
+        <h1 class="text-xl font-bold tracking-wide">SIMRA</h1>
+        <p class="text-xs text-slate-400">Gestión académica y económica</p>
+      </div>
+    </div>
+  </div>
+
+  <nav class="flex-1 overflow-y-auto px-3 py-5">
+    {grupos.map((grupo) => (
+      <section class="mb-6">
+        <h2
+          class="mb-2 px-3 text-[11px] font-semibold
+                   uppercase tracking-widest text-slate-400"
+        >
+          {grupo.titulo}
+        </h2>
+
+        <div class="space-y-1">
+          {grupo.opciones.map((opcion) => {
+            const activa =
+              pathname === opcion.ruta ||
+              pathname.startsWith(opcion.ruta + "/");
+
+            return opcion.disponible ? (
+              <a
+                href={opcion.ruta}
+                aria-current={activa ? "page" : undefined}
+                class:list={[
+                  "block rounded-lg px-3 py-2.5 text-sm transition-colors",
+                  activa
+                    ? "bg-blue-600 font-medium text-white"
+                    : "text-slate-300 hover:bg-slate-700 hover:text-white",
+                ]}
+              >
+                {opcion.nombre}
+              </a>
+            ) : (
+              <span
+                aria-disabled="true"
+                title="Módulo pendiente de implementación"
+                class="block cursor-default rounded-lg
+                       px-3 py-2.5 text-sm text-slate-500"
+              >
+                {opcion.nombre}
+              </span>
+            );
+          })}
+        </div>
+      </section>
+    ))}
+  </nav>
+
+  <div class="border-t border-slate-700 px-6 py-4">
+    <p class="text-xs text-slate-400">SIMRA · v0.2.0-dev</p>
+    <p class="mt-1 text-xs text-slate-500">Entorno de desarrollo</p>
+  </div>
+</aside>

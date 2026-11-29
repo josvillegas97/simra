@@ -1,0 +1,77 @@
+---
+import "../styles/global.css";
+
+import Sidebar from "../components/navigation/Sidebar.astro";
+import Header from "../components/navigation/Header.astro";
+
+interface Props {
+  titulo: string;
+  seccion?: string;
+  descripcion?: string;
+}
+
+const { titulo, seccion = "Institucional", descripcion = "" } = Astro.props;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content={descripcion || titulo} />
+
+    <title>{titulo} | SIMRA</title>
+  </head>
+
+  <body class="min-h-screen bg-[#f4f6fa] text-slate-800">
+    <button
+      id="sidebar-overlay"
+      type="button"
+      aria-label="Cerrar menú"
+      class="fixed inset-0 z-30 hidden bg-black/40 lg:hidden"
+    ></button>
+
+    <Sidebar />
+
+    <div class="flex min-h-screen flex-col lg:ml-64">
+      <Header titulo={titulo} seccion={seccion} />
+
+      <main class="flex-1 p-4 sm:p-6 lg:p-8">
+        <slot />
+      </main>
+
+      <footer
+        class="border-t border-slate-200 bg-white
+                     px-6 py-4 text-xs text-slate-500"
+      >
+        SIMRA — Sistema de Monitoreo y Remuneraciones Académicas
+      </footer>
+    </div>
+
+    <script>
+      const sidebar = document.getElementById("sidebar");
+      const overlay = document.getElementById("sidebar-overlay");
+      const toggle = document.getElementById("menu-toggle");
+
+      function cambiarMenu(abierto: boolean) {
+        sidebar?.classList.toggle("-translate-x-full", !abierto);
+        overlay?.classList.toggle("hidden", !abierto);
+        toggle?.setAttribute("aria-expanded", String(abierto));
+      }
+
+      toggle?.addEventListener("click", () => {
+        const abierto = toggle.getAttribute("aria-expanded") === "true";
+
+        cambiarMenu(!abierto);
+      });
+
+      overlay?.addEventListener("click", () => cambiarMenu(false));
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          cambiarMenu(false);
+        }
+      });
+    </script>
+  </body>
+</html>
