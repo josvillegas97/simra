@@ -1,0 +1,367 @@
+---
+export const prerender = false;
+
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import Button from "../../../components/ui/Button.astro";
+import Alert from "../../../components/ui/Alert.astro";
+
+import type { Facultad } from "../../../types/facultad";
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", { status: 403 });
+}
+
+let facultades: Facultad[] = [];
+let mensajeError = "";
+
+let valores = {
+  id: "",
+  nombre: "",
+};
+
+const guardado = Astro.url.searchParams.get("guardado");
+
+try {
+  const { listarFacultades, crearFacultad, actualizarFacultad } =
+    await import("../../../services/facultades.server");
+
+  if (Astro.request.method === "POST") {
+    const formulario = await Astro.request.formData();
+
+    valores = {
+      id: String(formulario.get("id") ?? "").trim(),
+      nombre: String(formulario.get("nombre") ?? "")
+        .trim()
+        .replace(/\s+/g, " "),
+    };
+
+    if (valores.nombre.length < 3) {
+      mensajeError = "El nombre debe contener al menos 3 caracteres.";
+    } else if (valores.nombre.length > 150) {
+      mensajeError = "El nombre no puede superar los 150 caracteres.";
+    } else if (
+      valores.id &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        valores.id,
+      )
+    ) {
+      mensajeError = "El identificador de la facultad no es válido.";
+    } else {
+      try {
+        const datos = {
+          nombre: valores.nombre,
+        };
+
+        if (valores.id) {
+          await actualizarFacultad(valores.id, datos);
+
+          return Astro.redirect(
+            "/institucional/facultades?guardado=editado",
+            303,
+          );
+        }
+
+        await crearFacultad(datos);
+
+        return Astro.redirect("/institucional/facultades?guardado=creado", 303);
+      } catch (error) {
+        const codigoError = (error as { code?: string }).code;
+
+        if (codigoError === "23505") {
+          mensajeError = "Ya existe una facultad con ese nombre.";
+        } else {
+          mensajeError = "No se pudo guardar la facultad.";
+
+          console.error("Error guardando facultad:", codigoError);
+        }
+      }
+    }
+
+    if (mensajeError) {
+      Astro.response.status = 400;
+    }
+  }
+
+  facultades = await listarFacultades();
+} catch (error) {
+  mensajeError = "No se pudo consultar la información de facultades.";
+
+  Astro.response.status = 503;
+
+  console.error(
+    "Error consultando facultades:",
+    (error as { code?: string }).code,
+  );
+}
+---
+
+<AdminLayout
+  titulo="Facultades"
+  seccion="Institucional"
+  descripcion="Registro y administración de facultades."
+>
+  <div class="mx-auto max-w-7xl space-y-6">
+    <!-- Encabezado -->
+
+    <div
+      class="flex flex-wrap items-center
+                justify-between gap-4"
+    >
+      <div>
+        <h1 class="text-2xl font-bold text-slate-900">Facultades</h1>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Registra y administra las facultades de SIMRA.
+        </p>
+      </div>
+
+      <Button id="nueva-facultad">+ Nueva facultad</Button>
+    </div>
+
+    <!-- Mensajes -->
+
+    {guardado === "creado" && (
+      <Alert tipo="success" mensaje="Facultad registrada correctamente." />
+    )}
+
+    {guardado === "editado" && (
+      <Alert tipo="success" mensaje="Facultad actualizada correctamente." />
+    )}
+
+    {mensajeError && <Alert tipo="error" mensaje={mensajeError} />}
+
+    <!-- Tabla principal -->
+
+    <section
+      class="overflow-hidden rounded-xl
+                    border border-slate-200 bg-white"
+    >
+      <div class="border-b border-slate-200 p-5">
+        <label for="buscador" class="mb-2 block text-sm font-medium">
+          Buscar facultad
+        </label>
+
+        <input
+          id="buscador"
+          type="search"
+          placeholder="Nombre de la facultad..."
+          class="w-full rounded-lg border border-slate-300
+                 px-4 py-2.5 text-sm sm:max-w-xs"
+        />
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-50 text-slate-600">
+            <tr>
+              <th class="px-5 py-4 font-semibold">Nombre de la facultad</th>
+
+              <th class="w-32 px-5 py-4 font-semibold">Acciones</th>
+            </tr>
+          </thead>
+
+          <tbody class="divide-y divide-slate-100">
+            {facultades.map((facultad) => (
+              <tr
+                data-fila
+                data-busqueda={facultad.nombre}
+                class="hover:bg-slate-50"
+              >
+                <td class="px-5 py-4 font-medium">{facultad.nombre}</td>
+
+                <td class="px-5 py-4">
+                  <button
+                    type="button"
+                    data-editar
+                    data-id={facultad.id}
+                    data-nombre={facultad.nombre}
+                    class="font-medium text-blue-600
+                           hover:underline"
+                  >
+                    Editar
+                  </button>
+                </td>
+              </tr>
+            ))}
+
+            <tr id="sin-resultados" hidden={facultades.length > 0}>
+              <td
+                colspan="2"
+                class="px-5 py-12 text-center
+                       text-slate-500"
+              >
+                No se encontraron facultades.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="border-t border-slate-200 px-5 py-4">
+        <p id="contador" class="text-sm text-slate-500">
+          {facultades.length} registro(s)
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <!-- Formulario modal -->
+
+  <dialog
+    id="modal-facultad"
+    data-error={
+      mensajeError && Astro.request.method === "POST" ? "true" : "false"
+    }
+    aria-labelledby="titulo-modal"
+    class="m-auto w-[calc(100%-2rem)] max-w-lg
+           rounded-xl border border-slate-200
+           bg-white p-0 shadow-xl backdrop:bg-black/40"
+  >
+    <form method="POST" class="space-y-5 p-6">
+      <h2 id="titulo-modal" class="text-xl font-bold">
+        Nueva facultad
+      </h2>
+
+      {mensajeError && Astro.request.method === "POST" && (
+        <Alert tipo="error" mensaje={mensajeError} />
+      )}
+
+      <input type="hidden" name="id" id="facultad-id" value={valores.id} />
+
+      <div>
+        <label for="nombre" class="mb-2 block text-sm font-medium">
+          Nombre de la facultad *
+        </label>
+
+        <input
+          id="nombre"
+          name="nombre"
+          type="text"
+          required
+          minlength="3"
+          maxlength="150"
+          value={valores.nombre}
+          placeholder="Ingrese el nombre de la facultad"
+          class="w-full rounded-lg border
+                 border-slate-300 px-4 py-2.5"
+        />
+      </div>
+
+      <div
+        class="flex justify-end gap-3
+                  border-t border-slate-200 pt-5"
+      >
+        <Button id="cancelar-facultad" variant="secondary">
+          Cancelar
+        </Button>
+
+        <Button type="submit">Guardar facultad</Button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const modal = document.querySelector<HTMLDialogElement>("#modal-facultad");
+
+    const titulo = document.getElementById("titulo-modal");
+
+    const campoId = document.querySelector<HTMLInputElement>("#facultad-id");
+
+    const nombre = document.querySelector<HTMLInputElement>("#nombre");
+
+    // Nueva facultad
+
+    document.getElementById("nueva-facultad")?.addEventListener("click", () => {
+      if (campoId) campoId.value = "";
+      if (nombre) nombre.value = "";
+
+      if (titulo) {
+        titulo.textContent = "Nueva facultad";
+      }
+
+      modal?.showModal();
+    });
+
+    // Editar facultad
+
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-editar]")
+      .forEach((boton) => {
+        boton.addEventListener("click", () => {
+          if (campoId) {
+            campoId.value = boton.dataset.id || "";
+          }
+
+          if (nombre) {
+            nombre.value = boton.dataset.nombre || "";
+          }
+
+          if (titulo) {
+            titulo.textContent = "Editar facultad";
+          }
+
+          modal?.showModal();
+        });
+      });
+
+    // Cancelar
+
+    document
+      .getElementById("cancelar-facultad")
+      ?.addEventListener("click", () => {
+        modal?.close();
+      });
+
+    // Busqueda sin distinguir mayusculas ni tildes
+
+    function normalizar(texto: string) {
+      return texto
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+    }
+
+    const buscador = document.querySelector<HTMLInputElement>("#buscador");
+
+    buscador?.addEventListener("input", () => {
+      const texto = normalizar(buscador.value);
+
+      let visibles = 0;
+
+      document
+        .querySelectorAll<HTMLTableRowElement>("[data-fila]")
+        .forEach((fila) => {
+          const coincide = normalizar(fila.dataset.busqueda || "").includes(
+            texto,
+          );
+
+          fila.hidden = !coincide;
+
+          if (coincide) visibles++;
+        });
+
+      const sinResultados = document.getElementById("sin-resultados");
+
+      const contador = document.getElementById("contador");
+
+      if (sinResultados) {
+        sinResultados.hidden = visibles > 0;
+      }
+
+      if (contador) {
+        contador.textContent = `${visibles} registro(s)`;
+      }
+    });
+
+    // Volver a abrir el formulario si existe un error
+
+    if (modal?.dataset.error === "true") {
+      if (titulo && campoId?.value) {
+        titulo.textContent = "Editar facultad";
+      }
+
+      modal.showModal();
+    }
+  </script>
+</AdminLayout>
