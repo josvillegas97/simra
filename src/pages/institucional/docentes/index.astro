@@ -22,12 +22,72 @@ let valores = {
 };
 const post = Astro.request.method === "POST";
 const guardado = Astro.url.searchParams.get("guardado");
+const errorEliminacion = Astro.url.searchParams.get("error");
+
+const mensajesEliminacion: Record<string, string> = {
+  "docente-invalido": "El docente seleccionado no existe.",
+
+  "docente-con-asignaciones":
+    "No se puede eliminar el docente porque tiene asignaciones o registros relacionados.",
+
+  eliminar: "No se pudo eliminar el docente.",
+};
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 try {
   const servicio = await import("../../../services/docentes.server");
   contratos = await servicio.listarTiposContrato();
   if (post) {
     const f = await Astro.request.formData();
+    const accion = String(f.get("accion") ?? "");
+
+    if (accion === "eliminar") {
+      const idEliminar = String(f.get("id") ?? "").trim();
+
+      if (!uuid.test(idEliminar)) {
+        return Astro.redirect(
+          "/institucional/docentes?error=docente-invalido",
+          303,
+        );
+      }
+
+      try {
+        await servicio.eliminarDocente(idEliminar);
+
+        return Astro.redirect(
+          "/institucional/docentes?guardado=eliminado",
+          303,
+        );
+      } catch (e) {
+        const detalle = e as {
+          code?: string;
+          message?: string;
+        };
+
+        if (
+          detalle.message === "DOCENTE_CON_ASIGNACIONES" ||
+          detalle.code === "23503"
+        ) {
+          return Astro.redirect(
+            "/institucional/docentes?error=docente-con-asignaciones",
+            303,
+          );
+        }
+
+        if (detalle.code === "P0002") {
+          return Astro.redirect(
+            "/institucional/docentes?error=docente-invalido",
+            303,
+          );
+        }
+
+        console.error("Error eliminando docente:", {
+          codigo: detalle.code,
+          mensaje: detalle.message,
+        });
+
+        return Astro.redirect("/institucional/docentes?error=eliminar", 303);
+      }
+    }
     const texto = (k: string) => String(f.get(k) ?? "").trim();
     valores = {
       id: texto("id"),
@@ -125,6 +185,13 @@ const campo =
     {guardado === "editado" && (
       <Alert tipo="success" mensaje="Docente actualizado correctamente." />
     )}
+    {guardado === "eliminado" && (
+      <Alert tipo="success" mensaje="Docente eliminado correctamente." />
+    )}
+
+    {errorEliminacion && mensajesEliminacion[errorEliminacion] && (
+      <Alert tipo="error" mensaje={mensajesEliminacion[errorEliminacion]} />
+    )}
     {error && <Alert tipo="error" mensaje={error} />}
     {cargaCorrecta && !contratos.length && (
       <Alert tipo="warning" mensaje="No hay tipos de contrato registrados." />
@@ -195,13 +262,25 @@ const campo =
                   </div>
                 </td>
                 <td class="px-5 py-4">
-                  <button
-                    type="button"
-                    data-editar={JSON.stringify(d)}
-                    class="font-medium text-blue-600 hover:underline"
-                  >
-                    Editar
-                  </button>
+                  <div class="flex items-center gap-4">
+                    <button
+                      type="button"
+                      data-editar={JSON.stringify(d)}
+                      class="font-medium text-blue-600 hover:underline"
+                    >
+                      Editar
+                    </button>
+
+                    <button
+                      type="button"
+                      data-eliminar
+                      data-id={d.id}
+                      data-descripcion={`${d.apellidos}, ${d.nombres}`}
+                      class="font-medium text-red-600 hover:underline"
+                    >
+                      Eliminar
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -323,6 +402,83 @@ const campo =
       </div>
     </form>
   </dialog>
+  <!-- Modal de eliminación -->
+
+  <dialog
+    id="modal-eliminar"
+    aria-labelledby="titulo-eliminar"
+    class="m-auto w-[calc(100%-2rem)] max-w-lg
+         rounded-xl border border-slate-200
+         bg-white p-0 shadow-xl backdrop:bg-black/40"
+  >
+    <form method="POST" class="space-y-5 p-6">
+      <input type="hidden" name="accion" value="eliminar" />
+
+      <input type="hidden" name="id" id="eliminar-id" />
+
+      <div class="flex items-center gap-3">
+        <div
+          class="flex h-11 w-11 shrink-0
+                  items-center justify-center
+                  rounded-full bg-red-100
+                  text-red-600"
+        >
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M3 6h18" />
+            <path d="M19 6v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6" />
+            <path d="M8 6V3h8v3" />
+            <path d="M10 11v6" />
+            <path d="M14 11v6" />
+          </svg>
+        </div>
+
+        <h2 id="titulo-eliminar" class="text-xl font-bold text-slate-900">
+          Eliminar docente
+        </h2>
+      </div>
+
+      <p class="text-sm text-slate-600">
+        ¿Estás seguro de eliminar el siguiente docente?
+      </p>
+
+      <div
+        class="rounded-lg border border-slate-200
+                bg-slate-50 p-4"
+      >
+        <p
+          id="descripcion-eliminar"
+          class="text-sm font-medium text-slate-800"
+        ></p>
+      </div>
+
+      <Alert
+        tipo="warning"
+        mensaje="Esta acción no se puede deshacer. Solo se permite eliminar docentes sin asignaciones."
+      />
+
+      <div
+        class="flex justify-end gap-3
+                border-t border-slate-200 pt-5"
+      >
+        <Button id="cancelar-eliminar" variant="secondary">
+          Cancelar
+        </Button>
+
+        <Button type="submit" variant="danger">
+          Eliminar docente
+        </Button>
+      </div>
+    </form>
+  </dialog>
   <script>
     import type { Docente } from "../../../types/docente";
     const modal = document.querySelector<HTMLDialogElement>("#modal-docente");
@@ -394,5 +550,35 @@ const campo =
     buscador?.addEventListener("input", filtrar);
     filtro?.addEventListener("change", filtrar);
     if (modal?.dataset.error === "true") modal.showModal();
+    // Eliminación de docentes
+
+    const modalEliminar =
+      document.querySelector<HTMLDialogElement>("#modal-eliminar")!;
+
+    const eliminarId =
+      document.querySelector<HTMLInputElement>("#eliminar-id")!;
+
+    const descripcionEliminar = document.getElementById(
+      "descripcion-eliminar",
+    )!;
+
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-eliminar]")
+      .forEach((boton) => {
+        boton.addEventListener("click", () => {
+          eliminarId.value = boton.dataset.id || "";
+
+          descripcionEliminar.textContent = boton.dataset.descripcion || "";
+
+          modalEliminar.showModal();
+        });
+      });
+
+    document
+      .getElementById("cancelar-eliminar")
+      ?.addEventListener("click", () => {
+        eliminarId.value = "";
+        modalEliminar.close();
+      });
   </script>
 </AdminLayout>

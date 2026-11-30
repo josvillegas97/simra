@@ -52,3 +52,11 @@ export async function guardarDocente(
   });
   if (error) throw error;
 }
+
+export async function eliminarDocente(id: string): Promise<void> {
+  const { error } = await supabase.rpc("eliminar_docente", {
+    p_id: id,
+  });
+
+  if (error) throw error;
+}
