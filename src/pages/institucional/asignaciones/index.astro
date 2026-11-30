@@ -4,6 +4,7 @@ export const prerender = false;
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import Button from "../../../components/ui/Button.astro";
 import Alert from "../../../components/ui/Alert.astro";
+import Pagination from "../../../components/ui/Pagination.astro";
 
 import { ESTADOS_INFORMACION } from "../../../types/asignacion";
 
@@ -202,29 +203,28 @@ try {
     } else if (
       responsabilidadesSeleccionadas.length === 0 ||
       !responsabilidadesSeleccionadas.every((id) =>
-        responsabilidades.some((r) => r.id === id),
+        responsabilidades.some(
+          (r) =>
+            r.id === id && r.secundaria !== "Sin responsabilidad secundaria",
+        ),
       )
     ) {
       mensajeError = "Selecciona una responsabilidad válida.";
     } else if (
-      new Set(
-        responsabilidades
-          .filter((r) => responsabilidadesSeleccionadas.includes(r.id))
-          .map((r) => r.principal),
-      ).size !== 1
-    ) {
-      mensajeError =
-        "Las responsabilidades deben pertenecer a la misma actividad principal.";
-    } else if (
-      responsabilidadesSeleccionadas.length > 1 &&
       responsabilidades.some(
         (r) =>
           responsabilidadesSeleccionadas.includes(r.id) &&
-          r.secundaria === "Sin responsabilidad secundaria",
+          r.secundaria === "Sin responsabilidad secundaria" &&
+          responsabilidades.some(
+            (otra) =>
+              responsabilidadesSeleccionadas.includes(otra.id) &&
+              otra.principal === r.principal &&
+              otra.id !== r.id,
+          ),
       )
     ) {
       mensajeError =
-        "La opción Sin responsabilidad secundaria no puede combinarse con otras.";
+        "La opción Sin responsabilidad secundaria no puede combinarse con otras responsabilidades secundarias de la misma actividad principal.";
     } else {
       try {
         const nuevasAsignaciones = responsabilidadesSeleccionadas.map(
@@ -291,6 +291,74 @@ const mapaContratos = new Map(contratos.map((c) => [c.id, c.nombre]));
 
 const mapaResponsabilidades = new Map(responsabilidades.map((r) => [r.id, r]));
 
+// Agrupación de asignaciones docentes.
+
+interface GrupoAsignaciones {
+  id: string;
+  curso_semestre_id: string;
+  docente_id: string;
+  contrato_id: string;
+  responsabilidades: Asignacion[];
+}
+
+const mapaGruposAsignaciones = new Map<string, GrupoAsignaciones>();
+
+asignaciones.forEach((asignacion) => {
+  const clave = [
+    asignacion.curso_semestre_id,
+    asignacion.docente_id,
+    asignacion.contrato_id,
+  ].join("_");
+
+  let grupo = mapaGruposAsignaciones.get(clave);
+
+  if (!grupo) {
+    grupo = {
+      id: clave,
+      curso_semestre_id: asignacion.curso_semestre_id,
+      docente_id: asignacion.docente_id,
+      contrato_id: asignacion.contrato_id,
+      responsabilidades: [],
+    };
+
+    mapaGruposAsignaciones.set(clave, grupo);
+  }
+
+  grupo.responsabilidades.push(asignacion);
+});
+
+const gruposAsignaciones = Array.from(mapaGruposAsignaciones.values());
+
+// Ordenar los grupos por curso y docente.
+
+gruposAsignaciones.sort((a, b) => {
+  const periodoA = mapaCursosSemestre.get(a.curso_semestre_id);
+
+  const periodoB = mapaCursosSemestre.get(b.curso_semestre_id);
+
+  const nombreCursoA = mapaCursos.get(periodoA?.curso_id || "")?.nombre || "";
+
+  const nombreCursoB = mapaCursos.get(periodoB?.curso_id || "")?.nombre || "";
+
+  const ordenCurso = nombreCursoA.localeCompare(nombreCursoB, "es", {
+    sensitivity: "base",
+    numeric: true,
+  });
+
+  if (ordenCurso !== 0) {
+    return ordenCurso;
+  }
+
+  const nombreDocenteA = mapaDocentes.get(a.docente_id) || "";
+
+  const nombreDocenteB = mapaDocentes.get(b.docente_id) || "";
+
+  return nombreDocenteA.localeCompare(nombreDocenteB, "es", {
+    sensitivity: "base",
+    numeric: true,
+  });
+});
+
 const principales = [...new Set(responsabilidades.map((r) => r.principal))];
 
 const coloresEstado: Record<EstadoInformacion, string> = {
@@ -313,10 +381,6 @@ const cursoPeriodoActual = mapaCursosSemestre.get(valores.curso_semestre_id);
 const cursoActual = mapaCursos.get(cursoPeriodoActual?.curso_id || "");
 
 const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
-
-const responsabilidadActual = mapaResponsabilidades.get(
-  valores.responsabilidad_id,
-);
 ---
 
 <AdminLayout
@@ -458,9 +522,8 @@ const responsabilidadActual = mapaResponsabilidades.get(
                 "Curso",
                 "Docente",
                 "Contrato",
-                "Responsabilidad",
-                "Estado",
-                "Acciones",
+                "Responsabilidades",
+                "Detalle",
               ].map((titulo) => (
                 <th class="px-4 py-4 font-semibold">{titulo}</th>
               ))}
@@ -468,113 +531,237 @@ const responsabilidadActual = mapaResponsabilidades.get(
           </thead>
 
           <tbody class="divide-y divide-slate-100">
-            {asignaciones.map((a) => {
-              const periodo = mapaCursosSemestre.get(a.curso_semestre_id);
+            {gruposAsignaciones.map((grupo) => {
+              const periodo = mapaCursosSemestre.get(grupo.curso_semestre_id);
 
               const curso = mapaCursos.get(periodo?.curso_id || "");
 
               const escuela = mapaEscuelas.get(curso?.escuela_id || "");
 
-              const responsabilidad = mapaResponsabilidades.get(
-                a.responsabilidad_id,
-              );
+              const docente = mapaDocentes.get(grupo.docente_id) || "";
 
-              const docente = mapaDocentes.get(a.docente_id) || "";
+              const principalesGrupo = [
+                ...new Set(
+                  grupo.responsabilidades.map(
+                    (a) =>
+                      mapaResponsabilidades.get(a.responsabilidad_id)
+                        ?.principal || "Sin clasificar",
+                  ),
+                ),
+              ];
+
+              const estadosGrupo = [
+                ...new Set(
+                  grupo.responsabilidades.map((a) => a.estado_informacion),
+                ),
+              ];
 
               return (
-                <tr
-                  data-fila
-                  data-semestre={periodo?.semestre_id || ""}
-                  data-escuela={escuela?.id || ""}
-                  data-estado={a.estado_informacion}
-                  data-busqueda={`${docente} ${curso?.nombre || ""} ${escuela?.nombre || ""}`}
-                  class="hover:bg-slate-50"
-                >
-                  <td class="whitespace-nowrap px-4 py-4">
-                    {mapaSemestres.get(periodo?.semestre_id || "") || "—"}
-                  </td>
+                <>
+                  <!-- Fila principal agrupada -->
 
-                  <td class="px-4 py-4">
-                    {escuela?.nombre || "—"}
+                  <tr
+                    data-fila
+                    data-grupo={grupo.id}
+                    data-semestre={periodo?.semestre_id || ""}
+                    data-escuela={escuela?.id || ""}
+                    data-estados={JSON.stringify(estadosGrupo)}
+                    data-busqueda={`${docente} ${curso?.nombre || ""} ${escuela?.nombre || ""}`}
+                    class="cursor-pointer transition-colors hover:bg-slate-50"
+                  >
+                    <td class="whitespace-nowrap px-4 py-4">
+                      {mapaSemestres.get(periodo?.semestre_id || "") || "—"}
+                    </td>
 
-                    <p class="mt-1 text-xs text-slate-500">
-                      {mapaFacultades.get(escuela?.facultad_id || "")}
-                    </p>
-                  </td>
+                    <td class="px-4 py-4">
+                      {escuela?.nombre || "—"}
 
-                  <td class="px-4 py-4 font-medium">
-                    {curso?.nombre || "—"}
+                      <p class="mt-1 text-xs text-slate-500">
+                        {mapaFacultades.get(escuela?.facultad_id || "")}
+                      </p>
+                    </td>
 
-                    <p class="mt-1 text-xs text-slate-500">
-                      Ciclo {curso?.ciclo || "—"}
-                    </p>
-                  </td>
+                    <td class="px-4 py-4 font-medium">
+                      {curso?.nombre || "—"}
 
-                  <td class="px-4 py-4">{docente || "—"}</td>
+                      <p class="mt-1 text-xs text-slate-500">
+                        Ciclo {curso?.ciclo || "—"}
+                      </p>
+                    </td>
 
-                  <td class="px-4 py-4">
-                    {mapaContratos.get(a.contrato_id) || "—"}
-                  </td>
+                    <td class="px-4 py-4">{docente || "—"}</td>
 
-                  <td class="px-4 py-4">
-                    <p class="font-medium">
-                      {responsabilidad?.principal || "—"}
-                    </p>
+                    <td class="px-4 py-4">
+                      {mapaContratos.get(grupo.contrato_id) || "—"}
+                    </td>
 
-                    {responsabilidad?.secundaria &&
-                      responsabilidad.secundaria !==
-                        "Sin responsabilidad secundaria" && (
-                        <p class="mt-1 text-xs text-slate-500">
-                          {responsabilidad.secundaria}
-                        </p>
-                      )}
-                  </td>
+                    <td class="px-4 py-4">
+                      <p class="font-medium text-blue-600">
+                        {grupo.responsabilidades.length} responsabilidad(es)
+                      </p>
 
-                  <td class="px-4 py-4">
-                    <span
-                      class:list={[
-                        "inline-flex whitespace-nowrap rounded-full",
-                        "px-3 py-1 text-xs font-semibold",
-                        coloresEstado[a.estado_informacion] ||
-                          "bg-slate-100 text-slate-600",
-                      ]}
-                    >
-                      {a.estado_informacion}
-                    </span>
-                  </td>
+                      <p class="mt-1 text-xs text-slate-500">
+                        {principalesGrupo.length} principal(es)
+                      </p>
+                    </td>
 
-                  <td class="px-4 py-4">
-                    <div class="flex items-center gap-4">
+                    <td class="px-4 py-4">
                       <button
                         type="button"
-                        data-editar
-                        data-id={a.id}
-                        data-estado={a.estado_informacion}
-                        data-descripcion={`${docente} — ${curso?.nombre || ""} — ${responsabilidad?.secundaria || ""}`}
-                        class="whitespace-nowrap font-medium
-             text-blue-600 hover:underline"
+                        data-expandir
+                        aria-expanded="false"
+                        aria-controls={`detalle-${grupo.id}`}
+                        aria-label="Mostrar responsabilidades"
+                        class="rounded-lg p-2 text-slate-500
+                     hover:bg-slate-200 hover:text-blue-600"
                       >
-                        Editar estado
+                        <svg
+                          data-icono-expandir
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          class="transition-transform"
+                        >
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
                       </button>
+                    </td>
+                  </tr>
 
-                      <button
-                        type="button"
-                        data-eliminar
-                        data-id={a.id}
-                        data-descripcion={`${docente} — ${curso?.nombre || ""} — ${responsabilidad?.principal || ""} — ${responsabilidad?.secundaria || ""}`}
-                        class="whitespace-nowrap font-medium
-             text-red-600 hover:underline"
-                      >
-                        Eliminar
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                  <!-- Fila de detalle desplegable -->
+
+                  <tr
+                    id={`detalle-${grupo.id}`}
+                    data-detalle-grupo={grupo.id}
+                    hidden
+                    class="bg-slate-50"
+                  >
+                    <td colspan="7" class="px-5 py-5">
+                      <div class="space-y-4">
+                        <div class="flex items-center justify-between">
+                          <h4 class="font-semibold text-slate-800">
+                            Detalle de responsabilidades
+                          </h4>
+
+                          <span class="text-xs text-slate-500">
+                            {grupo.responsabilidades.length} asignaciones
+                          </span>
+                        </div>
+
+                        {principalesGrupo.map((principalGrupo) => (
+                          <div
+                            class="overflow-hidden rounded-lg border
+                            border-slate-200 bg-white"
+                          >
+                            <h5
+                              class="border-b border-slate-200
+                             bg-slate-100 px-4 py-3
+                             font-semibold text-slate-700"
+                            >
+                              {principalGrupo}
+                            </h5>
+
+                            <table class="w-full text-left text-sm">
+                              <thead class="text-slate-500">
+                                <tr>
+                                  <th class="px-4 py-3 font-medium">
+                                    Responsabilidad secundaria
+                                  </th>
+
+                                  <th class="px-4 py-3 font-medium">Estado</th>
+
+                                  <th class="px-4 py-3 font-medium">
+                                    Acciones
+                                  </th>
+                                </tr>
+                              </thead>
+
+                              <tbody class="divide-y divide-slate-100">
+                                {grupo.responsabilidades
+                                  .filter(
+                                    (a) =>
+                                      (mapaResponsabilidades.get(
+                                        a.responsabilidad_id,
+                                      )?.principal || "Sin clasificar") ===
+                                      principalGrupo,
+                                  )
+                                  .map((a) => {
+                                    const responsabilidad =
+                                      mapaResponsabilidades.get(
+                                        a.responsabilidad_id,
+                                      );
+
+                                    return (
+                                      <tr class="hover:bg-slate-50">
+                                        <td class="px-4 py-3">
+                                          {responsabilidad?.secundaria || "—"}
+                                        </td>
+
+                                        <td class="px-4 py-3">
+                                          <span
+                                            class:list={[
+                                              "inline-flex whitespace-nowrap rounded-full",
+                                              "px-3 py-1 text-xs font-semibold",
+                                              coloresEstado[
+                                                a.estado_informacion
+                                              ] ||
+                                                "bg-slate-100 text-slate-600",
+                                            ]}
+                                          >
+                                            {a.estado_informacion}
+                                          </span>
+                                        </td>
+
+                                        <td class="px-4 py-3">
+                                          <div class="flex flex-wrap items-center gap-4">
+                                            <button
+                                              type="button"
+                                              data-editar
+                                              data-id={a.id}
+                                              data-estado={a.estado_informacion}
+                                              data-descripcion={`${docente} — ${curso?.nombre || ""} — ${responsabilidad?.principal || ""} — ${responsabilidad?.secundaria || ""}`}
+                                              class="whitespace-nowrap font-medium
+                                           text-blue-600 hover:underline"
+                                            >
+                                              Editar estado
+                                            </button>
+
+                                            <button
+                                              type="button"
+                                              data-eliminar
+                                              data-id={a.id}
+                                              data-descripcion={`${docente} — ${curso?.nombre || ""} — ${responsabilidad?.principal || ""} — ${responsabilidad?.secundaria || ""}`}
+                                              class="whitespace-nowrap font-medium
+                                           text-red-600 hover:underline"
+                                            >
+                                              Eliminar
+                                            </button>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                              </tbody>
+                            </table>
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                </>
               );
             })}
 
-            <tr id="sin-resultados" hidden={asignaciones.length > 0}>
-              <td colspan="8" class="px-5 py-12 text-center text-slate-500">
+            <!-- Mensaje sin resultados -->
+
+            <tr id="sin-resultados" hidden={gruposAsignaciones.length > 0}>
+              <td colspan="7" class="px-5 py-12 text-center text-slate-500">
                 {cargaCorrecta
                   ? "No se encontraron asignaciones."
                   : "No se pudo cargar la información."}
@@ -584,11 +771,14 @@ const responsabilidadActual = mapaResponsabilidades.get(
         </table>
       </div>
 
-      <div class="border-t border-slate-200 px-5 py-4">
+      <div class="border-t border-slate-200 px-5 py-3">
         <p id="contador" class="text-sm text-slate-500">
-          {asignaciones.length} registro(s)
+          {gruposAsignaciones.length} grupo(s) · {asignaciones.length}{" "}
+          responsabilidad(es)
         </p>
       </div>
+
+      <Pagination id="paginacion-asignaciones" />
     </section>
   </div>
 
@@ -767,63 +957,93 @@ const responsabilidadActual = mapaResponsabilidades.get(
         <h3 class="font-semibold">Responsabilidades</h3>
 
         <div class="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label for="principal" class="mb-2 block text-sm font-medium">
-              Responsabilidad principal *
-            </label>
+          <fieldset id="responsabilidades-principales" class="min-w-0">
+            <legend class="mb-2 text-sm font-medium">
+              Responsabilidades principales *
+            </legend>
 
-            <select id="principal" required class={claseCampo}>
-              <option value="">Seleccione tipo</option>
-
+            <div class="space-y-2 rounded-lg border border-slate-300 bg-white p-3">
               {principales.map((p) => (
-                <option
-                  value={p}
-                  selected={responsabilidadActual?.principal === p}
+                <label
+                  class="flex cursor-pointer items-center gap-3
+               rounded-md px-3 py-2 hover:bg-slate-50"
                 >
-                  {p}
-                </option>
+                  <input
+                    type="checkbox"
+                    data-responsabilidad-principal
+                    value={p}
+                    checked={responsabilidades.some(
+                      (r) =>
+                        r.principal === p &&
+                        responsabilidadesSeleccionadas.includes(r.id),
+                    )}
+                    class="h-4 w-4 shrink-0 rounded
+                 border-slate-300 accent-blue-600"
+                  />
+
+                  <span class="text-sm text-slate-700">{p}</span>
+                </label>
               ))}
-            </select>
-          </div>
+            </div>
+          </fieldset>
 
           <fieldset id="responsabilidades-secundarias" class="min-w-0">
             <legend class="mb-2 text-sm font-medium">
               Responsabilidades secundarias
             </legend>
 
-            <div
-              class="space-y-2 rounded-lg border
-              border-slate-300 bg-white p-3"
-            >
+            <div class="space-y-3 rounded-lg border border-slate-300 bg-white p-3">
               <p id="mensaje-responsabilidades" class="text-sm text-slate-500">
                 Seleccione una responsabilidad principal.
               </p>
 
-              {responsabilidades.map((r) => (
-                <label
-                  data-opcion-responsabilidad
-                  data-principal={r.principal}
-                  class="hidden cursor-pointer items-center
-               gap-3 rounded-md px-3 py-2
-               hover:bg-slate-50"
+              {principales.map((p) => (
+                <div
+                  data-grupo-responsabilidad
+                  data-principal={p}
+                  class="hidden space-y-2"
                 >
-                  <input
-                    type="checkbox"
-                    name="responsabilidad_id"
-                    value={r.id}
-                    data-sin-secundaria={
-                      r.secundaria === "Sin responsabilidad secundaria"
-                        ? "true"
-                        : "false"
-                    }
-                    checked={responsabilidadesSeleccionadas.includes(r.id)}
-                    disabled
-                    class="h-4 w-4 shrink-0 rounded
-                 border-slate-300 accent-blue-600"
-                  />
+                  <p class="border-b border-slate-200 pb-2 text-sm font-semibold text-slate-800">
+                    {p}
+                  </p>
 
-                  <span class="text-sm text-slate-700">{r.secundaria}</span>
-                </label>
+                  {responsabilidades
+                    .filter(
+                      (r) =>
+                        r.principal === p &&
+                        r.secundaria !== "Sin responsabilidad secundaria",
+                    )
+                    .map((r) => (
+                      <label
+                        data-opcion-responsabilidad
+                        data-principal={r.principal}
+                        class="hidden cursor-pointer items-center
+                     gap-3 rounded-md px-3 py-2
+                     hover:bg-slate-50"
+                      >
+                        <input
+                          type="checkbox"
+                          name="responsabilidad_id"
+                          value={r.id}
+                          data-sin-secundaria={
+                            r.secundaria === "Sin responsabilidad secundaria"
+                              ? "true"
+                              : "false"
+                          }
+                          checked={responsabilidadesSeleccionadas.includes(
+                            r.id,
+                          )}
+                          disabled
+                          class="h-4 w-4 shrink-0 rounded
+                       border-slate-300 accent-blue-600"
+                        />
+
+                        <span class="text-sm text-slate-700">
+                          {r.secundaria}
+                        </span>
+                      </label>
+                    ))}
+                </div>
               ))}
             </div>
 
@@ -1024,7 +1244,15 @@ const responsabilidadActual = mapaResponsabilidades.get(
     const curso = selector("curso-semestre");
     const docente = selector("docente");
     const contrato = selector("contrato");
-    const principal = selector("principal");
+    const checksPrincipales = Array.from(
+      modal.querySelectorAll<HTMLInputElement>(
+        "[data-responsabilidad-principal]",
+      ),
+    );
+
+    const gruposResponsabilidad = Array.from(
+      modal.querySelectorAll<HTMLDivElement>("[data-grupo-responsabilidad]"),
+    );
     const opcionesResponsabilidad = Array.from(
       document.querySelectorAll<HTMLLabelElement>(
         "[data-opcion-responsabilidad]",
@@ -1109,24 +1337,39 @@ const responsabilidadActual = mapaResponsabilidades.get(
         (check) => check.checked && !check.disabled,
       );
 
-      if (!principal.value) {
+      const principalesActivas = checksPrincipales.filter(
+        (check) => check.checked,
+      );
+
+      if (principalesActivas.length === 0) {
         contadorResponsabilidades.textContent = "";
-      } else if (
-        seleccionadas.some((check) => check.dataset.sinSecundaria === "true")
-      ) {
-        contadorResponsabilidades.textContent =
-          "Solo responsabilidad principal.";
-      } else {
-        contadorResponsabilidades.textContent = `${seleccionadas.length} responsabilidad(es) seleccionada(s).`;
+        return;
       }
+
+      contadorResponsabilidades.textContent = `${seleccionadas.length} responsabilidad(es) seleccionada(s).`;
     }
 
     function actualizarResponsabilidades(conservar = false) {
+      const principalesActivas = new Set(
+        checksPrincipales
+          .filter((check) => check.checked)
+          .map((check) => check.value),
+      );
+
+      // Mostrar los grupos principales seleccionados.
+
+      gruposResponsabilidad.forEach((grupo) => {
+        const visible = principalesActivas.has(grupo.dataset.principal || "");
+
+        grupo.classList.toggle("hidden", !visible);
+      });
+
+      // Habilitar las responsabilidades secundarias.
+
       opcionesResponsabilidad.forEach((opcion) => {
         const check = opcion.querySelector<HTMLInputElement>("input")!;
 
-        const visible =
-          !!principal.value && opcion.dataset.principal === principal.value;
+        const visible = principalesActivas.has(opcion.dataset.principal || "");
 
         opcion.classList.toggle("hidden", !visible);
         opcion.classList.toggle("flex", visible);
@@ -1138,6 +1381,8 @@ const responsabilidadActual = mapaResponsabilidades.get(
         }
       });
 
+      // Mostrar el mensaje cuando no hay grupos activos.
+
       const disponibles = checksResponsabilidad.filter(
         (check) => !check.disabled,
       );
@@ -1147,30 +1392,57 @@ const responsabilidadActual = mapaResponsabilidades.get(
         disponibles.length > 0,
       );
 
-      mensajeResponsabilidades.textContent = principal.value
-        ? "No hay responsabilidades disponibles."
-        : "Seleccione una responsabilidad principal.";
+      mensajeResponsabilidades.textContent =
+        principalesActivas.size > 0
+          ? "No hay responsabilidades disponibles."
+          : "Seleccione una responsabilidad principal.";
 
-      if (!disponibles.some((check) => check.checked)) {
-        const sinSecundaria = disponibles.find(
-          (check) => check.dataset.sinSecundaria === "true",
-        );
+      // Seleccionar las opciones predeterminadas por grupo.
 
-        if (sinSecundaria) {
-          sinSecundaria.checked = true;
-        } else if (disponibles.length === 1) {
-          disponibles[0].checked = true;
+      gruposResponsabilidad.forEach((grupo) => {
+        const principalGrupo = grupo.dataset.principal || "";
+
+        if (!principalesActivas.has(principalGrupo)) {
+          return;
         }
-      }
+
+        const checksGrupo = Array.from(
+          grupo.querySelectorAll<HTMLInputElement>(
+            'input[name="responsabilidad_id"]',
+          ),
+        ).filter((check) => !check.disabled);
+
+        if (!checksGrupo.some((check) => check.checked)) {
+          const sinSecundaria = checksGrupo.find(
+            (check) => check.dataset.sinSecundaria === "true",
+          );
+
+          if (sinSecundaria) {
+            sinSecundaria.checked = true;
+          } else if (checksGrupo.length === 1) {
+            checksGrupo[0].checked = true;
+          }
+        }
+      });
 
       actualizarContadorResponsabilidades();
     }
 
+    // Eventos de las responsabilidades secundarias.
+
     checksResponsabilidad.forEach((check) => {
       check.addEventListener("change", () => {
-        const disponibles = checksResponsabilidad.filter(
-          (elemento) => !elemento.disabled,
+        const grupo = check.closest<HTMLElement>(
+          "[data-grupo-responsabilidad]",
         );
+
+        if (!grupo) return;
+
+        const disponibles = Array.from(
+          grupo.querySelectorAll<HTMLInputElement>(
+            'input[name="responsabilidad_id"]',
+          ),
+        ).filter((elemento) => !elemento.disabled);
 
         const sinSecundaria = disponibles.find(
           (elemento) => elemento.dataset.sinSecundaria === "true",
@@ -1214,11 +1486,51 @@ const responsabilidadActual = mapaResponsabilidades.get(
       actualizarContratos();
     });
 
-    principal.addEventListener("change", () => {
-      actualizarResponsabilidades();
+    checksPrincipales.forEach((check) => {
+      check.addEventListener("change", () => {
+        actualizarResponsabilidades(true);
+      });
     });
 
     // Nueva asignación
+
+    // Validar responsabilidades antes del registro.
+
+    modal.querySelector("form")!.addEventListener("submit", (evento) => {
+      const principalesActivas = checksPrincipales.filter(
+        (check) => check.checked,
+      );
+
+      if (principalesActivas.length === 0) {
+        evento.preventDefault();
+
+        alert("Selecciona al menos una responsabilidad principal.");
+
+        checksPrincipales[0]?.focus();
+
+        return;
+      }
+
+      for (const principalActivo of principalesActivas) {
+        const grupo = gruposResponsabilidad.find(
+          (elemento) => elemento.dataset.principal === principalActivo.value,
+        );
+
+        const seleccionadas = grupo?.querySelectorAll(
+          'input[name="responsabilidad_id"]:checked:not(:disabled)',
+        );
+
+        if (!seleccionadas || seleccionadas.length === 0) {
+          evento.preventDefault();
+
+          alert(
+            `Selecciona una responsabilidad secundaria para ${principalActivo.value}.`,
+          );
+
+          return;
+        }
+      }
+    });
 
     document
       .getElementById("nueva-asignacion")
@@ -1229,7 +1541,9 @@ const responsabilidadActual = mapaResponsabilidades.get(
         curso.value = "";
         docente.value = "";
         contrato.value = "";
-        principal.value = "";
+        checksPrincipales.forEach((check) => {
+          check.checked = false;
+        });
         checksResponsabilidad.forEach((check) => {
           check.checked = false;
         });
@@ -1307,9 +1621,56 @@ const responsabilidadActual = mapaResponsabilidades.get(
         campoEliminarId.value = "";
         modalEliminar.close();
       });
-    // Filtros de tabla
+
+    // Expandir y contraer grupos de asignaciones.
+
+    function cambiarDetalleGrupo(
+      fila: HTMLTableRowElement,
+      expandir?: boolean,
+    ) {
+      const grupoId = fila.dataset.grupo;
+
+      if (!grupoId) return;
+
+      const detalle = document.getElementById(
+        `detalle-${grupoId}`,
+      ) as HTMLTableRowElement | null;
+
+      const boton = fila.querySelector<HTMLButtonElement>("[data-expandir]");
+
+      const icono = fila.querySelector<SVGElement>("[data-icono-expandir]");
+
+      if (!detalle || !boton) return;
+
+      const mostrar = expandir ?? detalle.hidden === true;
+
+      detalle.hidden = !mostrar;
+
+      boton.setAttribute("aria-expanded", String(mostrar));
+
+      boton.setAttribute(
+        "aria-label",
+        mostrar ? "Ocultar responsabilidades" : "Mostrar responsabilidades",
+      );
+
+      icono?.classList.toggle("rotate-180", mostrar);
+
+      fila.classList.toggle("bg-blue-50", mostrar);
+    }
+
+    // Eventos de las filas agrupadas.
+
+    document
+      .querySelectorAll<HTMLTableRowElement>("[data-fila][data-grupo]")
+      .forEach((fila) => {
+        fila.addEventListener("click", () => {
+          cambiarDetalleGrupo(fila);
+        });
+      });
 
     const buscador = document.querySelector<HTMLInputElement>("#buscador")!;
+
+    // Filtros de tabla
 
     const filtroSemestre = selector("filtro-semestre");
     const filtroEscuela = selector("filtro-escuela");
@@ -1326,28 +1687,44 @@ const responsabilidadActual = mapaResponsabilidades.get(
     function filtrarTabla() {
       const texto = normalizar(buscador.value);
 
-      let visibles = 0;
+      let gruposVisibles = 0;
+      let responsabilidadesVisibles = 0;
 
       document
-        .querySelectorAll<HTMLTableRowElement>("[data-fila]")
+        .querySelectorAll<HTMLTableRowElement>("[data-fila][data-grupo]")
         .forEach((fila) => {
+          const estados: string[] = JSON.parse(fila.dataset.estados || "[]");
+
           const visible =
             normalizar(fila.dataset.busqueda || "").includes(texto) &&
             (!filtroSemestre.value ||
               fila.dataset.semestre === filtroSemestre.value) &&
             (!filtroEscuela.value ||
               fila.dataset.escuela === filtroEscuela.value) &&
-            (!filtroEstado.value || fila.dataset.estado === filtroEstado.value);
+            (!filtroEstado.value || estados.includes(filtroEstado.value));
 
           fila.hidden = !visible;
 
-          if (visible) visibles++;
+          if (!visible) {
+            cambiarDetalleGrupo(fila, false);
+          }
+
+          if (visible) {
+            gruposVisibles++;
+
+            const detalle = document.getElementById(
+              `detalle-${fila.dataset.grupo}`,
+            );
+
+            responsabilidadesVisibles +=
+              detalle?.querySelectorAll("[data-editar]").length || 0;
+          }
         });
 
-      document.getElementById("sin-resultados")!.hidden = visibles > 0;
+      document.getElementById("sin-resultados")!.hidden = gruposVisibles > 0;
 
       document.getElementById("contador")!.textContent =
-        `${visibles} registro(s)`;
+        `${gruposVisibles} grupo(s) · ${responsabilidadesVisibles} responsabilidad(es)`;
     }
 
     buscador.addEventListener("input", filtrarTabla);

@@ -7,6 +7,7 @@ import type { Curso, CursoSemestre, EstadoCurso } from "../../../types/curso";
 import type { Facultad } from "../../../types/facultad";
 import type { Escuela } from "../../../types/escuela";
 import type { Semestre } from "../../../types/semestre";
+import Pagination from "../../../components/ui/Pagination.astro";
 if (!import.meta.env.DEV)
   return new Response("Acceso no disponible", { status: 403 });
 Astro.response.headers.set("Cache-Control", "no-store");
@@ -310,7 +311,22 @@ function enlaceSeguro(valor: string | null | undefined): string | undefined {
   return undefined;
 }
 const etiquetaCurso = (c: Curso) =>
-  `${mapaEscuela.get(c.escuela_id)?.nombre ?? ""} / ${c.nombre} (ciclo ${c.ciclo})`;
+  `${c.nombre} / ${mapaEscuela.get(c.escuela_id)?.nombre || "Sin escuela"} (ciclo ${c.ciclo})`;
+
+// Ordenar cursos por semestre alfabeticamente
+
+const periodosOrdenados = [...periodos].sort((a, b) => {
+  const cursoA = mapaCurso.get(a.curso_id);
+  const cursoB = mapaCurso.get(b.curso_id);
+
+  const nombreA = cursoA?.nombre || "";
+  const nombreB = cursoB?.nombre || "";
+
+  return nombreA.localeCompare(nombreB, "es", {
+    sensitivity: "base",
+    numeric: true,
+  });
+});
 ---
 
 <AdminLayout titulo="Cursos y asignaturas" seccion="Institucional">
@@ -446,12 +462,7 @@ const etiquetaCurso = (c: Curso) =>
           </tbody>
         </table>
       </div>
-      <p
-        id="contador"
-        class="border-t border-slate-200 p-4 text-sm text-slate-500"
-      >
-        {cursos.length} registro(s)
-      </p>
+      <Pagination id="paginacion-cursos" />
     </section>
     <section class="rounded-xl border border-slate-200 bg-white overflow-hidden">
       <div class="p-5 flex flex-wrap items-center justify-between gap-3">
@@ -473,14 +484,31 @@ const etiquetaCurso = (c: Curso) =>
           </Button>
         </div>
       </div>
-      <div class="px-5 pb-4">
-        <label for="f-sem">Semestre</label>
-        <select id="f-sem" class={campo}>
-          <option value="">Todos</option>
-          {semestres.map((s) => (
-            <option value={s.id}>{s.codigo}</option>
-          ))}
-        </select>
+      <div class="px-5 pb-4 grid gap-4 md:grid-cols-2">
+        <!-- Buscador de cursos -->
+        <div>
+          <label for="buscar-periodo">Buscar curso</label>
+
+          <input
+            id="buscar-periodo"
+            type="search"
+            placeholder="Nombre del curso o escuela..."
+            class={campo}
+          />
+        </div>
+
+        <!-- Filtro de semestre -->
+        <div>
+          <label for="f-sem">Semestre</label>
+
+          <select id="f-sem" class={campo}>
+            <option value="">Todos</option>
+
+            {semestres.map((s) => (
+              <option value={s.id}>{s.codigo}</option>
+            ))}
+          </select>
+        </div>
       </div>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-sm">
@@ -501,7 +529,7 @@ const etiquetaCurso = (c: Curso) =>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
-            {periodos.map((p) => (
+            {periodosOrdenados.map((p) => (
               <tr data-periodo-fila data-sem={p.semestre_id}>
                 <td class="p-4">
                   {mapaCurso.has(p.curso_id)
@@ -600,6 +628,7 @@ const etiquetaCurso = (c: Curso) =>
           </tbody>
         </table>
       </div>
+      <Pagination id="paginacion-periodos" />
     </section>
   </div>
   <dialog
@@ -709,6 +738,13 @@ const etiquetaCurso = (c: Curso) =>
     data-error={post && error && v.accion === "periodo" ? "true" : "false"}
     class="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[90vh] overflow-y-auto rounded-xl bg-white p-6 shadow-xl backdrop:bg-black/40"
     aria-labelledby="titulo-periodo"
+    data-cursos-asociados={JSON.stringify(
+      periodos.map((p) => ({
+        id: p.id,
+        curso_id: p.curso_id,
+        semestre_id: p.semestre_id,
+      })),
+    )}
   >
     <form method="POST" class="space-y-4">
       <h2 id="titulo-periodo" class="text-xl font-bold">
@@ -720,23 +756,28 @@ const etiquetaCurso = (c: Curso) =>
       <input type="hidden" name="accion" value="periodo" />
       <input type="hidden" name="id" value={v.id || ""} />
       <div>
-        <label for="curso-id">Curso *</label>
-        <select id="curso-id" name="curso_id" required class={campo}>
+        <label for="semestre-id">Semestre *</label>
+
+        <select id="semestre-id" name="semestre_id" required class={campo}>
           <option value="">Seleccionar</option>
-          {cursos.map((c) => (
-            <option value={c.id} selected={v.curso_id === c.id}>
-              {etiquetaCurso(c)}
+
+          {semestres.map((s) => (
+            <option value={s.id} selected={v.semestre_id === s.id}>
+              {s.codigo}
             </option>
           ))}
         </select>
       </div>
+
       <div>
-        <label for="semestre-id">Semestre *</label>
-        <select id="semestre-id" name="semestre_id" required class={campo}>
+        <label for="curso-id">Curso *</label>
+
+        <select id="curso-id" name="curso_id" required class={campo}>
           <option value="">Seleccionar</option>
-          {semestres.map((s) => (
-            <option value={s.id} selected={v.semestre_id === s.id}>
-              {s.codigo}
+
+          {cursos.map((c) => (
+            <option value={c.id} selected={v.curso_id === c.id}>
+              {etiquetaCurso(c)}
             </option>
           ))}
         </select>
@@ -887,12 +928,25 @@ const etiquetaCurso = (c: Curso) =>
     </form>
   </dialog>
   <script>
+    import { convertirSelectEnBuscador } from "../../../lib/select-buscador";
+    import { crearPaginacion } from "../../../lib/paginacion";
     const get = <T extends HTMLElement>(id: string) =>
       document.getElementById(id) as T | null;
     const fac = get<HTMLSelectElement>("facultad"),
       esc = get<HTMLSelectElement>("escuela");
     const ff = get<HTMLSelectElement>("f-fac"),
       fe = get<HTMLSelectElement>("f-esc");
+    const paginacionCursos = crearPaginacion({
+      contenedor: "paginacion-cursos",
+      selectorFilas: "[data-fila]",
+      filaVacia: "vacio",
+    });
+
+    const paginacionPeriodos = crearPaginacion({
+      contenedor: "paginacion-periodos",
+      selectorFilas: "[data-periodo-fila]",
+      filaVacia: "vacio-periodo",
+    });
     function dependiente(
       a: HTMLSelectElement | null,
       b: HTMLSelectElement | null,
@@ -912,25 +966,19 @@ const etiquetaCurso = (c: Curso) =>
         .replace(/[\u0300-\u036f]/g, "")
         .toLowerCase()
         .trim();
-      let n = 0;
-      document
-        .querySelectorAll<HTMLTableRowElement>("[data-fila]")
-        .forEach((r) => {
-          const t = (r.dataset.texto || "")
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase();
-          r.hidden = !(
-            t.includes(q) &&
-            (!ff?.value || r.dataset.fac === ff.value) &&
-            (!fe?.value || r.dataset.esc === fe.value)
-          );
-          if (!r.hidden) n++;
-        });
-      const z = get("vacio"),
-        c = get("contador");
-      if (z) z.hidden = n > 0;
-      if (c) c.textContent = `${n} registro(s)`;
+
+      paginacionCursos.filtrar((fila) => {
+        const texto = (fila.dataset.texto || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase();
+
+        return (
+          texto.includes(q) &&
+          (!ff?.value || fila.dataset.fac === ff.value) &&
+          (!fe?.value || fila.dataset.esc === fe.value)
+        );
+      });
     }
     fac?.addEventListener("change", () => dependiente(fac, esc));
     ff?.addEventListener("change", () => {
@@ -939,18 +987,46 @@ const etiquetaCurso = (c: Curso) =>
     });
     fe?.addEventListener("change", filtrar);
     get("buscar")?.addEventListener("input", filtrar);
-    get<HTMLSelectElement>("f-sem")?.addEventListener("change", () => {
-      const sem = get<HTMLSelectElement>("f-sem")?.value;
-      let n = 0;
-      document
-        .querySelectorAll<HTMLTableRowElement>("[data-periodo-fila]")
-        .forEach((r) => {
-          r.hidden = !!sem && r.dataset.sem !== sem;
-          if (!r.hidden) n++;
-        });
-      const z = get("vacio-periodo");
-      if (z) z.hidden = n > 0;
-    });
+    // Buscador y filtro de cursos por semestre
+
+    function filtrarPeriodos() {
+      const normalizar = (texto: string) =>
+        texto
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .trim();
+
+      const busqueda = normalizar(
+        get<HTMLInputElement>("buscar-periodo")?.value || "",
+      );
+
+      const semestre = get<HTMLSelectElement>("f-sem")?.value || "";
+
+      paginacionPeriodos.filtrar((fila) => {
+        const textoCurso = normalizar(fila.cells[0]?.textContent || "");
+
+        const coincideCurso = textoCurso.includes(busqueda);
+
+        const coincideSemestre = !semestre || fila.dataset.sem === semestre;
+
+        return coincideCurso && coincideSemestre;
+      });
+    }
+
+    // Evento del buscador
+
+    get<HTMLInputElement>("buscar-periodo")?.addEventListener(
+      "input",
+      filtrarPeriodos,
+    );
+
+    // Evento del filtro de semestre
+
+    get<HTMLSelectElement>("f-sem")?.addEventListener(
+      "change",
+      filtrarPeriodos,
+    );
     function abrir(
       tipo: string,
       datos: Record<string, string | number | null> = {},
@@ -1034,5 +1110,106 @@ const etiquetaCurso = (c: Curso) =>
 
       modalEliminar.close();
     });
+    // Buscador de cursos en el modal por semestre
+
+    // Buscador de cursos pendientes de asociar
+
+    const modalPeriodoCursos =
+      document.querySelector<HTMLDialogElement>("#modal-periodo")!;
+
+    const selectorSemestrePeriodo =
+      document.querySelector<HTMLSelectElement>("#semestre-id")!;
+
+    const selectorCursoPeriodo =
+      document.querySelector<HTMLSelectElement>("#curso-id")!;
+
+    const campoIdPeriodo =
+      modalPeriodoCursos.querySelector<HTMLInputElement>('input[name="id"]')!;
+
+    interface CursoAsociado {
+      id: string;
+      curso_id: string;
+      semestre_id: string;
+    }
+
+    const cursosAsociados: CursoAsociado[] = JSON.parse(
+      modalPeriodoCursos.dataset.cursosAsociados || "[]",
+    );
+
+    function actualizarCursosDisponibles(conservarSeleccion = false) {
+      const semestre = selectorSemestrePeriodo.value;
+
+      const cursoActual = selectorCursoPeriodo.value;
+
+      const idPeriodoActual = campoIdPeriodo.value;
+
+      // Identificar cursos que ya estan asociados.
+
+      const cursosOcupados = new Set(
+        cursosAsociados
+          .filter((p) => p.semestre_id === semestre && p.id !== idPeriodoActual)
+          .map((p) => p.curso_id),
+      );
+
+      // Habilitar solamente los cursos disponibles.
+
+      Array.from(selectorCursoPeriodo.options).forEach((opcion) => {
+        if (!opcion.value) return;
+
+        const disponible = !!semestre && !cursosOcupados.has(opcion.value);
+
+        opcion.disabled = !disponible;
+        opcion.hidden = !disponible;
+      });
+
+      // Conservar el curso seleccionado al editar.
+
+      const seleccionValida = Array.from(selectorCursoPeriodo.options).some(
+        (opcion) => opcion.value === cursoActual && !opcion.disabled,
+      );
+
+      selectorCursoPeriodo.value =
+        conservarSeleccion && seleccionValida ? cursoActual : "";
+
+      // Deshabilitar si no se ha seleccionado semestre.
+
+      selectorCursoPeriodo.disabled = !semestre;
+
+      // Actualizar el buscador personalizado.
+
+      selectorCursoPeriodo.dispatchEvent(
+        new Event("change", { bubbles: true }),
+      );
+    }
+
+    // Activar el buscador reutilizable.
+
+    convertirSelectEnBuscador(
+      selectorCursoPeriodo,
+      "Escribe el nombre del curso...",
+    );
+
+    // Actualizar cuando se cambia de semestre.
+
+    selectorSemestrePeriodo.addEventListener("change", () =>
+      actualizarCursosDisponibles(false),
+    );
+
+    // Actualizar al abrir el modal.
+
+    const observadorPeriodoCursos = new MutationObserver(() => {
+      if (modalPeriodoCursos.open) {
+        actualizarCursosDisponibles(true);
+      }
+    });
+
+    observadorPeriodoCursos.observe(modalPeriodoCursos, {
+      attributes: true,
+      attributeFilter: ["open"],
+    });
+
+    // Inicializar si el modal ya esta abierto.
+
+    actualizarCursosDisponibles(true);
   </script>
 </AdminLayout>

@@ -7,19 +7,54 @@ import type {
   EstadoCurso,
 } from "../types/curso";
 export async function listarCursos(): Promise<Curso[]> {
-  const { data, error } = await supabase
-    .from("cursos")
-    .select("id,escuela_id,nombre,ciclo,creditos,ht,hp")
-    .order("nombre");
-  if (error) throw error;
-  return data as Curso[];
+  const resultado: Curso[] = [];
+  const limite = 200;
+
+  for (let offset = 0; ; offset += limite) {
+    const { data, error } = await supabase
+      .from("cursos")
+      .select("id,escuela_id,nombre,ciclo,creditos,ht,hp")
+      .order("nombre")
+      .order("id")
+      .range(offset, offset + limite - 1);
+
+    if (error) throw error;
+
+    resultado.push(...(data as Curso[]));
+
+    if (data.length < limite) break;
+  }
+
+  return resultado;
 }
 export async function listarCursosSemestre(): Promise<CursoSemestre[]> {
-  const { data, error } = await supabase
-    .from("cursos_semestre")
-    .select("id,curso_id,semestre_id,estado_id,carpeta_url,observacion");
-  if (error) throw error;
-  return data as CursoSemestre[];
+  const resultado: CursoSemestre[] = [];
+  const limite = 200;
+
+  for (let offset = 0; ; offset += limite) {
+    const { data, error } = await supabase
+      .from("cursos_semestre")
+      .select(
+        `
+        id,
+        curso_id,
+        semestre_id,
+        estado_id,
+        carpeta_url,
+        observacion
+      `,
+      )
+      .order("id")
+      .range(offset, offset + limite - 1);
+
+    if (error) throw error;
+
+    resultado.push(...(data as CursoSemestre[]));
+
+    if (data.length < limite) break;
+  }
+
+  return resultado;
 }
 export async function listarEstadosCurso(): Promise<EstadoCurso[]> {
   const { data, error } = await supabase
