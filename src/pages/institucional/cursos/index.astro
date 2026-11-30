@@ -1,0 +1,823 @@
+---
+export const prerender = false;
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import Button from "../../../components/ui/Button.astro";
+import Alert from "../../../components/ui/Alert.astro";
+import type { Curso, CursoSemestre, EstadoCurso } from "../../../types/curso";
+import type { Facultad } from "../../../types/facultad";
+import type { Escuela } from "../../../types/escuela";
+import type { Semestre } from "../../../types/semestre";
+if (!import.meta.env.DEV)
+  return new Response("Acceso no disponible", { status: 403 });
+Astro.response.headers.set("Cache-Control", "no-store");
+let cursos: Curso[] = [],
+  periodos: CursoSemestre[] = [],
+  estados: EstadoCurso[] = [];
+let facultades: Facultad[] = [],
+  escuelas: Escuela[] = [],
+  semestres: Semestre[] = [];
+let error = "",
+  listo = false;
+let v: Record<string, string> = {};
+const post = Astro.request.method === "POST";
+const guardado = Astro.url.searchParams.get("guardado");
+const normal = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+const campo =
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm";
+try {
+  const s = await import("../../../services/cursos.server");
+  const { listarFacultades } =
+    await import("../../../services/facultades.server");
+  const { listarEscuelas } = await import("../../../services/escuelas.server");
+  const { listarSemestres } =
+    await import("../../../services/semestres.server");
+  [cursos, periodos, estados, facultades, escuelas, semestres] =
+    await Promise.all([
+      s.listarCursos(),
+      s.listarCursosSemestre(),
+      s.listarEstadosCurso(),
+      listarFacultades(),
+      listarEscuelas(),
+      listarSemestres(),
+    ]);
+  listo = true;
+  if (post) {
+    const f = await Astro.request.formData();
+    for (const k of [
+      "accion",
+      "id",
+      "facultad_id",
+      "escuela_id",
+      "nombre",
+      "ciclo",
+      "creditos",
+      "ht",
+      "hp",
+      "curso_id",
+      "semestre_id",
+      "estado_id",
+      "carpeta_url",
+      "observacion",
+    ])
+      v[k] = String(f.get(k) ?? "").trim();
+    try {
+      if (v.accion === "curso") {
+        const anterior = cursos.find((c) => c.id === v.id);
+        const escuela = escuelas.find(
+          (e) => e.id === v.escuela_id && e.facultad_id === v.facultad_id,
+        );
+        const nombre = v.nombre.replace(/\s+/g, " ");
+        const ciclo = Number(v.ciclo),
+          creditos = Number(v.creditos),
+          ht = Number(v.ht),
+          hp = Number(v.hp);
+        const decimal = (x: string, max: number, min: number) =>
+          /^\d+(\.\d{1,2})?$/.test(x) && Number(x) >= min && Number(x) <= max;
+        if (v.id && !anterior) error = "El curso no existe.";
+        else if (!escuela) error = "Selecciona una facultad y escuela válidas.";
+        else if (nombre.length < 2 || nombre.length > 200)
+          error = "Ingresa un nombre válido (2 a 200 caracteres).";
+        else if (
+          !/^\d+$/.test(v.ciclo) ||
+          ciclo < 1 ||
+          ciclo > 2147483647 ||
+          !decimal(v.creditos, 9999.99, 0.01) ||
+          !decimal(v.ht, 999999.99, 0) ||
+          !decimal(v.hp, 999999.99, 0)
+        )
+          error =
+            "Revisa ciclo, créditos y horas. Se admiten hasta dos decimales en créditos y horas.";
+        else if (
+          cursos.some(
+            (c) =>
+              c.id !== v.id &&
+              c.escuela_id === v.escuela_id &&
+              c.ciclo === ciclo &&
+              normal(c.nombre) === normal(nombre),
+          )
+        )
+          error = "Ya existe un curso con ese nombre en la escuela y ciclo.";
+        else if (
+          anterior &&
+          periodos.some((p) => p.curso_id === anterior.id) &&
+          (anterior.escuela_id !== v.escuela_id ||
+            anterior.ciclo !== ciclo ||
+            Number(anterior.creditos) !== creditos ||
+            Number(anterior.ht) !== ht ||
+            Number(anterior.hp) !== hp ||
+            anterior.nombre !== nombre)
+        )
+          error =
+            "El curso ya tiene periodos asociados. No se permite alterar sus datos curriculares desde este formulario.";
+        else
+          await s.guardarCurso(v.id, {
+            escuela_id: v.escuela_id,
+            nombre,
+            ciclo,
+            creditos,
+            ht,
+            hp,
+          });
+      } else if (v.accion === "periodo") {
+        const anterior = periodos.find((p) => p.id === v.id);
+        let urlValida = true;
+        if (v.carpeta_url) {
+          try {
+            const u = new URL(v.carpeta_url);
+            urlValida =
+              ["https:", "http:"].includes(u.protocol) &&
+              !u.username &&
+              !u.password;
+          } catch {
+            urlValida = false;
+          }
+        }
+        if (
+          v.id &&
+          (!anterior ||
+            anterior.curso_id !== v.curso_id ||
+            anterior.semestre_id !== v.semestre_id)
+        )
+          error =
+            "No se puede cambiar el curso o semestre de una asociación existente.";
+        else if (
+          !cursos.some((c) => c.id === v.curso_id) ||
+          !semestres.some((p) => p.id === v.semestre_id)
+        )
+          error = "Selecciona un curso y semestre válidos.";
+        else if (v.estado_id && !estados.some((e) => e.id === v.estado_id))
+          error = "Selecciona un estado válido.";
+        else if (
+          !urlValida ||
+          v.carpeta_url.length > 2048 ||
+          v.observacion.length > 2000
+        )
+          error = "Revisa el enlace (HTTP/HTTPS) y la observación.";
+        else
+          await s.guardarCursoSemestre(v.id, {
+            curso_id: v.curso_id,
+            semestre_id: v.semestre_id,
+            estado_id: v.estado_id || null,
+            carpeta_url: v.carpeta_url || null,
+            observacion: v.observacion || null,
+          });
+      } else if (v.accion === "estado") {
+        const nombre = v.nombre.replace(/\s+/g, " ");
+        if (
+          !nombre ||
+          nombre.length > 100 ||
+          estados.some((e) => normal(e.nombre) === normal(nombre))
+        )
+          error = "Ingresa un nombre de estado válido y no repetido.";
+        else await s.crearEstadoCurso(nombre);
+      } else error = "Operación inválida.";
+      if (!error)
+        return Astro.redirect("/institucional/cursos?guardado=si", 303);
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      error =
+        code === "23505"
+          ? "El registro ya existe."
+          : code === "23503"
+            ? "Una referencia ya no existe."
+            : "No se pudo guardar el registro.";
+      console.error("Cursos:", code);
+    }
+    if (error) Astro.response.status = 400;
+  }
+} catch (e) {
+  error = "No se pudo cargar la información de cursos.";
+  Astro.response.status = 503;
+  console.error("Cursos:", (e as { code?: string }).code);
+}
+const mapaEscuela = new Map(escuelas.map((e) => [e.id, e]));
+const mapaFacultad = new Map(facultades.map((f) => [f.id, f.nombre]));
+const mapaCurso = new Map(cursos.map((c) => [c.id, c]));
+const mapaSemestre = new Map(semestres.map((s) => [s.id, s.codigo]));
+const mapaEstado = new Map(estados.map((e) => [e.id, e.nombre]));
+const coloresEstado = [
+  "bg-blue-100 text-blue-800",
+  "bg-green-100 text-green-800",
+  "bg-amber-100 text-amber-800",
+  "bg-purple-100 text-purple-800",
+  "bg-red-100 text-red-800",
+  "bg-cyan-100 text-cyan-800",
+  "bg-pink-100 text-pink-800",
+  "bg-indigo-100 text-indigo-800",
+  "bg-teal-100 text-teal-800",
+  "bg-orange-100 text-orange-800",
+  "bg-lime-100 text-lime-800",
+  "bg-violet-100 text-violet-800",
+];
+
+function colorEstado(id: string | null | undefined): string {
+  if (!id || !mapaEstado.has(id)) {
+    return "bg-slate-100 text-slate-600";
+  }
+
+  let hash = 0;
+
+  for (let i = 0; i < id.length; i++) {
+    hash = (Math.imul(31, hash) + id.charCodeAt(i)) | 0;
+  }
+
+  const indice = Math.abs(hash) % coloresEstado.length;
+
+  return coloresEstado[indice];
+}
+function enlaceSeguro(valor: string | null | undefined): string | undefined {
+  if (!valor) return undefined;
+  try {
+    const url = new URL(valor);
+    if (
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+    )
+      return url.href;
+  } catch {
+    /* Enlace no válido */
+  }
+  return undefined;
+}
+const etiquetaCurso = (c: Curso) =>
+  `${mapaEscuela.get(c.escuela_id)?.nombre ?? ""} / ${c.nombre} (ciclo ${c.ciclo})`;
+---
+
+<AdminLayout titulo="Cursos y asignaturas" seccion="Institucional">
+  <div class="mx-auto max-w-7xl space-y-6">
+    <div class="flex flex-wrap justify-between items-center gap-4">
+      <div>
+        <h1 class="text-2xl font-bold">Cursos y asignaturas</h1>
+        <p class="text-sm text-slate-500 mt-1">
+          Administra el catálogo curricular y sus periodos académicos.
+        </p>
+      </div>
+      <Button id="nuevo-curso" disabled={!listo || !escuelas.length}>
+        + Nuevo curso
+      </Button>
+    </div>
+    {guardado === "si" && (
+      <Alert tipo="success" mensaje="Registro guardado correctamente." />
+    )}
+    {error && <Alert tipo="error" mensaje={error} />}
+    {listo && !escuelas.length && (
+      <Alert
+        tipo="warning"
+        mensaje="Registra una escuela profesional antes de crear cursos."
+      />
+    )}
+    <section class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div class="grid gap-3 p-5 md:grid-cols-3">
+        <div>
+          <label for="buscar">Buscar curso</label>
+          <input id="buscar" type="search" class={campo} />
+        </div>
+        <div>
+          <label for="f-fac">Facultad</label>
+          <select id="f-fac" class={campo}>
+            <option value="">Todas</option>
+            {facultades.map((f) => (
+              <option value={f.id}>{f.nombre}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label for="f-esc">Escuela</label>
+          <select id="f-esc" class={campo}>
+            <option value="">Todas</option>
+            {escuelas.map((e) => (
+              <option value={e.id} data-fac={e.facultad_id}>
+                {e.nombre}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-50">
+            <tr>
+              {[
+                "Facultad",
+                "Escuela",
+                "Curso",
+                "Ciclo",
+                "Créditos",
+                "HT",
+                "HP",
+                "Acciones",
+              ].map((t) => (
+                <th class="p-4" scope="col">
+                  {t}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            {cursos.map((c) => (
+              <tr
+                data-fila
+                data-fac={mapaEscuela.get(c.escuela_id)?.facultad_id}
+                data-esc={c.escuela_id}
+                data-texto={c.nombre}
+              >
+                <td class="p-4">
+                  {mapaFacultad.get(
+                    mapaEscuela.get(c.escuela_id)?.facultad_id ?? "",
+                  )}
+                </td>
+                <td class="p-4">{mapaEscuela.get(c.escuela_id)?.nombre}</td>
+                <td class="p-4 font-medium">{c.nombre}</td>
+                <td class="p-4">{c.ciclo}</td>
+                <td class="p-4">{c.creditos}</td>
+                <td class="p-4">{c.ht}</td>
+                <td class="p-4">{c.hp}</td>
+                <td class="p-4">
+                  <button
+                    type="button"
+                    data-curso={JSON.stringify({
+                      ...c,
+                      facultad_id: mapaEscuela.get(c.escuela_id)?.facultad_id,
+                    })}
+                    class="text-blue-600"
+                  >
+                    Editar
+                  </button>
+                </td>
+              </tr>
+            ))}
+            <tr id="vacio" hidden={cursos.length > 0}>
+              <td colspan="8" class="p-8 text-center text-slate-500">
+                {listo
+                  ? "No se encontraron cursos."
+                  : "No se pudo cargar la información."}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p
+        id="contador"
+        class="border-t border-slate-200 p-4 text-sm text-slate-500"
+      >
+        {cursos.length} registro(s)
+      </p>
+    </section>
+    <section class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div class="p-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-bold text-lg">Cursos por semestre</h2>
+          <p class="text-sm text-slate-500">
+            Estado, carpeta y observación por periodo.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <Button id="nuevo-estado" variant="secondary" disabled={!listo}>
+            + Estado
+          </Button>
+          <Button
+            id="nuevo-periodo"
+            disabled={!listo || !cursos.length || !semestres.length}
+          >
+            + Asociar semestre
+          </Button>
+        </div>
+      </div>
+      <div class="px-5 pb-4">
+        <label for="f-sem">Semestre</label>
+        <select id="f-sem" class={campo}>
+          <option value="">Todos</option>
+          {semestres.map((s) => (
+            <option value={s.id}>{s.codigo}</option>
+          ))}
+        </select>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-50">
+            <tr>
+              {[
+                "Curso",
+                "Semestre",
+                "Estado",
+                "Carpeta",
+                "Observación",
+                "Acciones",
+              ].map((t) => (
+                <th scope="col" class="p-4">
+                  {t}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            {periodos.map((p) => (
+              <tr data-periodo-fila data-sem={p.semestre_id}>
+                <td class="p-4">
+                  {mapaCurso.has(p.curso_id)
+                    ? etiquetaCurso(mapaCurso.get(p.curso_id)!)
+                    : "No disponible"}
+                </td>
+                <td class="p-4">{mapaSemestre.get(p.semestre_id)}</td>
+                <td class="p-4">
+                  <span
+                    class:list={[
+                      "inline-flex rounded-full px-3 py-1",
+                      "text-xs font-semibold whitespace-nowrap",
+                      colorEstado(p.estado_id),
+                    ]}
+                  >
+                    {mapaEstado.get(p.estado_id ?? "") || "Sin definir"}
+                  </span>
+                </td>
+                <td class="p-4">
+                  {enlaceSeguro(p.carpeta_url) ? (
+                    <a
+                      href={enlaceSeguro(p.carpeta_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-2 whitespace-nowrap font-medium text-blue-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      aria-label="Abrir carpeta de recursos en una nueva pestaña"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v2M3 7v12a2 2 0 0 0 2 2h14l3-11H7L3 19" />
+                      </svg>
+                      Abrir carpeta
+                      <svg
+                        aria-hidden="true"
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      >
+                        <path d="M13 5h6v6m0-6-9 9m8-1v6H5V6h6" />
+                      </svg>
+                    </a>
+                  ) : (
+                    <span class="text-slate-500">
+                      {p.carpeta_url ? "Enlace no válido" : "—"}
+                    </span>
+                  )}
+                </td>
+                <td class="p-4">{p.observacion || "—"}</td>
+                <td class="p-4">
+                  <button
+                    type="button"
+                    data-periodo={JSON.stringify(p)}
+                    class="text-blue-600"
+                  >
+                    Editar
+                  </button>
+                </td>
+              </tr>
+            ))}
+            <tr id="vacio-periodo" hidden={periodos.length > 0}>
+              <td colspan="6" class="p-8 text-center text-slate-500">
+                No se encontraron asociaciones.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  <dialog
+    id="modal-curso"
+    data-error={post && error && v.accion === "curso" ? "true" : "false"}
+    class="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[90vh] overflow-y-auto rounded-xl bg-white p-6 shadow-xl backdrop:bg-black/40"
+    aria-labelledby="titulo-curso"
+  >
+    <form method="POST" class="space-y-4">
+      <h2 id="titulo-curso" class="text-xl font-bold">
+        Curso
+      </h2>
+      {error && v.accion === "curso" && <Alert tipo="error" mensaje={error} />}
+      <input type="hidden" name="accion" value="curso" />
+      <input type="hidden" name="id" value={v.id || ""} />
+      <div>
+        <label for="facultad">Facultad *</label>
+        <select id="facultad" name="facultad_id" required class={campo}>
+          <option value="">Seleccionar</option>
+          {facultades.map((f) => (
+            <option value={f.id} selected={v.facultad_id === f.id}>
+              {f.nombre}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label for="escuela">Escuela *</label>
+        <select id="escuela" name="escuela_id" required class={campo}>
+          <option value="">Seleccionar</option>
+          {escuelas.map((e) => (
+            <option
+              value={e.id}
+              data-fac={e.facultad_id}
+              selected={v.escuela_id === e.id}
+            >
+              {e.nombre}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label for="nombre">Nombre *</label>
+        <input
+          id="nombre"
+          name="nombre"
+          required
+          maxlength="200"
+          value={v.nombre || ""}
+          class={campo}
+        />
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        {[
+          { k: "ciclo", t: "Ciclo", min: 1, max: 2147483647, step: 1, d: "" },
+          {
+            k: "creditos",
+            t: "Créditos",
+            min: 0.01,
+            max: 9999.99,
+            step: 0.01,
+            d: "",
+          },
+          {
+            k: "ht",
+            t: "Horas teóricas",
+            min: 0,
+            max: 999999.99,
+            step: 0.01,
+            d: "0",
+          },
+          {
+            k: "hp",
+            t: "Horas prácticas",
+            min: 0,
+            max: 999999.99,
+            step: 0.01,
+            d: "0",
+          },
+        ].map((a) => (
+          <div>
+            <label for={a.k}>{a.t} *</label>
+            <input
+              id={a.k}
+              name={a.k}
+              type="number"
+              required
+              min={a.min}
+              max={a.max}
+              step={a.step}
+              value={v[a.k] ?? a.d}
+              class={campo}
+            />
+          </div>
+        ))}
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" data-cerrar class="px-4">
+          Cancelar
+        </button>
+        <Button type="submit">Guardar curso</Button>
+      </div>
+    </form>
+  </dialog>
+  <dialog
+    id="modal-periodo"
+    data-error={post && error && v.accion === "periodo" ? "true" : "false"}
+    class="m-auto w-[calc(100%-2rem)] max-w-xl max-h-[90vh] overflow-y-auto rounded-xl bg-white p-6 shadow-xl backdrop:bg-black/40"
+    aria-labelledby="titulo-periodo"
+  >
+    <form method="POST" class="space-y-4">
+      <h2 id="titulo-periodo" class="text-xl font-bold">
+        Curso por semestre
+      </h2>
+      {error && v.accion === "periodo" && (
+        <Alert tipo="error" mensaje={error} />
+      )}
+      <input type="hidden" name="accion" value="periodo" />
+      <input type="hidden" name="id" value={v.id || ""} />
+      <div>
+        <label for="curso-id">Curso *</label>
+        <select id="curso-id" name="curso_id" required class={campo}>
+          <option value="">Seleccionar</option>
+          {cursos.map((c) => (
+            <option value={c.id} selected={v.curso_id === c.id}>
+              {etiquetaCurso(c)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label for="semestre-id">Semestre *</label>
+        <select id="semestre-id" name="semestre_id" required class={campo}>
+          <option value="">Seleccionar</option>
+          {semestres.map((s) => (
+            <option value={s.id} selected={v.semestre_id === s.id}>
+              {s.codigo}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label for="estado-id">Estado</label>
+        <select id="estado-id" name="estado_id" class={campo}>
+          <option value="">Sin definir</option>
+          {estados.map((e) => (
+            <option value={e.id} selected={v.estado_id === e.id}>
+              {e.nombre}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label for="carpeta-url">Carpeta de recursos</label>
+        <input
+          id="carpeta-url"
+          name="carpeta_url"
+          type="url"
+          maxlength="2048"
+          value={v.carpeta_url || ""}
+          class={campo}
+        />
+      </div>
+      <div>
+        <label for="observacion">Observación</label>
+        <textarea
+          id="observacion"
+          name="observacion"
+          maxlength="2000"
+          class={campo}
+        >{v.observacion||''}</textarea>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button type="button" data-cerrar class="px-4">
+          Cancelar
+        </button>
+        <Button type="submit">Guardar asociación</Button>
+      </div>
+    </form>
+  </dialog>
+  <dialog
+    id="modal-estado"
+    data-error={post && error && v.accion === "estado" ? "true" : "false"}
+    class="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl bg-white p-6 shadow-xl backdrop:bg-black/40"
+    aria-labelledby="titulo-estado"
+  >
+    <form method="POST" class="space-y-4">
+      <h2 id="titulo-estado" class="text-xl font-bold">
+        Nuevo estado de curso
+      </h2>
+      {error && v.accion === "estado" && <Alert tipo="error" mensaje={error} />}
+      <input type="hidden" name="accion" value="estado" />
+      <label for="estado-nombre">Nombre *</label>
+      <input
+        id="estado-nombre"
+        name="nombre"
+        required
+        maxlength="100"
+        value={v.accion === "estado" ? v.nombre : ""}
+        class={campo}
+      />
+      <div class="flex justify-end gap-2">
+        <button type="button" data-cerrar class="px-4">
+          Cancelar
+        </button>
+        <Button type="submit">Guardar estado</Button>
+      </div>
+    </form>
+  </dialog>
+  <script>
+    const get = <T extends HTMLElement>(id: string) =>
+      document.getElementById(id) as T | null;
+    const fac = get<HTMLSelectElement>("facultad"),
+      esc = get<HTMLSelectElement>("escuela");
+    const ff = get<HTMLSelectElement>("f-fac"),
+      fe = get<HTMLSelectElement>("f-esc");
+    function dependiente(
+      a: HTMLSelectElement | null,
+      b: HTMLSelectElement | null,
+    ) {
+      if (!a || !b) return;
+      for (const o of b.options) {
+        const ok =
+          !o.value || (!a.value && a === ff) || o.dataset.fac === a.value;
+        o.hidden = !ok;
+        o.disabled = !ok;
+      }
+      if (b.selectedOptions[0]?.disabled) b.value = "";
+    }
+    function filtrar() {
+      const q = (get<HTMLInputElement>("buscar")?.value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .trim();
+      let n = 0;
+      document
+        .querySelectorAll<HTMLTableRowElement>("[data-fila]")
+        .forEach((r) => {
+          const t = (r.dataset.texto || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLowerCase();
+          r.hidden = !(
+            t.includes(q) &&
+            (!ff?.value || r.dataset.fac === ff.value) &&
+            (!fe?.value || r.dataset.esc === fe.value)
+          );
+          if (!r.hidden) n++;
+        });
+      const z = get("vacio"),
+        c = get("contador");
+      if (z) z.hidden = n > 0;
+      if (c) c.textContent = `${n} registro(s)`;
+    }
+    fac?.addEventListener("change", () => dependiente(fac, esc));
+    ff?.addEventListener("change", () => {
+      dependiente(ff, fe);
+      filtrar();
+    });
+    fe?.addEventListener("change", filtrar);
+    get("buscar")?.addEventListener("input", filtrar);
+    get<HTMLSelectElement>("f-sem")?.addEventListener("change", () => {
+      const sem = get<HTMLSelectElement>("f-sem")?.value;
+      let n = 0;
+      document
+        .querySelectorAll<HTMLTableRowElement>("[data-periodo-fila]")
+        .forEach((r) => {
+          r.hidden = !!sem && r.dataset.sem !== sem;
+          if (!r.hidden) n++;
+        });
+      const z = get("vacio-periodo");
+      if (z) z.hidden = n > 0;
+    });
+    function abrir(
+      tipo: string,
+      datos: Record<string, string | number | null> = {},
+    ) {
+      const d = get<HTMLDialogElement>("modal-" + tipo);
+      if (!d) return;
+      const f = d.querySelector("form");
+      if (!f) return;
+      for (const el of f.querySelectorAll<
+        HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+      >("input,select,textarea")) {
+        if (el.name === "accion") continue;
+        el.value = String(
+          datos[el.name] ?? (["ht", "hp"].includes(el.name) ? 0 : ""),
+        );
+      }
+      if (tipo === "curso") dependiente(fac, esc);
+      d.showModal();
+    }
+    get("nuevo-curso")?.addEventListener("click", () => abrir("curso"));
+    get("nuevo-periodo")?.addEventListener("click", () => abrir("periodo"));
+    get("nuevo-estado")?.addEventListener("click", () => abrir("estado"));
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-curso]")
+      .forEach((b) =>
+        b.addEventListener("click", () =>
+          abrir("curso", JSON.parse(b.dataset.curso || "{}")),
+        ),
+      );
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-periodo]")
+      .forEach((b) =>
+        b.addEventListener("click", () =>
+          abrir("periodo", JSON.parse(b.dataset.periodo || "{}")),
+        ),
+      );
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-cerrar]")
+      .forEach((b) =>
+        b.addEventListener("click", () => b.closest("dialog")?.close()),
+      );
+    dependiente(fac, esc);
+    dependiente(ff, fe);
+    document
+      .querySelectorAll<HTMLDialogElement>('dialog[data-error="true"]')
+      .forEach((d) => d.showModal());
+  </script>
+</AdminLayout>
