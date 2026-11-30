@@ -21,6 +21,19 @@ let error = "",
 let v: Record<string, string> = {};
 const post = Astro.request.method === "POST";
 const guardado = Astro.url.searchParams.get("guardado");
+const errorEliminacion = Astro.url.searchParams.get("error");
+
+const mensajesEliminacion: Record<string, string> = {
+  "registro-invalido": "El registro seleccionado no existe.",
+
+  "curso-con-periodos":
+    "No se puede eliminar el curso porque tiene semestres asociados.",
+
+  "periodo-con-dependencias":
+    "No se puede eliminar la asociación porque tiene asignaciones docentes, componentes de costos, recursos u otros registros relacionados.",
+
+  eliminar: "No se pudo eliminar el registro.",
+};
 const normal = (s: string) =>
   s
     .normalize("NFD")
@@ -48,6 +61,57 @@ try {
   listo = true;
   if (post) {
     const f = await Astro.request.formData();
+    const accionEliminar = String(f.get("accion") ?? "");
+
+    if (
+      accionEliminar === "eliminar-curso" ||
+      accionEliminar === "eliminar-periodo"
+    ) {
+      const idEliminar = String(f.get("id") ?? "").trim();
+
+      const esCurso = accionEliminar === "eliminar-curso";
+
+      const existe = esCurso
+        ? cursos.some((c) => c.id === idEliminar)
+        : periodos.some((p) => p.id === idEliminar);
+
+      if (!existe) {
+        return Astro.redirect(
+          "/institucional/cursos?error=registro-invalido",
+          303,
+        );
+      }
+
+      try {
+        if (esCurso) {
+          await s.eliminarCurso(idEliminar);
+        } else {
+          await s.eliminarCursoSemestre(idEliminar);
+        }
+
+        return Astro.redirect("/institucional/cursos?guardado=eliminado", 303);
+      } catch (e) {
+        const detalle = e as {
+          code?: string;
+          message?: string;
+        };
+
+        if (detalle.code === "23503") {
+          const motivo = esCurso
+            ? "curso-con-periodos"
+            : "periodo-con-dependencias";
+
+          return Astro.redirect(`/institucional/cursos?error=${motivo}`, 303);
+        }
+
+        console.error("Error eliminando curso:", {
+          codigo: detalle.code,
+          mensaje: detalle.message,
+        });
+
+        return Astro.redirect("/institucional/cursos?error=eliminar", 303);
+      }
+    }
     for (const k of [
       "accion",
       "id",
@@ -265,6 +329,13 @@ const etiquetaCurso = (c: Curso) =>
     {guardado === "si" && (
       <Alert tipo="success" mensaje="Registro guardado correctamente." />
     )}
+    {guardado === "eliminado" && (
+      <Alert tipo="success" mensaje="Registro eliminado correctamente." />
+    )}
+
+    {errorEliminacion && mensajesEliminacion[errorEliminacion] && (
+      <Alert tipo="error" mensaje={mensajesEliminacion[errorEliminacion]} />
+    )}
     {error && <Alert tipo="error" mensaje={error} />}
     {listo && !escuelas.length && (
       <Alert
@@ -339,16 +410,29 @@ const etiquetaCurso = (c: Curso) =>
                 <td class="p-4">{c.ht}</td>
                 <td class="p-4">{c.hp}</td>
                 <td class="p-4">
-                  <button
-                    type="button"
-                    data-curso={JSON.stringify({
-                      ...c,
-                      facultad_id: mapaEscuela.get(c.escuela_id)?.facultad_id,
-                    })}
-                    class="text-blue-600"
-                  >
-                    Editar
-                  </button>
+                  <div class="flex items-center gap-4">
+                    <button
+                      type="button"
+                      data-curso={JSON.stringify({
+                        ...c,
+                        facultad_id: mapaEscuela.get(c.escuela_id)?.facultad_id,
+                      })}
+                      class="text-blue-600 hover:underline"
+                    >
+                      Editar
+                    </button>
+
+                    <button
+                      type="button"
+                      data-eliminar
+                      data-id={c.id}
+                      data-tipo="eliminar-curso"
+                      data-descripcion={etiquetaCurso(c)}
+                      class="text-red-600 hover:underline"
+                    >
+                      Eliminar
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -481,13 +565,30 @@ const etiquetaCurso = (c: Curso) =>
                 </td>
                 <td class="p-4">{p.observacion || "—"}</td>
                 <td class="p-4">
-                  <button
-                    type="button"
-                    data-periodo={JSON.stringify(p)}
-                    class="text-blue-600"
-                  >
-                    Editar
-                  </button>
+                  <div class="flex items-center gap-4">
+                    <button
+                      type="button"
+                      data-periodo={JSON.stringify(p)}
+                      class="text-blue-600 hover:underline"
+                    >
+                      Editar
+                    </button>
+
+                    <button
+                      type="button"
+                      data-eliminar
+                      data-id={p.id}
+                      data-tipo="eliminar-periodo"
+                      data-descripcion={`${
+                        mapaCurso.has(p.curso_id)
+                          ? etiquetaCurso(mapaCurso.get(p.curso_id)!)
+                          : "Curso"
+                      } — ${mapaSemestre.get(p.semestre_id) || ""}`}
+                      class="text-red-600 hover:underline"
+                    >
+                      Eliminar
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -708,6 +809,83 @@ const etiquetaCurso = (c: Curso) =>
       </div>
     </form>
   </dialog>
+  <!-- Modal de eliminación -->
+
+  <dialog
+    id="modal-eliminar"
+    aria-labelledby="titulo-eliminar"
+    class="m-auto w-[calc(100%-2rem)] max-w-lg
+         rounded-xl border border-slate-200
+         bg-white p-0 shadow-xl backdrop:bg-black/40"
+  >
+    <form method="POST" class="space-y-5 p-6">
+      <input type="hidden" name="accion" id="eliminar-accion" />
+
+      <input type="hidden" name="id" id="eliminar-id" />
+
+      <div class="flex items-center gap-3">
+        <div
+          class="flex h-11 w-11 shrink-0
+                  items-center justify-center
+                  rounded-full bg-red-100
+                  text-red-600"
+        >
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M3 6h18" />
+            <path d="M19 6v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6" />
+            <path d="M8 6V3h8v3" />
+            <path d="M10 11v6" />
+            <path d="M14 11v6" />
+          </svg>
+        </div>
+
+        <h2 id="titulo-eliminar" class="text-xl font-bold text-slate-900">
+          Eliminar registro
+        </h2>
+      </div>
+
+      <p class="text-sm text-slate-600">
+        ¿Estás seguro de eliminar el siguiente registro?
+      </p>
+
+      <div
+        class="rounded-lg border border-slate-200
+                bg-slate-50 p-4"
+      >
+        <p
+          id="descripcion-eliminar"
+          class="text-sm font-medium text-slate-800"
+        ></p>
+      </div>
+
+      <Alert
+        tipo="warning"
+        mensaje="Esta acción no se puede deshacer. Solo se permite eliminar registros sin dependencias."
+      />
+
+      <div
+        class="flex justify-end gap-3
+                border-t border-slate-200 pt-5"
+      >
+        <Button id="cancelar-eliminar" variant="secondary">
+          Cancelar
+        </Button>
+
+        <Button type="submit" variant="danger">
+          Eliminar
+        </Button>
+      </div>
+    </form>
+  </dialog>
   <script>
     const get = <T extends HTMLElement>(id: string) =>
       document.getElementById(id) as T | null;
@@ -819,5 +997,42 @@ const etiquetaCurso = (c: Curso) =>
     document
       .querySelectorAll<HTMLDialogElement>('dialog[data-error="true"]')
       .forEach((d) => d.showModal());
+    // Eliminación de cursos y asociaciones
+
+    const modalEliminar = get<HTMLDialogElement>("modal-eliminar")!;
+
+    const eliminarId = get<HTMLInputElement>("eliminar-id")!;
+
+    const eliminarAccion = get<HTMLInputElement>("eliminar-accion")!;
+
+    const tituloEliminar = get("titulo-eliminar")!;
+
+    const descripcionEliminar = get("descripcion-eliminar")!;
+
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-eliminar]")
+      .forEach((boton) => {
+        boton.addEventListener("click", () => {
+          eliminarId.value = boton.dataset.id || "";
+
+          eliminarAccion.value = boton.dataset.tipo || "";
+
+          tituloEliminar.textContent =
+            boton.dataset.tipo === "eliminar-curso"
+              ? "Eliminar curso"
+              : "Eliminar asociación al semestre";
+
+          descripcionEliminar.textContent = boton.dataset.descripcion || "";
+
+          modalEliminar.showModal();
+        });
+      });
+
+    get("cancelar-eliminar")?.addEventListener("click", () => {
+      eliminarId.value = "";
+      eliminarAccion.value = "";
+
+      modalEliminar.close();
+    });
   </script>
 </AdminLayout>

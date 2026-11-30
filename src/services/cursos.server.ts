@@ -60,3 +60,25 @@ export async function crearEstadoCurso(nombre: string) {
   const { error } = await supabase.from("estados_curso").insert({ nombre });
   if (error) throw error;
 }
+
+export async function eliminarCurso(id: string): Promise<void> {
+  const { error } = await supabase
+    .from("cursos")
+    .delete()
+    .eq("id", id)
+    .select("id")
+    .single();
+
+  if (error) throw error;
+}
+
+export async function eliminarCursoSemestre(id: string): Promise<void> {
+  const { error } = await supabase
+    .from("cursos_semestre")
+    .delete()
+    .eq("id", id)
+    .select("id")
+    .single();
+
+  if (error) throw error;
+}
