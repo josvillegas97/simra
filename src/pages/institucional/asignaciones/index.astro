@@ -211,6 +211,15 @@ try {
       )
     ) {
       mensajeError = "Selecciona una responsabilidad válida.";
+    } else if (
+      asignaciones.some(
+        (a) =>
+          a.curso_semestre_id === valores.curso_semestre_id &&
+          responsabilidadesSeleccionadas.includes(a.responsabilidad_id),
+      )
+    ) {
+      mensajeError =
+        "Una o más responsabilidades ya tienen un docente asignado en este curso y semestre. No se registraron nuevas asignaciones.";
     } else {
       try {
         const nuevasAsignaciones = responsabilidadesSeleccionadas.map(
@@ -231,7 +240,7 @@ try {
 
         if (codigo === "23505") {
           mensajeError =
-            "Una o más responsabilidades ya están asignadas a este docente. No se registraron nuevas asignaciones.";
+            "Una o más responsabilidades ya tienen un docente responsable en este curso y semestre. No se registraron nuevas asignaciones.";
         } else if (codigo === "23503") {
           mensajeError = "Una de las relaciones seleccionadas ya no existe.";
         } else {
@@ -835,6 +844,8 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
         curso_semestre_id: a.curso_semestre_id,
         docente_id: a.docente_id,
         responsabilidad_id: a.responsabilidad_id,
+        docente_nombre:
+          mapaDocentes.get(a.docente_id) || "Docente no identificado",
       })),
     )}
     aria-labelledby="titulo-asignacion"
@@ -1254,6 +1265,7 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
       curso_semestre_id: string;
       docente_id: string;
       responsabilidad_id: string;
+      docente_nombre: string;
     }
 
     const asignacionesExistentes: AsignacionExistente[] = JSON.parse(
@@ -1330,9 +1342,14 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
         (check) => check.dataset.asignado === "true",
       );
 
+      const disponibles = checksResponsabilidad.filter(
+        (check) => !check.disabled,
+      );
+
       contadorResponsabilidades.textContent =
-        `${asignadas.length} previamente asignada(s) · ` +
-        `${seleccionadas.length} nueva(s) seleccionada(s).`;
+        `${asignadas.length} asignada(s) · ` +
+        `${disponibles.length} disponible(s) · ` +
+        `${seleccionadas.length} seleccionada(s).`;
     }
 
     // Actualizar la disponibilidad de los materiales.
@@ -1343,19 +1360,22 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
 
       const seleccionCompleta = !!cursoSeleccionado && !!docenteSeleccionado;
 
-      const materialesAsignados = new Set(
+      // Obtener todos los materiales asignados al curso,
+      // independientemente del docente responsable.
+
+      const materialesAsignados = new Map(
         asignacionesExistentes
-          .filter(
-            (a) =>
-              a.curso_semestre_id === cursoSeleccionado &&
-              a.docente_id === docenteSeleccionado,
-          )
-          .map((a) => a.responsabilidad_id),
+          .filter((a) => a.curso_semestre_id === cursoSeleccionado)
+          .map((a) => [a.responsabilidad_id, a]),
       );
 
       checksResponsabilidad.forEach((check) => {
-        const materialAsignado =
-          seleccionCompleta && materialesAsignados.has(check.value);
+        const asignacionExistente = materialesAsignados.get(check.value);
+
+        const materialAsignado = !!cursoSeleccionado && !!asignacionExistente;
+
+        const mismoDocente =
+          asignacionExistente?.docente_id === docenteSeleccionado;
 
         const contenedor = check.closest<HTMLElement>("[data-material]");
 
@@ -1365,6 +1385,8 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
         const seleccionAnterior =
           check.checked && check.dataset.asignado !== "true";
 
+        // Bloquear cualquier material que ya tenga responsable.
+
         check.disabled = !seleccionCompleta || materialAsignado;
 
         check.checked =
@@ -1373,9 +1395,19 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
 
         check.dataset.asignado = String(materialAsignado);
 
-        etiqueta?.classList.toggle("hidden", !materialAsignado);
+        // Mostrar quién tiene asignado el material.
 
-        etiqueta?.classList.toggle("block", materialAsignado);
+        if (etiqueta) {
+          etiqueta.textContent = materialAsignado
+            ? mismoDocente
+              ? "Ya asignado a este docente"
+              : `Asignado a: ${asignacionExistente?.docente_nombre}`
+            : "";
+
+          etiqueta.classList.toggle("hidden", !materialAsignado);
+
+          etiqueta.classList.toggle("block", materialAsignado);
+        }
 
         contenedor?.classList.toggle("bg-slate-100", materialAsignado);
 
@@ -1383,7 +1415,10 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
 
         contenedor?.classList.toggle("cursor-pointer", !check.disabled);
 
-        contenedor?.classList.toggle("opacity-60", !seleccionCompleta);
+        contenedor?.classList.toggle(
+          "opacity-60",
+          !seleccionCompleta && !materialAsignado,
+        );
       });
 
       actualizarContadorResponsabilidades();
