@@ -1,0 +1,2461 @@
+---
+export const prerender = false;
+
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import Alert from "../../../components/ui/Alert.astro";
+import Button from "../../../components/ui/Button.astro";
+
+import {
+  formatearMoneda,
+  formatearCentimos,
+  calcularSubtotalCentimos,
+} from "../../../utils/moneda";
+
+import {
+  TRAMOS_CREDITOS,
+  ETIQUETAS_TRAMOS,
+  MONTO_UNITARIO_MAXIMO,
+  CANTIDAD_REFERENCIA_MAXIMA,
+} from "../../../types/tarifario";
+
+import type {
+  Tarifario,
+  TarifaDetalle,
+  ResumenTarifario,
+  GrupoTarifaMaterial,
+  MaterialAcademicoTarifario,
+  GuardarTarifaInput,
+  TramoCredito,
+} from "../../../types/tarifario";
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+// =============================================
+// CONFIGURACIÓN INICIAL
+// =============================================
+
+const ruta = "/economico/tarifarios";
+
+let tarifarios: Tarifario[] = [];
+
+let tarifas: TarifaDetalle[] = [];
+
+let materialesAcademicos: MaterialAcademicoTarifario[] = [];
+
+let gruposTarifas: GrupoTarifaMaterial[] = [];
+
+let resumen: ResumenTarifario[] = [];
+
+let tarifarioSeleccionado: Tarifario | undefined;
+
+let mensajeError = "";
+
+let cargaCorrecta = false;
+
+// Variables del formulario de nuevo tarifario.
+
+let mensajeFormulario = "";
+
+let reabrirModalTarifario = false;
+
+// Variables para editar el nombre del tarifario.
+
+let mensajeEdicion = "";
+
+let reabrirModalEdicion = false;
+
+// Variables para el guardado de tarifas.
+
+let mensajeGuardarTarifas = "";
+
+let reabrirEdicionTarifas = false;
+
+let tarifasPendientesGuardado: GuardarTarifaInput[] = [];
+
+let valoresEdicion = {
+  id: "",
+  nombre: "",
+};
+
+let valoresFormulario = {
+  nombre: "",
+  modo: "vacio",
+  tarifario_origen_id: "",
+};
+
+const guardado = Astro.url.searchParams.get("guardado");
+
+const patronUUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const tarifarioId = Astro.url.searchParams.get("tarifario") || "";
+
+// =============================================
+// CONSULTAR INFORMACIÓN DE SUPABASE
+// =============================================
+
+try {
+  const {
+    listarTarifarios,
+    listarTarifasDetalle,
+    listarMaterialesAcademicos,
+    calcularResumenTarifario,
+    crearTarifario,
+    actualizarTarifario,
+    guardarTarifas,
+  } = await import("../../../services/tarifarios.server");
+
+  tarifarios = await listarTarifarios();
+
+  // =============================================
+  // REGISTRAR O DUPLICAR TARIFARIO
+  // =============================================
+
+  if (Astro.request.method === "POST") {
+    // Verificar que la solicitud provenga
+    // del mismo origen de SIMRA.
+
+    const origen = Astro.request.headers.get("origin");
+
+    if (origen !== Astro.url.origin) {
+      return new Response("Solicitud no autorizada.", { status: 403 });
+    }
+
+    const formulario = await Astro.request.formData();
+
+    const accion = String(formulario.get("accion") ?? "");
+
+    // =============================================
+    // GUARDAR MONTOS Y CANTIDADES DE TARIFAS
+    // =============================================
+
+    if (accion === "guardar_tarifas") {
+      const idTarifario = String(formulario.get("tarifario_id") ?? "").trim();
+
+      const tarifasJSON = String(formulario.get("tarifas_json") ?? "");
+
+      const tarifarioGuardar = tarifarios.find((t) => t.id === idTarifario);
+
+      if (
+        !patronUUID.test(idTarifario) ||
+        !tarifarioGuardar ||
+        idTarifario !== tarifarioId
+      ) {
+        mensajeGuardarTarifas = "El tarifario seleccionado no es válido.";
+      } else if (tarifarioGuardar.bloqueado_at !== null) {
+        mensajeGuardarTarifas = "Este tarifario está protegido históricamente.";
+      } else {
+        try {
+          // Limitar el tamaño de la solicitud.
+
+          if (!tarifasJSON || tarifasJSON.length > 100000) {
+            throw new Error("SOLICITUD_TARIFAS_INVALIDA");
+          }
+
+          const datosRecibidos: unknown = JSON.parse(tarifasJSON);
+
+          if (!Array.isArray(datosRecibidos) || datosRecibidos.length === 0) {
+            throw new Error("NO_EXISTEN_TARIFAS_PARA_GUARDAR");
+          }
+
+          // Validar la estructura recibida.
+
+          for (const item of datosRecibidos) {
+            if (
+              !item ||
+              typeof item !== "object" ||
+              typeof item.responsabilidad_id !== "string" ||
+              !patronUUID.test(item.responsabilidad_id) ||
+              !TRAMOS_CREDITOS.includes(item.tramo as TramoCredito) ||
+              typeof item.monto_unitario !== "number" ||
+              typeof item.cantidad_referencia !== "number"
+            ) {
+              throw new Error("SOLICITUD_TARIFAS_INVALIDA");
+            }
+          }
+
+          tarifasPendientesGuardado = datosRecibidos.map((item) => ({
+            responsabilidad_id: item.responsabilidad_id,
+
+            tramo: item.tramo as TramoCredito,
+
+            monto_unitario: item.monto_unitario,
+
+            cantidad_referencia: item.cantidad_referencia,
+          }));
+
+          // Ejecutar servicio transaccional.
+
+          const resultado = await guardarTarifas({
+            tarifario_id: idTarifario,
+
+            tarifas: tarifasPendientesGuardado,
+          });
+
+          // Redirigir después del guardado.
+
+          const parametros = new URLSearchParams({
+            tarifario: resultado.tarifario_id,
+
+            guardado: "tarifas_actualizadas",
+
+            cantidad: String(resultado.cantidad_guardada),
+          });
+
+          return Astro.redirect(`${ruta}?${parametros.toString()}`, 303);
+        } catch (error) {
+          const detalle = error as {
+            code?: string;
+            message?: string;
+          };
+
+          switch (detalle.message) {
+            case "TARIFARIO_PROTEGIDO":
+              mensajeGuardarTarifas =
+                "El tarifario está protegido y no permite modificaciones.";
+
+              break;
+
+            case "TARIFARIO_NO_ENCONTRADO":
+              mensajeGuardarTarifas = "El tarifario seleccionado ya no existe.";
+
+              break;
+
+            case "MONTO_UNITARIO_INVALIDO":
+              mensajeGuardarTarifas =
+                "Uno de los montos unitarios no es válido.";
+
+              break;
+
+            case "CANTIDAD_REFERENCIA_INVALIDA":
+              mensajeGuardarTarifas =
+                "Una de las cantidades de referencia no es válida.";
+
+              break;
+
+            case "RESPONSABILIDAD_NO_PERMITIDA":
+              mensajeGuardarTarifas =
+                "Una responsabilidad no pertenece al catálogo permitido.";
+
+              break;
+
+            case "TARIFAS_DUPLICADAS_EN_SOLICITUD":
+              mensajeGuardarTarifas =
+                "Existen tarifas duplicadas en la solicitud.";
+
+              break;
+
+            case "NO_EXISTEN_TARIFAS_PARA_GUARDAR":
+              mensajeGuardarTarifas = "No existen cambios para guardar.";
+
+              break;
+
+            case "SOLICITUD_TARIFAS_INVALIDA":
+              mensajeGuardarTarifas = "Los datos enviados no son válidos.";
+
+              break;
+
+            default:
+              mensajeGuardarTarifas =
+                "No se pudo confirmar el guardado de las tarifas. " +
+                "Verifica los valores antes de volver a intentarlo.";
+
+              console.error("Error guardando tarifas:", detalle.code);
+
+              break;
+          }
+
+          reabrirEdicionTarifas = tarifasPendientesGuardado.length > 0;
+        }
+      }
+
+      if (mensajeGuardarTarifas) {
+        Astro.response.status = 400;
+
+        // Actualizar el estado del tarifario
+        // por si fue protegido durante la edición.
+
+        tarifarios = await listarTarifarios();
+      }
+    }
+
+    // =============================================
+    // EDITAR NOMBRE DEL TARIFARIO
+    // =============================================
+
+    if (accion === "editar") {
+      valoresEdicion = {
+        id: String(formulario.get("id") ?? "").trim(),
+
+        nombre: String(formulario.get("nombre") ?? "").trim(),
+      };
+
+      const longitudNombre = Array.from(valoresEdicion.nombre).length;
+
+      const tarifarioEditar = tarifarios.find(
+        (t) => t.id === valoresEdicion.id,
+      );
+
+      if (!patronUUID.test(valoresEdicion.id) || !tarifarioEditar) {
+        mensajeEdicion = "El tarifario seleccionado no existe.";
+      } else if (longitudNombre < 3 || longitudNombre > 120) {
+        mensajeEdicion = "El nombre debe tener entre 3 y 120 caracteres.";
+      } else if (
+        tarifarios.some(
+          (t) =>
+            t.id !== valoresEdicion.id && t.nombre === valoresEdicion.nombre,
+        )
+      ) {
+        mensajeEdicion = "Ya existe otro tarifario con ese nombre.";
+      } else {
+        try {
+          await actualizarTarifario(valoresEdicion.id, {
+            nombre: valoresEdicion.nombre,
+          });
+
+          const parametros = new URLSearchParams({
+            tarifario: valoresEdicion.id,
+            guardado: "editado",
+          });
+
+          return Astro.redirect(`${ruta}?${parametros.toString()}`, 303);
+        } catch (error) {
+          const detalle = error as {
+            code?: string;
+            message?: string;
+          };
+
+          if (detalle.code === "23505") {
+            mensajeEdicion = "Ya existe otro tarifario con ese nombre.";
+          } else {
+            mensajeEdicion = "No se pudo actualizar el nombre del tarifario.";
+
+            console.error("Error actualizando tarifario:", detalle.code);
+          }
+        }
+      }
+
+      if (mensajeEdicion) {
+        reabrirModalEdicion = true;
+
+        Astro.response.status = 400;
+      }
+    } else if (accion !== "crear" && accion !== "guardar_tarifas") {
+      return new Response("Operación no válida.", {
+        status: 400,
+      });
+    }
+
+    if (accion === "crear") {
+      valoresFormulario = {
+        nombre: String(formulario.get("nombre") ?? "").trim(),
+
+        modo: String(formulario.get("modo") ?? ""),
+
+        tarifario_origen_id: String(
+          formulario.get("tarifario_origen_id") ?? "",
+        ),
+      };
+
+      const longitudNombre = Array.from(valoresFormulario.nombre).length;
+
+      if (longitudNombre < 3 || longitudNombre > 120) {
+        mensajeFormulario = "El nombre debe tener entre 3 y 120 caracteres.";
+      } else if (
+        valoresFormulario.modo !== "vacio" &&
+        valoresFormulario.modo !== "duplicar"
+      ) {
+        mensajeFormulario = "Selecciona una modalidad de registro válida.";
+      } else if (
+        tarifarios.some((t) => t.nombre === valoresFormulario.nombre)
+      ) {
+        mensajeFormulario = "Ya existe un tarifario con ese nombre.";
+      } else if (
+        valoresFormulario.modo === "duplicar" &&
+        (!patronUUID.test(valoresFormulario.tarifario_origen_id) ||
+          !tarifarios.some(
+            (t) => t.id === valoresFormulario.tarifario_origen_id,
+          ))
+      ) {
+        mensajeFormulario = "Selecciona un tarifario de origen válido.";
+      } else {
+        try {
+          const nuevoTarifarioId = await crearTarifario({
+            nombre: valoresFormulario.nombre,
+
+            tarifario_origen_id:
+              valoresFormulario.modo === "duplicar"
+                ? valoresFormulario.tarifario_origen_id
+                : null,
+          });
+
+          const parametros = new URLSearchParams({
+            tarifario: nuevoTarifarioId,
+            guardado:
+              valoresFormulario.modo === "duplicar" ? "duplicado" : "creado",
+          });
+
+          return Astro.redirect(`${ruta}?${parametros.toString()}`, 303);
+        } catch (error) {
+          const detalle = error as {
+            code?: string;
+            message?: string;
+          };
+
+          if (detalle.code === "23505") {
+            mensajeFormulario = "Ya existe un tarifario con ese nombre.";
+          } else if (detalle.message === "TARIFARIO_ORIGEN_NO_ENCONTRADO") {
+            mensajeFormulario = "El tarifario de origen ya no existe.";
+          } else if (detalle.message === "NOMBRE_TARIFARIO_INVALIDO") {
+            mensajeFormulario = "El nombre del tarifario no es válido.";
+          } else {
+            mensajeFormulario = "No se pudo registrar el tarifario.";
+
+            console.error("Error registrando tarifario:", detalle.code);
+          }
+        }
+      }
+
+      if (mensajeFormulario) {
+        reabrirModalTarifario = true;
+
+        Astro.response.status = 400;
+      }
+    }
+  }
+
+  tarifarioSeleccionado = tarifarioId
+    ? tarifarios.find((t) => t.id === tarifarioId)
+    : tarifarios[0];
+
+  if (tarifarioId && !tarifarioSeleccionado) {
+    return Astro.redirect(ruta, 302);
+  }
+
+  if (tarifarioSeleccionado) {
+    const [catalogoMateriales, tarifasRegistradas] = await Promise.all([
+      listarMaterialesAcademicos(),
+
+      listarTarifasDetalle(tarifarioSeleccionado.id),
+    ]);
+
+    materialesAcademicos = catalogoMateriales;
+
+    tarifas = tarifasRegistradas;
+
+    resumen = calcularResumenTarifario(tarifas);
+  }
+
+  cargaCorrecta = true;
+} catch (error) {
+  mensajeError = "No se pudo cargar la información de tarifarios.";
+
+  Astro.response.status = 503;
+
+  console.error(
+    "Error consultando tarifarios:",
+    (error as { code?: string }).code,
+  );
+}
+
+// =============================================
+// AGRUPAR TARIFAS POR MATERIAL ACADÉMICO
+// =============================================
+
+const mapaGrupos = new Map<string, GrupoTarifaMaterial>();
+
+// Incorporar todos los materiales disponibles,
+// aunque todavía no tengan tarifas configuradas.
+
+for (const material of materialesAcademicos) {
+  mapaGrupos.set(material.id, {
+    id: material.id,
+
+    nombre: material.secundaria,
+
+    tarifas: {},
+  });
+}
+
+// Incorporar las tarifas registradas.
+
+for (const tarifa of tarifas) {
+  const responsabilidadId = tarifa.responsabilidad_id;
+
+  let grupo = mapaGrupos.get(responsabilidadId);
+
+  // Conservar posibles tarifas históricas
+  // fuera del catálogo actual.
+
+  if (!grupo) {
+    grupo = {
+      id: responsabilidadId,
+
+      nombre: tarifa.responsabilidad.secundaria,
+
+      tarifas: {},
+    };
+
+    mapaGrupos.set(responsabilidadId, grupo);
+  }
+
+  grupo.tarifas[tarifa.tramo] = tarifa;
+}
+
+// =============================================
+// ORDEN DE MATERIALES
+// =============================================
+
+const materialesOrdenados = [
+  "Silabo",
+  "MDI",
+  "Guia instructiva",
+  "Guionizacion",
+  "Correccion de estilo",
+  "Videos",
+];
+
+function obtenerOrden(nombre: string) {
+  const posicion = materialesOrdenados.indexOf(nombre);
+
+  return posicion === -1 ? Number.MAX_SAFE_INTEGER : posicion;
+}
+
+gruposTarifas = Array.from(mapaGrupos.values()).sort((a, b) => {
+  const diferencia = obtenerOrden(a.nombre) - obtenerOrden(b.nombre);
+
+  return diferencia || a.nombre.localeCompare(b.nombre, "es");
+});
+
+// =============================================
+// ETIQUETAS DE MATERIALES
+// =============================================
+
+const etiquetasMateriales: Record<string, string> = {
+  Silabo: "Sílabo",
+  MDI: "MDI",
+  "Guia instructiva": "Guía instructiva",
+  Guionizacion: "Guionización",
+  "Correccion de estilo": "Corrección de estilo",
+  Videos: "Videos",
+};
+
+function nombreMaterial(nombre: string) {
+  return etiquetasMateriales[nombre] || nombre;
+}
+
+// =============================================
+// FORMATO MONETARIO
+// =============================================
+
+function moneda(monto: number): string {
+  return formatearMoneda(monto);
+}
+
+// =============================================
+// VERIFICAR CONFIGURACIÓN DEL TARIFARIO
+// =============================================
+
+const cantidadMaterialesDisponibles = materialesAcademicos.length;
+
+const cantidadTarifasEsperadas =
+  cantidadMaterialesDisponibles * TRAMOS_CREDITOS.length;
+
+const cantidadTarifasConfiguradas = materialesAcademicos.reduce(
+  (total, material) => {
+    const grupo = mapaGrupos.get(material.id);
+
+    if (!grupo) {
+      return total;
+    }
+
+    const cantidadConfigurada = TRAMOS_CREDITOS.filter(
+      (tramo) => !!grupo.tarifas[tramo],
+    ).length;
+
+    return total + cantidadConfigurada;
+  },
+  0,
+);
+
+const cantidadTarifasPendientes =
+  cantidadTarifasEsperadas - cantidadTarifasConfiguradas;
+
+const tarifarioCompleto =
+  cantidadMaterialesDisponibles > 0 && cantidadTarifasPendientes === 0;
+
+const claseCampo =
+  "w-full rounded-lg border border-slate-300 " + "bg-white px-3 py-2.5 text-sm";
+
+// =============================================
+// CONTROL DE EDICIÓN DE TARIFAS
+// =============================================
+
+const materialesEditables = new Set(
+  materialesAcademicos.map((material) => material.id),
+);
+
+const puedeEditarTarifas =
+  cargaCorrecta &&
+  !!tarifarioSeleccionado &&
+  tarifarioSeleccionado.bloqueado_at === null &&
+  materialesEditables.size > 0;
+
+const claseCampoTarifa =
+  "w-full min-w-24 rounded-md " +
+  "border border-slate-300 bg-white " +
+  "px-2 py-2 text-right text-sm " +
+  "focus:border-blue-500 focus:outline-none";
+---
+
+<AdminLayout
+  titulo="Tarifarios y tarifas"
+  seccion="Económico"
+  descripcion="Administración de tarifas de materiales académicos."
+>
+  <div class="mx-auto max-w-7xl space-y-6">
+    <!-- Encabezado -->
+
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-slate-900">Tarifarios y tarifas</h1>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Administra los montos de referencia para la elaboración de materiales
+          académicos.
+        </p>
+      </div>
+
+      <Button id="nuevo-tarifario" disabled={!cargaCorrecta}>
+        + Nuevo tarifario
+      </Button>
+    </div>
+
+    <!-- Mensajes -->
+
+    {guardado === "creado" && (
+      <Alert tipo="success" mensaje="Tarifario registrado correctamente." />
+    )}
+
+    {guardado === "duplicado" && (
+      <Alert tipo="success" mensaje="Tarifario duplicado correctamente." />
+    )}
+
+    {guardado === "editado" && (
+      <Alert
+        tipo="success"
+        mensaje="Nombre del tarifario actualizado correctamente."
+      />
+    )}
+
+    {guardado === "tarifas_actualizadas" && (
+      <Alert
+        tipo="success"
+        mensaje="La operación de guardado de tarifas ha finalizado correctamente."
+      />
+    )}
+
+    {mensajeGuardarTarifas && (
+      <Alert tipo="error" mensaje={mensajeGuardarTarifas} />
+    )}
+
+    {mensajeError && <Alert tipo="error" mensaje={mensajeError} />}
+
+    {cargaCorrecta && tarifarios.length === 0 && (
+      <Alert tipo="warning" mensaje="No existen tarifarios registrados." />
+    )}
+
+    <!-- Selector de tarifarios -->
+
+    {cargaCorrecta && tarifarios.length > 0 && (
+      <section class="rounded-xl border border-slate-200 bg-white p-5">
+        <form method="GET" action={ruta} class="max-w-xl space-y-2">
+          <label
+            for="tarifario"
+            class="block text-sm font-medium text-slate-700"
+          >
+            Seleccionar tarifario
+          </label>
+
+          <select id="tarifario" name="tarifario" class={claseCampo}>
+            {tarifarios.map((tarifario) => (
+              <option
+                value={tarifario.id}
+                selected={tarifarioSeleccionado?.id === tarifario.id}
+              >
+                {tarifario.nombre}
+              </option>
+            ))}
+          </select>
+
+          <noscript>
+            <button
+              type="submit"
+              class="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white"
+            >
+              Consultar
+            </button>
+          </noscript>
+        </form>
+
+        <p class="mt-3 text-xs text-slate-500">
+          Selecciona un tarifario para consultar sus materiales y montos de
+          referencia.
+        </p>
+
+        {tarifarioSeleccionado && (
+          <div class="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+            <div class="space-y-1">
+              <span
+                class:list={[
+                  "inline-flex rounded-full px-3 py-1 text-xs font-semibold",
+
+                  tarifarioSeleccionado.bloqueado_at
+                    ? "bg-green-100 text-green-800"
+                    : "bg-blue-100 text-blue-800",
+                ]}
+              >
+                {tarifarioSeleccionado.bloqueado_at
+                  ? "Protegido"
+                  : "Configurable"}
+              </span>
+
+              <p class="text-xs text-slate-500">
+                {tarifarioSeleccionado.bloqueado_at
+                  ? "Los montos de este tarifario están protegidos históricamente."
+                  : "Este tarifario permite configurar sus montos."}
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <Button id="editar-tarifario" variant="secondary" type="button">
+                Editar nombre
+              </Button>
+
+              <Button id="duplicar-tarifario" variant="secondary" type="button">
+                Duplicar tarifario
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
+    )}
+
+    <!-- Advertencia de tarifas incompletas -->
+
+    {cargaCorrecta && tarifarioSeleccionado && !tarifarioCompleto && (
+      <Alert
+        tipo="warning"
+        mensaje={
+          cantidadMaterialesDisponibles === 0
+            ? "No existen materiales académicos disponibles en el catálogo."
+            : `El tarifario tiene ${cantidadTarifasPendientes} tarifa(s) pendiente(s) de configurar. Los importes mostrados son parciales.`
+        }
+      />
+    )}
+
+    <!-- Resumen económico -->
+
+    {cargaCorrecta && tarifarioSeleccionado && (
+      <section class="grid gap-4 md:grid-cols-3">
+        {resumen.map((item) => (
+          <article class="rounded-xl border border-slate-200 bg-white p-5">
+            <p class="text-sm font-medium text-slate-500">
+              {ETIQUETAS_TRAMOS[item.tramo]}
+            </p>
+
+            <p
+              class="mt-2 text-2xl font-bold text-blue-700"
+              data-resumen-tramo={item.tramo}
+            >
+              {moneda(item.costo_referencial)}
+            </p>
+
+            <p
+              class="mt-2 text-xs text-slate-500"
+              data-resumen-materiales={item.tramo}
+            >
+              {item.cantidad_materiales} material(es) de referencia
+            </p>
+
+            {!tarifarioCompleto && (
+              <p class="mt-2 text-xs text-amber-700">Importe parcial</p>
+            )}
+          </article>
+        ))}
+      </section>
+    )}
+
+    <!-- Tabla de tarifas -->
+
+    {cargaCorrecta && tarifarioSeleccionado && (
+      <section class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div class="border-b border-slate-200 p-5">
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 class="text-lg font-semibold text-slate-800">
+                Detalle de tarifas
+              </h2>
+
+              <p class="mt-1 text-sm text-slate-500">
+                Montos unitarios y cantidades de referencia por material y tramo
+                de créditos.
+              </p>
+            </div>
+
+            {puedeEditarTarifas && (
+              <Button id="editar-tarifas" type="button" variant="secondary">
+                Editar tarifas
+              </Button>
+            )}
+          </div>
+
+          {tarifarioSeleccionado?.bloqueado_at && (
+            <p class="mt-3 text-xs text-slate-500">
+              Este tarifario está protegido históricamente. Para modificar sus
+              montos, crea una copia.
+            </p>
+          )}
+
+          <div id="aviso-edicion-tarifas" hidden>
+            <div class="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3">
+              <p class="text-sm font-semibold text-blue-800">
+                Modo de edición de tarifas
+              </p>
+
+              <p class="mt-1 text-xs text-blue-700">
+                Configura los montos unitarios y las cantidades de referencia de
+                cada tramo de créditos.
+              </p>
+
+              <p class="mt-1 text-xs text-blue-700">
+                Los cambios se registrarán definitivamente al pulsar Guardar
+                cambios.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+              <tr>
+                <th class="min-w-48 px-4 py-4 font-semibold">
+                  Material académico
+                </th>
+
+                {TRAMOS_CREDITOS.map((tramo) => (
+                  <th class="min-w-44 px-4 py-4 text-right font-semibold">
+                    {ETIQUETAS_TRAMOS[tramo]}
+
+                    <p class="mt-1 text-xs font-normal text-slate-500">
+                      Monto / Cantidad
+                    </p>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+
+            <tbody class="divide-y divide-slate-100">
+              {gruposTarifas.map((grupo) => (
+                <tr class="transition-colors hover:bg-slate-50">
+                  <td class="px-4 py-4 font-medium text-slate-800">
+                    {nombreMaterial(grupo.nombre)}
+                  </td>
+
+                  {TRAMOS_CREDITOS.map((tramo) => {
+                    const tarifa = grupo.tarifas[tramo];
+
+                    const editable =
+                      puedeEditarTarifas && materialesEditables.has(grupo.id);
+
+                    return (
+                      <td
+                        class="min-w-44 px-4 py-4 text-right text-slate-700"
+                        data-celda-tarifa
+                        data-responsabilidad-id={grupo.id}
+                        data-tramo={tramo}
+                        data-monto-original={tarifa?.monto_unitario ?? ""}
+                        data-cantidad-original={
+                          tarifa?.cantidad_referencia ?? ""
+                        }
+                      >
+                        <!-- =================================== -->
+                        <!-- MODO CONSULTA                       -->
+                        <!-- =================================== -->
+
+                        <div data-vista-tarifa>
+                          {tarifa ? (
+                            <div class="space-y-1">
+                              <span class="font-semibold text-slate-800">
+                                {moneda(tarifa.monto_unitario)}
+                              </span>
+
+                              <p class="text-xs text-slate-500">
+                                Cantidad: {tarifa.cantidad_referencia}
+                              </p>
+
+                              {tarifa.cantidad_referencia !== 1 && (
+                                <p class="text-xs font-medium text-blue-700">
+                                  Subtotal:{" "}
+                                  {formatearCentimos(
+                                    calcularSubtotalCentimos(
+                                      tarifa.monto_unitario,
+                                      tarifa.cantidad_referencia,
+                                    ),
+                                  )}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <span class="text-xs text-amber-700">
+                              No configurada
+                            </span>
+                          )}
+                        </div>
+
+                        <!-- =================================== -->
+                        <!-- MODO EDICIÓN                        -->
+                        <!-- =================================== -->
+
+                        {editable && (
+                          <div
+                            data-editor-tarifa
+                            data-existe={String(!!tarifa)}
+                            hidden
+                          >
+                            <div class="space-y-3 text-left">
+                              <!-- Monto unitario -->
+
+                              <div class="space-y-1">
+                                <label
+                                  for={`monto-${grupo.id}-${tramo}`}
+                                  class="block text-xs font-medium text-slate-600"
+                                >
+                                  Monto unitario (S/)
+                                </label>
+
+                                <input
+                                  id={`monto-${grupo.id}-${tramo}`}
+                                  type="number"
+                                  min="0"
+                                  max={MONTO_UNITARIO_MAXIMO}
+                                  step="0.01"
+                                  value={
+                                    tarifa
+                                      ? tarifa.monto_unitario.toFixed(2)
+                                      : ""
+                                  }
+                                  placeholder="Sin configurar"
+                                  class={claseCampoTarifa}
+                                  data-monto-tarifa
+                                />
+                              </div>
+
+                              <!-- Cantidad de referencia -->
+
+                              <div class="space-y-1">
+                                <label
+                                  for={`cantidad-${grupo.id}-${tramo}`}
+                                  class="block text-xs font-medium text-slate-600"
+                                >
+                                  Cantidad de referencia
+                                </label>
+
+                                <input
+                                  id={`cantidad-${grupo.id}-${tramo}`}
+                                  type="number"
+                                  min="1"
+                                  max={CANTIDAD_REFERENCIA_MAXIMA}
+                                  step="1"
+                                  value={
+                                    tarifa ? tarifa.cantidad_referencia : ""
+                                  }
+                                  placeholder="Cantidad"
+                                  class={claseCampoTarifa}
+                                  data-cantidad-tarifa
+                                />
+                              </div>
+
+                              <!-- Subtotal referencial -->
+
+                              <div class="rounded-md bg-slate-50 p-2 text-right">
+                                <p class="text-xs text-slate-500">Subtotal</p>
+
+                                <p
+                                  class="mt-1 text-sm font-semibold text-blue-700"
+                                  data-subtotal-tarifa
+                                >
+                                  {tarifa
+                                    ? formatearCentimos(
+                                        calcularSubtotalCentimos(
+                                          tarifa.monto_unitario,
+                                          tarifa.cantidad_referencia,
+                                        ),
+                                      )
+                                    : "—"}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+
+              {gruposTarifas.length === 0 && (
+                <tr>
+                  <td colspan="4" class="px-5 py-12 text-center text-slate-500">
+                    No existen materiales académicos disponibles para
+                    configurar.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+
+            {gruposTarifas.length > 0 && (
+              <tfoot class="border-t border-slate-200 bg-slate-50">
+                <tr>
+                  <td class="px-4 py-4 font-semibold text-slate-800">
+                    Total referencial
+                  </td>
+
+                  {TRAMOS_CREDITOS.map((tramo) => {
+                    const item = resumen.find((r) => r.tramo === tramo);
+
+                    return (
+                      <td
+                        class="whitespace-nowrap px-4 py-4 text-right font-bold text-blue-700"
+                        data-total-tramo={tramo}
+                      >
+                        {moneda(item?.costo_referencial || 0)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+
+        <!-- Acciones del modo edición -->
+
+        <!-- Acciones del modo edición -->
+
+        {puedeEditarTarifas && (
+          <div id="acciones-edicion-tarifas" hidden>
+            <form
+              id="formulario-guardar-tarifas"
+              method="POST"
+              action={`${ruta}?tarifario=${tarifarioSeleccionado?.id}`}
+              data-reabrir={String(reabrirEdicionTarifas)}
+              data-tarifas-pendientes={JSON.stringify(
+                tarifasPendientesGuardado,
+              )}
+            >
+              <input type="hidden" name="accion" value="guardar_tarifas" />
+
+              <input
+                type="hidden"
+                name="tarifario_id"
+                value={tarifarioSeleccionado?.id || ""}
+              />
+
+              <input
+                type="hidden"
+                id="tarifas-json"
+                name="tarifas_json"
+                value=""
+              />
+
+              <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4">
+                <div class="space-y-1">
+                  <p
+                    id="contador-cambios-tarifas"
+                    class="text-sm font-medium text-slate-600"
+                  >
+                    No existen cambios pendientes.
+                  </p>
+
+                  <p class="text-xs text-slate-500">
+                    Solo se guardarán las tarifas nuevas o modificadas.
+                  </p>
+
+                  <p
+                    id="error-validacion-tarifas"
+                    class="text-xs text-red-600"
+                    role="alert"
+                    hidden
+                  ></p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <Button
+                    id="cancelar-edicion-tarifas"
+                    type="button"
+                    variant="secondary"
+                  >
+                    Cancelar edición
+                  </Button>
+
+                  <button
+                    id="guardar-cambios-tarifas"
+                    type="submit"
+                    disabled
+                    class="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Guardar cambios
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        )}
+
+        <div class="space-y-1 border-t border-slate-200 px-5 py-4 text-xs text-slate-500">
+          <p>
+            {cantidadMaterialesDisponibles} material(es) disponible(s)
+            {" · "}
+            {cantidadTarifasConfiguradas}
+            {" de "}
+            {cantidadTarifasEsperadas} tarifas configuradas
+            {" · "}
+            {cantidadTarifasPendientes} pendiente(s).
+          </p>
+
+          <p>
+            El costo referencial considera el monto unitario multiplicado por la
+            cantidad de referencia.
+          </p>
+        </div>
+      </section>
+    )}
+
+    <!-- Consideraciones económicas -->
+
+    {cargaCorrecta && tarifarioSeleccionado && (
+      <section class="rounded-xl border border-slate-200 bg-white p-5">
+        <h2 class="font-semibold text-slate-800">Consideraciones económicas</h2>
+
+        <ul class="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-600">
+          <li>
+            Las tarifas representan los montos económicos base institucionales.
+          </li>
+
+          <li>
+            Las cantidades de referencia no implican la asignación obligatoria
+            de todos los materiales.
+          </li>
+
+          <li>
+            El costo referencial es independiente del monto final reconocido al
+            docente.
+          </li>
+
+          <li>
+            Los descuentos por cumplimiento se gestionarán en el módulo de
+            remuneraciones.
+          </li>
+        </ul>
+      </section>
+    )}
+  </div>
+
+  <!-- Modal de nuevo tarifario -->
+
+  <dialog
+    id="modal-tarifario"
+    data-reabrir={String(reabrirModalTarifario)}
+    data-tarifario-actual={tarifarioSeleccionado?.id || ""}
+    data-nombre-actual={tarifarioSeleccionado?.nombre || ""}
+    aria-labelledby="titulo-modal-tarifario"
+    class="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-xl
+         overflow-y-auto rounded-xl bg-white p-0
+         shadow-xl backdrop:bg-black/40"
+  >
+    <form method="POST" class="space-y-5 p-6">
+      <input type="hidden" name="accion" value="crear" />
+
+      <div>
+        <h2
+          id="titulo-modal-tarifario"
+          class="text-xl font-bold text-slate-900"
+        >
+          Nuevo tarifario
+        </h2>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Registra un nuevo tarifario institucional o copia la configuración de
+          uno existente.
+        </p>
+      </div>
+
+      {mensajeFormulario && <Alert tipo="error" mensaje={mensajeFormulario} />}
+
+      <!-- Nombre -->
+
+      <div>
+        <label for="nombre-tarifario" class="mb-2 block text-sm font-medium">
+          Nombre del tarifario *
+        </label>
+
+        <input
+          id="nombre-tarifario"
+          name="nombre"
+          type="text"
+          minlength="3"
+          maxlength="120"
+          required
+          value={valoresFormulario.nombre}
+          placeholder="Ejemplo: Tarifario 2027-I"
+          class={claseCampo}
+        />
+      </div>
+
+      <!-- Modalidad de registro -->
+
+      <fieldset class="space-y-3">
+        <legend class="mb-2 text-sm font-medium">Configuración inicial</legend>
+
+        <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50">
+          <input
+            type="radio"
+            name="modo"
+            value="vacio"
+            checked={valoresFormulario.modo === "vacio"}
+            class="mt-1 accent-blue-600"
+          />
+
+          <div>
+            <p class="text-sm font-medium text-slate-800">
+              Crear tarifario vacío
+            </p>
+
+            <p class="mt-1 text-xs text-slate-500">
+              Configurar posteriormente las tarifas de cada material académico.
+            </p>
+          </div>
+        </label>
+
+        <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50">
+          <input
+            type="radio"
+            name="modo"
+            value="duplicar"
+            checked={valoresFormulario.modo === "duplicar"}
+            disabled={tarifarios.length === 0}
+            class="mt-1 accent-blue-600"
+          />
+
+          <div>
+            <p class="text-sm font-medium text-slate-800">
+              Copiar un tarifario existente
+            </p>
+
+            <p class="mt-1 text-xs text-slate-500">
+              Conservar sus montos unitarios y cantidades de referencia.
+            </p>
+          </div>
+        </label>
+      </fieldset>
+
+      <!-- Tarifario de origen -->
+
+      <div
+        id="contenedor-tarifario-origen"
+        hidden={valoresFormulario.modo !== "duplicar"}
+        class="space-y-2"
+      >
+        <label for="tarifario-origen" class="block text-sm font-medium">
+          Tarifario de origen *
+        </label>
+
+        <select
+          id="tarifario-origen"
+          name="tarifario_origen_id"
+          required={valoresFormulario.modo === "duplicar"}
+          disabled={valoresFormulario.modo !== "duplicar"}
+          class={claseCampo}
+        >
+          <option value="">Seleccione tarifario</option>
+
+          {tarifarios.map((tarifario) => (
+            <option
+              value={tarifario.id}
+              selected={valoresFormulario.tarifario_origen_id === tarifario.id}
+            >
+              {tarifario.nombre}
+            </option>
+          ))}
+        </select>
+
+        <p class="text-xs text-slate-500">
+          El tarifario original no será modificado. La copia tendrá un
+          identificador independiente.
+        </p>
+      </div>
+
+      <!-- Información de protección -->
+
+      <div class="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800">
+        El nuevo tarifario permanecerá configurable hasta que sea utilizado en
+        el registro económico de un curso.
+      </div>
+
+      <!-- Acciones -->
+
+      <div class="flex justify-end gap-3 border-t border-slate-200 pt-5">
+        <Button id="cancelar-tarifario" variant="secondary" type="button">
+          Cancelar
+        </Button>
+
+        <Button type="submit" id="guardar-tarifario">
+          Guardar tarifario
+        </Button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal de edición del nombre del tarifario -->
+
+  <dialog
+    id="modal-editar-tarifario"
+    data-reabrir={String(reabrirModalEdicion)}
+    data-id-actual={tarifarioSeleccionado?.id || ""}
+    data-nombre-actual={tarifarioSeleccionado?.nombre || ""}
+    aria-labelledby="titulo-editar-tarifario"
+    class="m-auto max-h-[90vh] w-[calc(100%-2rem)]
+         max-w-lg overflow-y-auto rounded-xl bg-white
+         p-0 shadow-xl backdrop:bg-black/40"
+  >
+    <form method="POST" class="space-y-5 p-6">
+      <input type="hidden" name="accion" value="editar" />
+
+      <input
+        type="hidden"
+        id="editar-tarifario-id"
+        name="id"
+        value={valoresEdicion.id || tarifarioSeleccionado?.id || ""}
+      />
+
+      <div>
+        <h2
+          id="titulo-editar-tarifario"
+          class="text-xl font-bold text-slate-900"
+        >
+          Editar tarifario
+        </h2>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Modifica el nombre del tarifario institucional.
+        </p>
+      </div>
+
+      {mensajeEdicion && <Alert tipo="error" mensaje={mensajeEdicion} />}
+
+      <div>
+        <label
+          for="editar-nombre-tarifario"
+          class="mb-2 block text-sm font-medium"
+        >
+          Nombre del tarifario *
+        </label>
+
+        <input
+          id="editar-nombre-tarifario"
+          name="nombre"
+          type="text"
+          minlength="3"
+          maxlength="120"
+          required
+          value={
+            reabrirModalEdicion
+              ? valoresEdicion.nombre
+              : tarifarioSeleccionado?.nombre || ""
+          }
+          class={claseCampo}
+        />
+      </div>
+
+      <div class="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800">
+        La modificación del nombre no afectará las tarifas, cantidades de
+        referencia, costos ni remuneraciones asociadas.
+      </div>
+
+      <div class="flex justify-end gap-3 border-t border-slate-200 pt-5">
+        <Button
+          id="cancelar-edicion-tarifario"
+          variant="secondary"
+          type="button"
+        >
+          Cancelar
+        </Button>
+
+        <Button id="guardar-edicion-tarifario" type="submit">
+          Guardar cambios
+        </Button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    import {
+      solesACentimos,
+      formatearCentimos,
+      calcularSubtotalCentimos,
+    } from "../../../utils/moneda";
+
+    const selectorTarifario =
+      document.querySelector<HTMLSelectElement>("#tarifario");
+
+    selectorTarifario?.addEventListener("change", () => {
+      selectorTarifario.form?.requestSubmit();
+    });
+
+    // =============================================
+    // GESTIONAR MODAL DE NUEVO TARIFARIO
+    // =============================================
+
+    const modalTarifario =
+      document.querySelector<HTMLDialogElement>("#modal-tarifario")!;
+
+    const nombreTarifario =
+      modalTarifario.querySelector<HTMLInputElement>("#nombre-tarifario")!;
+
+    const tarifarioOrigen =
+      modalTarifario.querySelector<HTMLSelectElement>("#tarifario-origen")!;
+
+    const contenedorOrigen = modalTarifario.querySelector<HTMLElement>(
+      "#contenedor-tarifario-origen",
+    )!;
+
+    const opcionesModo = Array.from(
+      modalTarifario.querySelectorAll<HTMLInputElement>('input[name="modo"]'),
+    );
+
+    const formularioTarifario =
+      modalTarifario.querySelector<HTMLFormElement>("form")!;
+
+    const guardarTarifario =
+      modalTarifario.querySelector<HTMLButtonElement>("#guardar-tarifario")!;
+
+    // =============================================
+    // ACTUALIZAR MODALIDAD
+    // =============================================
+
+    function actualizarModoTarifario() {
+      const modo = opcionesModo.find((opcion) => opcion.checked)?.value;
+
+      const duplicar = modo === "duplicar";
+
+      contenedorOrigen.hidden = !duplicar;
+
+      tarifarioOrigen.disabled = !duplicar;
+
+      tarifarioOrigen.required = duplicar;
+    }
+
+    opcionesModo.forEach((opcion) => {
+      opcion.addEventListener("change", actualizarModoTarifario);
+    });
+
+    // =============================================
+    // ABRIR MODAL DE REGISTRO
+    // =============================================
+
+    function abrirModalTarifario(duplicar = false) {
+      formularioTarifario.reset();
+
+      nombreTarifario.value = "";
+
+      opcionesModo.forEach((opcion) => {
+        opcion.checked = opcion.value === (duplicar ? "duplicar" : "vacio");
+      });
+
+      tarifarioOrigen.value = modalTarifario.dataset.tarifarioActual || "";
+
+      if (duplicar) {
+        const nombreActual = modalTarifario.dataset.nombreActual || "";
+
+        nombreTarifario.value = `${nombreActual} - Copia`.slice(0, 120);
+      }
+
+      actualizarModoTarifario();
+
+      guardarTarifario.disabled = false;
+
+      guardarTarifario.textContent = "Guardar tarifario";
+
+      modalTarifario.showModal();
+
+      nombreTarifario.focus();
+
+      nombreTarifario.select();
+    }
+
+    // =============================================
+    // EVENTOS DE LOS BOTONES
+    // =============================================
+
+    document
+      .getElementById("nuevo-tarifario")
+      ?.addEventListener("click", () => {
+        abrirModalTarifario(false);
+      });
+
+    document
+      .getElementById("duplicar-tarifario")
+      ?.addEventListener("click", () => {
+        abrirModalTarifario(true);
+      });
+
+    document
+      .getElementById("cancelar-tarifario")
+      ?.addEventListener("click", () => {
+        modalTarifario.close();
+      });
+
+    // =============================================
+    // PREVENIR ENVÍOS DUPLICADOS
+    // =============================================
+
+    formularioTarifario.addEventListener("submit", (evento) => {
+      if (guardarTarifario.disabled) {
+        evento.preventDefault();
+
+        return;
+      }
+
+      nombreTarifario.value = nombreTarifario.value.trim();
+
+      if (!formularioTarifario.reportValidity()) {
+        evento.preventDefault();
+
+        return;
+      }
+
+      guardarTarifario.disabled = true;
+
+      guardarTarifario.textContent = "Guardando...";
+    });
+
+    // =============================================
+    // RESTAURAR MODAL DESPUÉS DE UN ERROR
+    // =============================================
+
+    actualizarModoTarifario();
+
+    if (modalTarifario.dataset.reabrir === "true") {
+      modalTarifario.showModal();
+
+      nombreTarifario.focus();
+    }
+
+    // =============================================
+    // GESTIONAR MODAL DE EDICIÓN DE TARIFARIO
+    // =============================================
+
+    const modalEditarTarifario = document.querySelector<HTMLDialogElement>(
+      "#modal-editar-tarifario",
+    )!;
+
+    const editarTarifarioId =
+      modalEditarTarifario.querySelector<HTMLInputElement>(
+        "#editar-tarifario-id",
+      )!;
+
+    const editarNombreTarifario =
+      modalEditarTarifario.querySelector<HTMLInputElement>(
+        "#editar-nombre-tarifario",
+      )!;
+
+    const formularioEditarTarifario =
+      modalEditarTarifario.querySelector<HTMLFormElement>("form")!;
+
+    const guardarEdicionTarifario =
+      modalEditarTarifario.querySelector<HTMLButtonElement>(
+        "#guardar-edicion-tarifario",
+      )!;
+
+    // =============================================
+    // ABRIR MODAL DE EDICIÓN
+    // =============================================
+
+    document
+      .getElementById("editar-tarifario")
+      ?.addEventListener("click", () => {
+        editarTarifarioId.value = modalEditarTarifario.dataset.idActual || "";
+
+        editarNombreTarifario.value =
+          modalEditarTarifario.dataset.nombreActual || "";
+
+        guardarEdicionTarifario.disabled = false;
+
+        guardarEdicionTarifario.textContent = "Guardar cambios";
+
+        modalEditarTarifario.showModal();
+
+        editarNombreTarifario.focus();
+
+        editarNombreTarifario.select();
+      });
+
+    // =============================================
+    // CANCELAR EDICIÓN
+    // =============================================
+
+    document
+      .getElementById("cancelar-edicion-tarifario")
+      ?.addEventListener("click", () => {
+        modalEditarTarifario.close();
+      });
+
+    // =============================================
+    // VALIDAR Y GUARDAR CAMBIOS
+    // =============================================
+
+    formularioEditarTarifario.addEventListener("submit", (evento) => {
+      if (guardarEdicionTarifario.disabled) {
+        evento.preventDefault();
+
+        return;
+      }
+
+      editarNombreTarifario.value = editarNombreTarifario.value.trim();
+
+      if (!formularioEditarTarifario.reportValidity()) {
+        evento.preventDefault();
+
+        return;
+      }
+
+      const nombreOriginal = modalEditarTarifario.dataset.nombreActual || "";
+
+      if (editarNombreTarifario.value === nombreOriginal) {
+        evento.preventDefault();
+
+        modalEditarTarifario.close();
+
+        return;
+      }
+
+      guardarEdicionTarifario.disabled = true;
+
+      guardarEdicionTarifario.textContent = "Guardando...";
+    });
+
+    // =============================================
+    // RESTAURAR MODAL DESPUÉS DE UN ERROR
+    // =============================================
+
+    if (modalEditarTarifario.dataset.reabrir === "true") {
+      modalEditarTarifario.showModal();
+
+      editarNombreTarifario.focus();
+    }
+
+    // =============================================
+    // GESTIONAR EDICIÓN DIRECTA DE TARIFAS
+    // =============================================
+
+    const botonEditarTarifas =
+      document.querySelector<HTMLButtonElement>("#editar-tarifas");
+
+    const botonCancelarTarifas = document.querySelector<HTMLButtonElement>(
+      "#cancelar-edicion-tarifas",
+    );
+
+    const avisoEdicionTarifas = document.querySelector<HTMLElement>(
+      "#aviso-edicion-tarifas",
+    );
+
+    const accionesEdicionTarifas = document.querySelector<HTMLElement>(
+      "#acciones-edicion-tarifas",
+    );
+
+    const editoresTarifas = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-editor-tarifa]"),
+    );
+
+    const camposEdicionTarifas = Array.from(
+      document.querySelectorAll<HTMLInputElement>(
+        "[data-monto-tarifa], [data-cantidad-tarifa]",
+      ),
+    );
+
+    let modoEdicionTarifas = false;
+
+    // =============================================
+    // ACTIVAR O DESACTIVAR EDICIÓN
+    // =============================================
+
+    function cambiarModoEdicionTarifas(activo: boolean) {
+      if (activo && (!botonEditarTarifas || editoresTarifas.length === 0)) {
+        return;
+      }
+
+      modoEdicionTarifas = activo;
+
+      for (const editor of editoresTarifas) {
+        const celda = editor.closest<HTMLElement>("[data-celda-tarifa]");
+
+        const vista = celda?.querySelector<HTMLElement>("[data-vista-tarifa]");
+
+        if (vista) {
+          vista.hidden = activo;
+        }
+
+        editor.hidden = !activo;
+      }
+
+      if (botonEditarTarifas) {
+        botonEditarTarifas.hidden = activo;
+      }
+
+      if (avisoEdicionTarifas) {
+        avisoEdicionTarifas.hidden = !activo;
+      }
+
+      if (accionesEdicionTarifas) {
+        accionesEdicionTarifas.hidden = !activo;
+      }
+
+      // Impedir otras operaciones durante la edición.
+
+      const controlesTarifario = [
+        "#tarifario",
+
+        "#nuevo-tarifario",
+
+        "#editar-tarifario",
+
+        "#duplicar-tarifario",
+      ];
+
+      for (const selector of controlesTarifario) {
+        const control = document.querySelector<
+          HTMLButtonElement | HTMLSelectElement
+        >(selector);
+
+        if (control) {
+          control.disabled = activo;
+        }
+      }
+    }
+
+    // =============================================
+    // RESTAURAR VALORES ORIGINALES
+    // =============================================
+
+    function restaurarValoresTarifas() {
+      for (const campo of camposEdicionTarifas) {
+        campo.value = campo.defaultValue;
+
+        campo.setCustomValidity("");
+      }
+    }
+
+    // =============================================
+    // INICIAR EDICIÓN
+    // =============================================
+
+    botonEditarTarifas?.addEventListener("click", () => {
+      if (modoEdicionTarifas) {
+        return;
+      }
+
+      restaurarValoresTarifas();
+
+      cambiarModoEdicionTarifas(true);
+
+      recalcularCostosTarifario();
+
+      actualizarEstadoGuardadoTarifas();
+
+      actualizarAdvertenciaTarifas();
+
+      camposEdicionTarifas[0]?.focus();
+    });
+
+    // =============================================
+    // CANCELAR EDICIÓN
+    // =============================================
+
+    botonCancelarTarifas?.addEventListener("click", () => {
+      if (guardandoTarifas) {
+        return;
+      }
+
+      if (existenCambiosTarifasPendientes()) {
+        const confirmarCancelacion = window.confirm(
+          "Existen cambios sin guardar.\n\n" + "¿Deseas descartarlos?",
+        );
+
+        if (!confirmarCancelacion) {
+          return;
+        }
+      }
+
+      restaurarValoresTarifas();
+
+      cambiarModoEdicionTarifas(false);
+
+      recalcularCostosTarifario();
+
+      actualizarEstadoGuardadoTarifas();
+
+      actualizarAdvertenciaTarifas();
+
+      botonEditarTarifas?.focus();
+    });
+
+    // =============================================
+    // CÁLCULOS DINÁMICOS DE TARIFAS
+    // =============================================
+
+    const tramosCalculo = ["hasta_2", "3_a_5", "6_o_mas"] as const;
+
+    const celdasCalculoTarifas = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-celda-tarifa]"),
+    );
+
+    // =============================================
+    // FORMATEAR IMPORTES EN CÉNTIMOS
+    // =============================================
+
+    function formatearCentimosTarifas(centimos: bigint): string {
+      return formatearCentimos(centimos);
+    }
+
+    // =============================================
+    // VALIDAR Y CALCULAR SUBTOTAL
+    // =============================================
+
+    function calcularSubtotalTarifa(
+      montoTexto: string,
+      cantidadTexto: string,
+    ): {
+      estado: "vacio" | "valido" | "invalido";
+      centimos: bigint;
+    } {
+      const montoLimpio = montoTexto.trim();
+
+      const cantidadLimpia = cantidadTexto.trim();
+
+      // Tarifa pendiente de configuración.
+
+      if (montoLimpio === "" && cantidadLimpia === "") {
+        return {
+          estado: "vacio",
+          centimos: BigInt(0),
+        };
+      }
+
+      // Validar el formato de los campos.
+
+      const patronMonto = /^\d{1,10}(?:\.\d{1,2})?$/;
+
+      const patronCantidad = /^\d{1,10}$/;
+
+      if (
+        !patronMonto.test(montoLimpio) ||
+        !patronCantidad.test(cantidadLimpia)
+      ) {
+        return {
+          estado: "invalido",
+          centimos: BigInt(0),
+        };
+      }
+
+      try {
+        // Utilizar la utilidad monetaria central.
+
+        const montoCentimos = solesACentimos(montoLimpio);
+
+        const cantidad = Number(cantidadLimpia);
+
+        // Validar límites de Supabase.
+
+        if (
+          montoCentimos < BigInt(0) ||
+          montoCentimos > BigInt("999999999999") ||
+          !Number.isSafeInteger(cantidad) ||
+          cantidad <= 0 ||
+          cantidad > 2147483647
+        ) {
+          return {
+            estado: "invalido",
+            centimos: BigInt(0),
+          };
+        }
+
+        // Calcular el subtotal monetario.
+
+        const subtotal = calcularSubtotalCentimos(montoLimpio, cantidad);
+
+        return {
+          estado: "valido",
+          centimos: subtotal,
+        };
+      } catch {
+        return {
+          estado: "invalido",
+          centimos: BigInt(0),
+        };
+      }
+    }
+
+    // =============================================
+    // RECALCULAR TODAS LAS TARIFAS
+    // =============================================
+
+    function recalcularCostosTarifario() {
+      const totales = {
+        hasta_2: BigInt(0),
+        "3_a_5": BigInt(0),
+        "6_o_mas": BigInt(0),
+      };
+
+      const configuradas = {
+        hasta_2: 0,
+        "3_a_5": 0,
+        "6_o_mas": 0,
+      };
+
+      const invalidas = {
+        hasta_2: false,
+        "3_a_5": false,
+        "6_o_mas": false,
+      };
+
+      for (const celda of celdasCalculoTarifas) {
+        const tramo = tramosCalculo.find(
+          (item) => item === celda.dataset.tramo,
+        );
+
+        if (!tramo) {
+          continue;
+        }
+
+        const campoMonto = celda.querySelector<HTMLInputElement>(
+          "[data-monto-tarifa]",
+        );
+
+        const campoCantidad = celda.querySelector<HTMLInputElement>(
+          "[data-cantidad-tarifa]",
+        );
+
+        const subtotalElemento = celda.querySelector<HTMLElement>(
+          "[data-subtotal-tarifa]",
+        );
+
+        // Utilizar valores editados únicamente
+        // cuando esté activo el modo edición.
+
+        const monto =
+          modoEdicionTarifas && campoMonto
+            ? campoMonto.value
+            : celda.dataset.montoOriginal || "";
+
+        const cantidad =
+          modoEdicionTarifas && campoCantidad
+            ? campoCantidad.value
+            : celda.dataset.cantidadOriginal || "";
+
+        let resultado = calcularSubtotalTarifa(monto, cantidad);
+
+        // No permitir dejar vacía una tarifa existente.
+        // Tampoco tratar una entrada inválida como vacía.
+
+        if (
+          modoEdicionTarifas &&
+          (campoMonto?.validity.badInput ||
+            campoCantidad?.validity.badInput ||
+            (resultado.estado === "vacio" &&
+              celda.dataset.montoOriginal !== ""))
+        ) {
+          resultado = {
+            estado: "invalido",
+            centimos: BigInt(0),
+          };
+        }
+
+        const esInvalida = resultado.estado === "invalido";
+
+        // Validación visual de los campos.
+
+        for (const campo of [campoMonto, campoCantidad]) {
+          if (!campo) {
+            continue;
+          }
+
+          campo.classList.toggle("border-red-500", esInvalida);
+
+          campo.classList.toggle("border-slate-300", !esInvalida);
+
+          campo.setAttribute("aria-invalid", String(esInvalida));
+        }
+
+        // Actualizar subtotal individual.
+
+        if (subtotalElemento) {
+          if (resultado.estado === "valido") {
+            subtotalElemento.textContent = formatearCentimosTarifas(
+              resultado.centimos,
+            );
+          } else if (esInvalida) {
+            subtotalElemento.textContent = "Valores inválidos";
+          } else {
+            subtotalElemento.textContent = "—";
+          }
+
+          subtotalElemento.classList.toggle("text-red-600", esInvalida);
+
+          subtotalElemento.classList.toggle("text-blue-700", !esInvalida);
+        }
+
+        if (esInvalida) {
+          invalidas[tramo] = true;
+        }
+
+        if (resultado.estado === "valido") {
+          totales[tramo] += resultado.centimos;
+
+          configuradas[tramo] += 1;
+        }
+      }
+
+      // ===========================================
+      // ACTUALIZAR TARJETAS Y TOTALES
+      // ===========================================
+
+      for (const tramo of tramosCalculo) {
+        const totalFormateado = invalidas[tramo]
+          ? "—"
+          : formatearCentimosTarifas(totales[tramo]);
+
+        const tarjetaResumen = document.querySelector<HTMLElement>(
+          `[data-resumen-tramo="${tramo}"]`,
+        );
+
+        const totalTabla = document.querySelector<HTMLElement>(
+          `[data-total-tramo="${tramo}"]`,
+        );
+
+        const contadorMateriales = document.querySelector<HTMLElement>(
+          `[data-resumen-materiales="${tramo}"]`,
+        );
+
+        if (tarjetaResumen) {
+          tarjetaResumen.textContent = totalFormateado;
+        }
+
+        if (totalTabla) {
+          totalTabla.textContent = totalFormateado;
+        }
+
+        if (contadorMateriales) {
+          contadorMateriales.textContent = `${configuradas[tramo]} material(es) de referencia`;
+        }
+      }
+    }
+
+    // =============================================
+    // DETECTAR CAMBIOS EN LOS CAMPOS
+    // =============================================
+
+    for (const campo of camposEdicionTarifas) {
+      campo.addEventListener("input", () => {
+        if (modoEdicionTarifas) {
+          recalcularCostosTarifario();
+        }
+      });
+    }
+
+    // =============================================
+    // GESTIÓN DEL GUARDADO DE TARIFAS
+    // =============================================
+
+    const formularioGuardarTarifas = document.querySelector<HTMLFormElement>(
+      "#formulario-guardar-tarifas",
+    );
+
+    const botonGuardarCambiosTarifas =
+      document.querySelector<HTMLButtonElement>("#guardar-cambios-tarifas");
+
+    const campoTarifasJSON =
+      document.querySelector<HTMLInputElement>("#tarifas-json");
+
+    const contadorCambiosTarifas = document.querySelector<HTMLElement>(
+      "#contador-cambios-tarifas",
+    );
+
+    const errorValidacionTarifas = document.querySelector<HTMLElement>(
+      "#error-validacion-tarifas",
+    );
+
+    type TarifaModificada = {
+      responsabilidad_id: string;
+
+      tramo: "hasta_2" | "3_a_5" | "6_o_mas";
+
+      monto_unitario: number;
+
+      cantidad_referencia: number;
+    };
+
+    let guardandoTarifas = false;
+
+    // =============================================
+    // IDENTIFICAR TARIFAS NUEVAS Y MODIFICADAS
+    // =============================================
+
+    function obtenerCambiosTarifas(): {
+      cambios: TarifaModificada[];
+
+      cantidadInvalidas: number;
+
+      hayCambios: boolean;
+    } {
+      const cambios: TarifaModificada[] = [];
+
+      let cantidadInvalidas = 0;
+
+      let hayCambios = false;
+
+      for (const celda of celdasCalculoTarifas) {
+        const campoMonto = celda.querySelector<HTMLInputElement>(
+          "[data-monto-tarifa]",
+        );
+
+        const campoCantidad = celda.querySelector<HTMLInputElement>(
+          "[data-cantidad-tarifa]",
+        );
+
+        // Ignorar celdas históricas de solo lectura.
+
+        if (!campoMonto || !campoCantidad) {
+          continue;
+        }
+
+        const montoTexto = campoMonto.value.trim();
+
+        const cantidadTexto = campoCantidad.value.trim();
+
+        const montoOriginal = celda.dataset.montoOriginal || "";
+
+        const cantidadOriginal = celda.dataset.cantidadOriginal || "";
+
+        const existeTarifa = montoOriginal !== "" && cantidadOriginal !== "";
+
+        const resultado = calcularSubtotalTarifa(montoTexto, cantidadTexto);
+
+        // Detectar entradas inválidas del navegador.
+
+        if (campoMonto.validity.badInput || campoCantidad.validity.badInput) {
+          cantidadInvalidas++;
+
+          hayCambios = true;
+
+          continue;
+        }
+
+        // Una tarifa nueva completamente vacía
+        // permanece sin configurar.
+
+        if (resultado.estado === "vacio" && !existeTarifa) {
+          continue;
+        }
+
+        // No permitir tarifas incompletas
+        // o eliminar los valores existentes.
+
+        if (resultado.estado !== "valido") {
+          cantidadInvalidas++;
+
+          hayCambios = true;
+
+          continue;
+        }
+
+        const monto = Number(montoTexto);
+
+        const cantidad = Number(cantidadTexto);
+
+        // Comparar con los datos originales.
+
+        const fueModificada =
+          !existeTarifa ||
+          monto !== Number(montoOriginal) ||
+          cantidad !== Number(cantidadOriginal);
+
+        if (!fueModificada) {
+          continue;
+        }
+
+        hayCambios = true;
+
+        const responsabilidadId = celda.dataset.responsabilidadId;
+
+        const tramo = tramosCalculo.find(
+          (item) => item === celda.dataset.tramo,
+        );
+
+        if (!responsabilidadId || !tramo) {
+          cantidadInvalidas++;
+
+          continue;
+        }
+
+        cambios.push({
+          responsabilidad_id: responsabilidadId,
+
+          tramo,
+
+          monto_unitario: monto,
+
+          cantidad_referencia: cantidad,
+        });
+      }
+
+      return {
+        cambios,
+
+        cantidadInvalidas,
+
+        hayCambios,
+      };
+    }
+
+    // =============================================
+    // ACTUALIZAR ESTADO DEL BOTÓN GUARDAR
+    // =============================================
+
+    function actualizarEstadoGuardadoTarifas() {
+      if (!formularioGuardarTarifas) {
+        return;
+      }
+
+      const resultado = obtenerCambiosTarifas();
+
+      const cantidadCambios = resultado.cambios.length;
+
+      if (contadorCambiosTarifas) {
+        contadorCambiosTarifas.textContent =
+          cantidadCambios === 0
+            ? "No existen cambios válidos pendientes."
+            : `${cantidadCambios} tarifa(s) nueva(s) o modificada(s) sin guardar.`;
+
+        contadorCambiosTarifas.classList.toggle(
+          "text-amber-700",
+          cantidadCambios > 0,
+        );
+
+        contadorCambiosTarifas.classList.toggle(
+          "text-slate-600",
+          cantidadCambios === 0,
+        );
+      }
+
+      if (errorValidacionTarifas) {
+        const existenInvalidas = resultado.cantidadInvalidas > 0;
+
+        errorValidacionTarifas.hidden = !existenInvalidas;
+
+        errorValidacionTarifas.textContent = existenInvalidas
+          ? `Corrige ${resultado.cantidadInvalidas} tarifa(s) con valores inválidos.`
+          : "";
+      }
+
+      if (botonGuardarCambiosTarifas) {
+        botonGuardarCambiosTarifas.disabled =
+          !modoEdicionTarifas ||
+          guardandoTarifas ||
+          cantidadCambios === 0 ||
+          resultado.cantidadInvalidas > 0;
+      }
+    }
+
+    // =============================================
+    // DETECTAR CAMBIOS SIN GUARDAR
+    // =============================================
+
+    function existenCambiosTarifasPendientes(): boolean {
+      if (!modoEdicionTarifas) {
+        return false;
+      }
+
+      return obtenerCambiosTarifas().hayCambios;
+    }
+
+    // =============================================
+    // ADVERTIR AL ABANDONAR LA PÁGINA
+    // =============================================
+
+    function advertirCambiosTarifas(evento: BeforeUnloadEvent) {
+      if (guardandoTarifas || !existenCambiosTarifasPendientes()) {
+        return;
+      }
+
+      evento.preventDefault();
+    }
+
+    function actualizarAdvertenciaTarifas() {
+      window.removeEventListener("beforeunload", advertirCambiosTarifas);
+
+      if (!guardandoTarifas && existenCambiosTarifasPendientes()) {
+        window.addEventListener("beforeunload", advertirCambiosTarifas);
+      }
+    }
+
+    // =============================================
+    // DETECTAR MODIFICACIONES
+    // =============================================
+
+    for (const campo of camposEdicionTarifas) {
+      campo.addEventListener("input", () => {
+        if (!modoEdicionTarifas) {
+          return;
+        }
+
+        actualizarEstadoGuardadoTarifas();
+
+        actualizarAdvertenciaTarifas();
+      });
+    }
+
+    // =============================================
+    // ENVIAR TARIFAS A SUPABASE
+    // =============================================
+
+    formularioGuardarTarifas?.addEventListener("submit", (evento) => {
+      if (!modoEdicionTarifas || guardandoTarifas || !campoTarifasJSON) {
+        evento.preventDefault();
+
+        return;
+      }
+
+      const resultado = obtenerCambiosTarifas();
+
+      if (resultado.cantidadInvalidas > 0 || resultado.cambios.length === 0) {
+        evento.preventDefault();
+
+        actualizarEstadoGuardadoTarifas();
+
+        return;
+      }
+
+      const confirmarGuardado = window.confirm(
+        `Se guardarán ${resultado.cambios.length} tarifa(s) nueva(s) o modificada(s).\n\n` +
+          "¿Deseas registrar definitivamente estos cambios?",
+      );
+
+      if (!confirmarGuardado) {
+        evento.preventDefault();
+
+        return;
+      }
+
+      campoTarifasJSON.value = JSON.stringify(resultado.cambios);
+
+      guardandoTarifas = true;
+
+      actualizarAdvertenciaTarifas();
+
+      if (botonGuardarCambiosTarifas) {
+        botonGuardarCambiosTarifas.disabled = true;
+
+        botonGuardarCambiosTarifas.textContent = "Guardando...";
+      }
+
+      if (botonCancelarTarifas) {
+        botonCancelarTarifas.disabled = true;
+      }
+
+      for (const campo of camposEdicionTarifas) {
+        campo.disabled = true;
+      }
+    });
+
+    // =============================================
+    // RECUPERAR CAMBIOS TRAS UN ERROR
+    // =============================================
+
+    function recuperarCambiosTarifas() {
+      if (
+        !formularioGuardarTarifas ||
+        formularioGuardarTarifas.dataset.reabrir !== "true"
+      ) {
+        return;
+      }
+
+      try {
+        const pendientes = JSON.parse(
+          formularioGuardarTarifas.dataset.tarifasPendientes || "[]",
+        ) as TarifaModificada[];
+
+        if (!Array.isArray(pendientes) || pendientes.length === 0) {
+          return;
+        }
+
+        cambiarModoEdicionTarifas(true);
+
+        for (const tarifa of pendientes) {
+          const celda = celdasCalculoTarifas.find(
+            (item) =>
+              item.dataset.responsabilidadId === tarifa.responsabilidad_id &&
+              item.dataset.tramo === tarifa.tramo,
+          );
+
+          if (!celda) {
+            continue;
+          }
+
+          const campoMonto = celda.querySelector<HTMLInputElement>(
+            "[data-monto-tarifa]",
+          );
+
+          const campoCantidad = celda.querySelector<HTMLInputElement>(
+            "[data-cantidad-tarifa]",
+          );
+
+          if (campoMonto && campoCantidad) {
+            campoMonto.value = String(tarifa.monto_unitario);
+
+            campoCantidad.value = String(tarifa.cantidad_referencia);
+          }
+        }
+
+        recalcularCostosTarifario();
+
+        actualizarEstadoGuardadoTarifas();
+
+        actualizarAdvertenciaTarifas();
+      } catch {
+        console.error("No se pudieron recuperar los cambios pendientes.");
+      }
+    }
+
+    // =============================================
+    // ESTADO INICIAL
+    // =============================================
+
+    cambiarModoEdicionTarifas(false);
+
+    recalcularCostosTarifario();
+
+    actualizarEstadoGuardadoTarifas();
+
+    recuperarCambiosTarifas();
+
+    actualizarAdvertenciaTarifas();
+  </script>
+</AdminLayout>
