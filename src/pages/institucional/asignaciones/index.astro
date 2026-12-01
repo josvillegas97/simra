@@ -205,26 +205,12 @@ try {
       !responsabilidadesSeleccionadas.every((id) =>
         responsabilidades.some(
           (r) =>
-            r.id === id && r.secundaria !== "Sin responsabilidad secundaria",
+            r.id === id &&
+            r.principal === "Elaboracion de materiales academicos",
         ),
       )
     ) {
       mensajeError = "Selecciona una responsabilidad válida.";
-    } else if (
-      responsabilidades.some(
-        (r) =>
-          responsabilidadesSeleccionadas.includes(r.id) &&
-          r.secundaria === "Sin responsabilidad secundaria" &&
-          responsabilidades.some(
-            (otra) =>
-              responsabilidadesSeleccionadas.includes(otra.id) &&
-              otra.principal === r.principal &&
-              otra.id !== r.id,
-          ),
-      )
-    ) {
-      mensajeError =
-        "La opción Sin responsabilidad secundaria no puede combinarse con otras responsabilidades secundarias de la misma actividad principal.";
     } else {
       try {
         const nuevasAsignaciones = responsabilidadesSeleccionadas.map(
@@ -291,45 +277,65 @@ const mapaContratos = new Map(contratos.map((c) => [c.id, c.nombre]));
 
 const mapaResponsabilidades = new Map(responsabilidades.map((r) => [r.id, r]));
 
-// Agrupación de asignaciones docentes.
+// Agrupación de asignaciones por curso y semestre.
 
-interface GrupoAsignaciones {
+interface GrupoDocente {
   id: string;
-  curso_semestre_id: string;
   docente_id: string;
   contrato_id: string;
   responsabilidades: Asignacion[];
 }
 
-const mapaGruposAsignaciones = new Map<string, GrupoAsignaciones>();
+interface GrupoCurso {
+  id: string;
+  curso_semestre_id: string;
+  docentes: GrupoDocente[];
+  responsabilidades: Asignacion[];
+}
+
+const mapaGruposAsignaciones = new Map<string, GrupoCurso>();
 
 asignaciones.forEach((asignacion) => {
-  const clave = [
-    asignacion.curso_semestre_id,
-    asignacion.docente_id,
-    asignacion.contrato_id,
-  ].join("_");
+  const claveCurso = asignacion.curso_semestre_id;
 
-  let grupo = mapaGruposAsignaciones.get(clave);
+  let grupoCurso = mapaGruposAsignaciones.get(claveCurso);
 
-  if (!grupo) {
-    grupo = {
-      id: clave,
+  if (!grupoCurso) {
+    grupoCurso = {
+      id: claveCurso,
       curso_semestre_id: asignacion.curso_semestre_id,
+      docentes: [],
+      responsabilidades: [],
+    };
+
+    mapaGruposAsignaciones.set(claveCurso, grupoCurso);
+  }
+
+  const claveDocente = [asignacion.docente_id, asignacion.contrato_id].join(
+    "_",
+  );
+
+  let grupoDocente = grupoCurso.docentes.find((d) => d.id === claveDocente);
+
+  if (!grupoDocente) {
+    grupoDocente = {
+      id: claveDocente,
       docente_id: asignacion.docente_id,
       contrato_id: asignacion.contrato_id,
       responsabilidades: [],
     };
 
-    mapaGruposAsignaciones.set(clave, grupo);
+    grupoCurso.docentes.push(grupoDocente);
   }
 
-  grupo.responsabilidades.push(asignacion);
+  grupoDocente.responsabilidades.push(asignacion);
+
+  grupoCurso.responsabilidades.push(asignacion);
 });
 
 const gruposAsignaciones = Array.from(mapaGruposAsignaciones.values());
 
-// Ordenar los grupos por curso y docente.
+// Ordenar los grupos por nombre del curso.
 
 gruposAsignaciones.sort((a, b) => {
   const periodoA = mapaCursosSemestre.get(a.curso_semestre_id);
@@ -340,26 +346,36 @@ gruposAsignaciones.sort((a, b) => {
 
   const nombreCursoB = mapaCursos.get(periodoB?.curso_id || "")?.nombre || "";
 
-  const ordenCurso = nombreCursoA.localeCompare(nombreCursoB, "es", {
-    sensitivity: "base",
-    numeric: true,
-  });
-
-  if (ordenCurso !== 0) {
-    return ordenCurso;
-  }
-
-  const nombreDocenteA = mapaDocentes.get(a.docente_id) || "";
-
-  const nombreDocenteB = mapaDocentes.get(b.docente_id) || "";
-
-  return nombreDocenteA.localeCompare(nombreDocenteB, "es", {
+  return nombreCursoA.localeCompare(nombreCursoB, "es", {
     sensitivity: "base",
     numeric: true,
   });
 });
 
-const principales = [...new Set(responsabilidades.map((r) => r.principal))];
+// Ordenar los docentes dentro de cada curso.
+
+gruposAsignaciones.forEach((grupo) => {
+  grupo.docentes.sort((a, b) => {
+    const nombreA = mapaDocentes.get(a.docente_id) || "";
+    const nombreB = mapaDocentes.get(b.docente_id) || "";
+
+    return nombreA.localeCompare(nombreB, "es", {
+      sensitivity: "base",
+      numeric: true,
+    });
+  });
+});
+
+// Orden de las columnas de responsabilidades.
+
+const materialesOrdenados = [
+  "Silabo",
+  "MDI",
+  "Guia instructiva",
+  "Guionizacion",
+  "Correccion de estilo",
+  "Videos",
+];
 
 const coloresEstado: Record<EstadoInformacion, string> = {
   Enviado: "bg-blue-100 text-blue-800",
@@ -520,8 +536,7 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                 "Semestre",
                 "Escuela",
                 "Curso",
-                "Docente",
-                "Contrato",
+                "Docentes",
                 "Responsabilidades",
                 "Detalle",
               ].map((titulo) => (
@@ -538,17 +553,13 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
 
               const escuela = mapaEscuelas.get(curso?.escuela_id || "");
 
-              const docente = mapaDocentes.get(grupo.docente_id) || "";
+              const nombresDocentes = grupo.docentes
+                .map((d) => mapaDocentes.get(d.docente_id) || "")
+                .join(" ");
 
-              const principalesGrupo = [
-                ...new Set(
-                  grupo.responsabilidades.map(
-                    (a) =>
-                      mapaResponsabilidades.get(a.responsabilidad_id)
-                        ?.principal || "Sin clasificar",
-                  ),
-                ),
-              ];
+              const totalDocentes = new Set(
+                grupo.docentes.map((d) => d.docente_id),
+              ).size;
 
               const estadosGrupo = [
                 ...new Set(
@@ -558,15 +569,21 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
 
               return (
                 <>
-                  <!-- Fila principal agrupada -->
+                  <!-- Fila principal del curso -->
 
                   <tr
                     data-fila
                     data-grupo={grupo.id}
+                    data-docentes={JSON.stringify([
+                      ...new Set(grupo.docentes.map((d) => d.docente_id)),
+                    ])}
+                    data-total-responsabilidades={
+                      grupo.responsabilidades.length
+                    }
                     data-semestre={periodo?.semestre_id || ""}
                     data-escuela={escuela?.id || ""}
                     data-estados={JSON.stringify(estadosGrupo)}
-                    data-busqueda={`${docente} ${curso?.nombre || ""} ${escuela?.nombre || ""}`}
+                    data-busqueda={`${nombresDocentes} ${curso?.nombre || ""} ${escuela?.nombre || ""}`}
                     class="cursor-pointer transition-colors hover:bg-slate-50"
                   >
                     <td class="whitespace-nowrap px-4 py-4">
@@ -589,20 +606,16 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                       </p>
                     </td>
 
-                    <td class="px-4 py-4">{docente || "—"}</td>
-
                     <td class="px-4 py-4">
-                      {mapaContratos.get(grupo.contrato_id) || "—"}
+                      <span class="font-medium text-slate-700">
+                        {totalDocentes} docente(s)
+                      </span>
                     </td>
 
                     <td class="px-4 py-4">
-                      <p class="font-medium text-blue-600">
+                      <span class="font-medium text-blue-600">
                         {grupo.responsabilidades.length} responsabilidad(es)
-                      </p>
-
-                      <p class="mt-1 text-xs text-slate-500">
-                        {principalesGrupo.length} principal(es)
-                      </p>
+                      </span>
                     </td>
 
                     <td class="px-4 py-4">
@@ -634,7 +647,7 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                     </td>
                   </tr>
 
-                  <!-- Fila de detalle desplegable -->
+                  <!-- Detalle horizontal de responsabilidades -->
 
                   <tr
                     id={`detalle-${grupo.id}`}
@@ -642,115 +655,132 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                     hidden
                     class="bg-slate-50"
                   >
-                    <td colspan="7" class="px-5 py-5">
-                      <div class="space-y-4">
+                    <td colspan="6" class="px-5 py-4">
+                      <div class="space-y-3">
                         <div class="flex items-center justify-between">
-                          <h4 class="font-semibold text-slate-800">
-                            Detalle de responsabilidades
+                          <h4 class="text-sm font-semibold text-slate-800">
+                            Detalle de asignaciones docentes
                           </h4>
 
                           <span class="text-xs text-slate-500">
-                            {grupo.responsabilidades.length} asignaciones
+                            {totalDocentes} docente(s) ·{" "}
+                            {grupo.responsabilidades.length} responsabilidad(es)
                           </span>
                         </div>
 
-                        {principalesGrupo.map((principalGrupo) => (
-                          <div
-                            class="overflow-hidden rounded-lg border
-                            border-slate-200 bg-white"
-                          >
-                            <h5
-                              class="border-b border-slate-200
-                             bg-slate-100 px-4 py-3
-                             font-semibold text-slate-700"
-                            >
-                              {principalGrupo}
-                            </h5>
+                        <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                          <table class="w-full text-left text-xs">
+                            <thead class="border-b border-slate-200 bg-slate-100 text-slate-600">
+                              <tr>
+                                <th class="min-w-40 px-3 py-3 font-semibold">
+                                  Docente
+                                </th>
 
-                            <table class="w-full text-left text-sm">
-                              <thead class="text-slate-500">
-                                <tr>
-                                  <th class="px-4 py-3 font-medium">
-                                    Responsabilidad secundaria
+                                <th class="min-w-28 px-3 py-3 font-semibold">
+                                  Contrato
+                                </th>
+
+                                {materialesOrdenados.map((material) => (
+                                  <th class="min-w-28 px-3 py-3 text-center font-semibold">
+                                    {material}
                                   </th>
+                                ))}
+                              </tr>
+                            </thead>
 
-                                  <th class="px-4 py-3 font-medium">Estado</th>
+                            <tbody class="divide-y divide-slate-100">
+                              {grupo.docentes.map((docenteGrupo) => {
+                                const nombreDocente =
+                                  mapaDocentes.get(docenteGrupo.docente_id) ||
+                                  "—";
 
-                                  <th class="px-4 py-3 font-medium">
-                                    Acciones
-                                  </th>
-                                </tr>
-                              </thead>
+                                const nombreContrato =
+                                  mapaContratos.get(docenteGrupo.contrato_id) ||
+                                  "—";
 
-                              <tbody class="divide-y divide-slate-100">
-                                {grupo.responsabilidades
-                                  .filter(
-                                    (a) =>
-                                      (mapaResponsabilidades.get(
-                                        a.responsabilidad_id,
-                                      )?.principal || "Sin clasificar") ===
-                                      principalGrupo,
-                                  )
-                                  .map((a) => {
-                                    const responsabilidad =
-                                      mapaResponsabilidades.get(
-                                        a.responsabilidad_id,
+                                return (
+                                  <tr class="hover:bg-slate-50">
+                                    <td class="px-3 py-3 font-medium text-slate-800">
+                                      {nombreDocente}
+                                    </td>
+
+                                    <td class="px-3 py-3 text-slate-600">
+                                      {nombreContrato}
+                                    </td>
+
+                                    {materialesOrdenados.map((material) => {
+                                      const asignacionesMaterial =
+                                        docenteGrupo.responsabilidades.filter(
+                                          (a) =>
+                                            mapaResponsabilidades.get(
+                                              a.responsabilidad_id,
+                                            )?.secundaria === material,
+                                        );
+
+                                      return (
+                                        <td class="px-3 py-3 text-center">
+                                          {asignacionesMaterial.length > 0 ? (
+                                            <div class="space-y-2">
+                                              {asignacionesMaterial.map(
+                                                (asignacion) => (
+                                                  <div class="space-y-1">
+                                                    <button
+                                                      type="button"
+                                                      data-editar
+                                                      data-id={asignacion.id}
+                                                      data-estado={
+                                                        asignacion.estado_informacion
+                                                      }
+                                                      data-descripcion={`${nombreDocente} — ${curso?.nombre || ""} — ${material}`}
+                                                      title="Editar estado"
+                                                      class:list={[
+                                                        "inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold hover:ring-2 hover:ring-blue-300",
+                                                        coloresEstado[
+                                                          asignacion
+                                                            .estado_informacion
+                                                        ] ||
+                                                          "bg-slate-100 text-slate-600",
+                                                      ]}
+                                                    >
+                                                      {
+                                                        asignacion.estado_informacion
+                                                      }
+                                                    </button>
+
+                                                    <div>
+                                                      <button
+                                                        type="button"
+                                                        data-eliminar
+                                                        data-id={asignacion.id}
+                                                        data-descripcion={`${nombreDocente} — ${curso?.nombre || ""} — ${material}`}
+                                                        class="text-xs text-red-600 hover:underline"
+                                                      >
+                                                        Eliminar
+                                                      </button>
+                                                    </div>
+                                                  </div>
+                                                ),
+                                              )}
+                                            </div>
+                                          ) : (
+                                            <span class="text-slate-300">
+                                              —
+                                            </span>
+                                          )}
+                                        </td>
                                       );
+                                    })}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
 
-                                    return (
-                                      <tr class="hover:bg-slate-50">
-                                        <td class="px-4 py-3">
-                                          {responsabilidad?.secundaria || "—"}
-                                        </td>
-
-                                        <td class="px-4 py-3">
-                                          <span
-                                            class:list={[
-                                              "inline-flex whitespace-nowrap rounded-full",
-                                              "px-3 py-1 text-xs font-semibold",
-                                              coloresEstado[
-                                                a.estado_informacion
-                                              ] ||
-                                                "bg-slate-100 text-slate-600",
-                                            ]}
-                                          >
-                                            {a.estado_informacion}
-                                          </span>
-                                        </td>
-
-                                        <td class="px-4 py-3">
-                                          <div class="flex flex-wrap items-center gap-4">
-                                            <button
-                                              type="button"
-                                              data-editar
-                                              data-id={a.id}
-                                              data-estado={a.estado_informacion}
-                                              data-descripcion={`${docente} — ${curso?.nombre || ""} — ${responsabilidad?.principal || ""} — ${responsabilidad?.secundaria || ""}`}
-                                              class="whitespace-nowrap font-medium
-                                           text-blue-600 hover:underline"
-                                            >
-                                              Editar estado
-                                            </button>
-
-                                            <button
-                                              type="button"
-                                              data-eliminar
-                                              data-id={a.id}
-                                              data-descripcion={`${docente} — ${curso?.nombre || ""} — ${responsabilidad?.principal || ""} — ${responsabilidad?.secundaria || ""}`}
-                                              class="whitespace-nowrap font-medium
-                                           text-red-600 hover:underline"
-                                            >
-                                              Eliminar
-                                            </button>
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })}
-                              </tbody>
-                            </table>
-                          </div>
-                        ))}
+                        <p class="text-xs text-slate-500">
+                          Pulsa sobre el estado para editarlo. El guion indica
+                          que el material no está asignado al docente.
+                        </p>
                       </div>
                     </td>
                   </tr>
@@ -761,7 +791,7 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
             <!-- Mensaje sin resultados -->
 
             <tr id="sin-resultados" hidden={gruposAsignaciones.length > 0}>
-              <td colspan="7" class="px-5 py-12 text-center text-slate-500">
+              <td colspan="6" class="px-5 py-12 text-center text-slate-500">
                 {cargaCorrecta
                   ? "No se encontraron asignaciones."
                   : "No se pudo cargar la información."}
@@ -773,8 +803,9 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
 
       <div class="border-t border-slate-200 px-5 py-3">
         <p id="contador" class="text-sm text-slate-500">
-          {gruposAsignaciones.length} grupo(s) · {asignaciones.length}{" "}
-          responsabilidad(es)
+          {gruposAsignaciones.length} curso(s) ·{" "}
+          {new Set(asignaciones.map((a) => a.docente_id)).size} docente(s) ·{" "}
+          {asignaciones.length} responsabilidad(es)
         </p>
       </div>
 
@@ -798,6 +829,13 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
     data-contrato-inicial={valores.contrato_id}
     data-responsabilidades-iniciales={JSON.stringify(
       responsabilidadesSeleccionadas,
+    )}
+    data-asignaciones-existentes={JSON.stringify(
+      asignaciones.map((a) => ({
+        curso_semestre_id: a.curso_semestre_id,
+        docente_id: a.docente_id,
+        responsabilidad_id: a.responsabilidad_id,
+      })),
     )}
     aria-labelledby="titulo-asignacion"
     class="m-auto max-h-[90vh] w-[calc(100%-2rem)]
@@ -956,95 +994,52 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
       >
         <h3 class="font-semibold">Responsabilidades</h3>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <fieldset id="responsabilidades-principales" class="min-w-0">
-            <legend class="mb-2 text-sm font-medium">
-              Responsabilidades principales *
-            </legend>
+        <div class="space-y-4">
+          <div>
+            <p class="mb-2 text-sm font-medium">Actividad principal</p>
 
-            <div class="space-y-2 rounded-lg border border-slate-300 bg-white p-3">
-              {principales.map((p) => (
-                <label
-                  class="flex cursor-pointer items-center gap-3
-               rounded-md px-3 py-2 hover:bg-slate-50"
-                >
-                  <input
-                    type="checkbox"
-                    data-responsabilidad-principal
-                    value={p}
-                    checked={responsabilidades.some(
-                      (r) =>
-                        r.principal === p &&
-                        responsabilidadesSeleccionadas.includes(r.id),
-                    )}
-                    class="h-4 w-4 shrink-0 rounded
-                 border-slate-300 accent-blue-600"
-                  />
-
-                  <span class="text-sm text-slate-700">{p}</span>
-                </label>
-              ))}
+            <div class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-700">
+              Elaboración de materiales académicos
             </div>
-          </fieldset>
+          </div>
 
-          <fieldset id="responsabilidades-secundarias" class="min-w-0">
+          <fieldset id="responsabilidades-secundarias">
             <legend class="mb-2 text-sm font-medium">
-              Responsabilidades secundarias
+              Responsabilidades secundarias *
             </legend>
 
-            <div class="space-y-3 rounded-lg border border-slate-300 bg-white p-3">
-              <p id="mensaje-responsabilidades" class="text-sm text-slate-500">
-                Seleccione una responsabilidad principal.
-              </p>
+            <div class="grid gap-2 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2">
+              {responsabilidades
+                .filter(
+                  (r) =>
+                    r.principal === "Elaboracion de materiales academicos" &&
+                    r.secundaria !== "Sin responsabilidad secundaria",
+                )
+                .map((r) => (
+                  <label
+                    data-material
+                    class="flex cursor-pointer items-center gap-3 rounded-md px-3 py-3 hover:bg-slate-50"
+                  >
+                    <input
+                      type="checkbox"
+                      name="responsabilidad_id"
+                      value={r.id}
+                      checked={responsabilidadesSeleccionadas.includes(r.id)}
+                      class="h-4 w-4 shrink-0 rounded border-slate-300 accent-blue-600 disabled:cursor-not-allowed"
+                    />
 
-              {principales.map((p) => (
-                <div
-                  data-grupo-responsabilidad
-                  data-principal={p}
-                  class="hidden space-y-2"
-                >
-                  <p class="border-b border-slate-200 pb-2 text-sm font-semibold text-slate-800">
-                    {p}
-                  </p>
+                    <div class="min-w-0">
+                      <span class="text-sm text-slate-700">{r.secundaria}</span>
 
-                  {responsabilidades
-                    .filter(
-                      (r) =>
-                        r.principal === p &&
-                        r.secundaria !== "Sin responsabilidad secundaria",
-                    )
-                    .map((r) => (
-                      <label
-                        data-opcion-responsabilidad
-                        data-principal={r.principal}
-                        class="hidden cursor-pointer items-center
-                     gap-3 rounded-md px-3 py-2
-                     hover:bg-slate-50"
+                      <span
+                        data-ya-asignado
+                        class="hidden text-xs font-medium text-green-600"
                       >
-                        <input
-                          type="checkbox"
-                          name="responsabilidad_id"
-                          value={r.id}
-                          data-sin-secundaria={
-                            r.secundaria === "Sin responsabilidad secundaria"
-                              ? "true"
-                              : "false"
-                          }
-                          checked={responsabilidadesSeleccionadas.includes(
-                            r.id,
-                          )}
-                          disabled
-                          class="h-4 w-4 shrink-0 rounded
-                       border-slate-300 accent-blue-600"
-                        />
-
-                        <span class="text-sm text-slate-700">
-                          {r.secundaria}
-                        </span>
-                      </label>
-                    ))}
-                </div>
-              ))}
+                        Ya asignado
+                      </span>
+                    </div>
+                  </label>
+                ))}
             </div>
 
             <p
@@ -1228,6 +1223,7 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
   </dialog>
 
   <script>
+    import { crearPaginacion } from "../../../lib/paginacion";
     const modal =
       document.querySelector<HTMLDialogElement>("#modal-asignacion")!;
 
@@ -1244,23 +1240,8 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
     const curso = selector("curso-semestre");
     const docente = selector("docente");
     const contrato = selector("contrato");
-    const checksPrincipales = Array.from(
-      modal.querySelectorAll<HTMLInputElement>(
-        "[data-responsabilidad-principal]",
-      ),
-    );
-
-    const gruposResponsabilidad = Array.from(
-      modal.querySelectorAll<HTMLDivElement>("[data-grupo-responsabilidad]"),
-    );
-    const opcionesResponsabilidad = Array.from(
-      document.querySelectorAll<HTMLLabelElement>(
-        "[data-opcion-responsabilidad]",
-      ),
-    );
-
     const checksResponsabilidad = Array.from(
-      document.querySelectorAll<HTMLInputElement>(
+      modal.querySelectorAll<HTMLInputElement>(
         'input[name="responsabilidad_id"]',
       ),
     );
@@ -1269,9 +1250,15 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
       "contador-responsabilidades",
     )!;
 
-    const mensajeResponsabilidades = document.getElementById(
-      "mensaje-responsabilidades",
-    )!;
+    interface AsignacionExistente {
+      curso_semestre_id: string;
+      docente_id: string;
+      responsabilidad_id: string;
+    }
+
+    const asignacionesExistentes: AsignacionExistente[] = JSON.parse(
+      modal.dataset.asignacionesExistentes || "[]",
+    );
 
     function filtrarOpciones(
       elemento: HTMLSelectElement,
@@ -1332,203 +1319,123 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
       contrato.disabled = !docente.value;
     }
 
+    // Contador de responsabilidades seleccionadas.
+
     function actualizarContadorResponsabilidades() {
       const seleccionadas = checksResponsabilidad.filter(
         (check) => check.checked && !check.disabled,
       );
 
-      const principalesActivas = checksPrincipales.filter(
-        (check) => check.checked,
+      const asignadas = checksResponsabilidad.filter(
+        (check) => check.dataset.asignado === "true",
       );
 
-      if (principalesActivas.length === 0) {
-        contadorResponsabilidades.textContent = "";
-        return;
-      }
-
-      contadorResponsabilidades.textContent = `${seleccionadas.length} responsabilidad(es) seleccionada(s).`;
+      contadorResponsabilidades.textContent =
+        `${asignadas.length} previamente asignada(s) · ` +
+        `${seleccionadas.length} nueva(s) seleccionada(s).`;
     }
 
-    function actualizarResponsabilidades(conservar = false) {
-      const principalesActivas = new Set(
-        checksPrincipales
-          .filter((check) => check.checked)
-          .map((check) => check.value),
+    // Actualizar la disponibilidad de los materiales.
+
+    function actualizarMaterialesDisponibles(conservarSeleccion = false) {
+      const cursoSeleccionado = curso.value;
+      const docenteSeleccionado = docente.value;
+
+      const seleccionCompleta = !!cursoSeleccionado && !!docenteSeleccionado;
+
+      const materialesAsignados = new Set(
+        asignacionesExistentes
+          .filter(
+            (a) =>
+              a.curso_semestre_id === cursoSeleccionado &&
+              a.docente_id === docenteSeleccionado,
+          )
+          .map((a) => a.responsabilidad_id),
       );
 
-      // Mostrar los grupos principales seleccionados.
+      checksResponsabilidad.forEach((check) => {
+        const materialAsignado =
+          seleccionCompleta && materialesAsignados.has(check.value);
 
-      gruposResponsabilidad.forEach((grupo) => {
-        const visible = principalesActivas.has(grupo.dataset.principal || "");
+        const contenedor = check.closest<HTMLElement>("[data-material]");
 
-        grupo.classList.toggle("hidden", !visible);
-      });
+        const etiqueta =
+          contenedor?.querySelector<HTMLElement>("[data-ya-asignado]");
 
-      // Habilitar las responsabilidades secundarias.
+        const seleccionAnterior =
+          check.checked && check.dataset.asignado !== "true";
 
-      opcionesResponsabilidad.forEach((opcion) => {
-        const check = opcion.querySelector<HTMLInputElement>("input")!;
+        check.disabled = !seleccionCompleta || materialAsignado;
 
-        const visible = principalesActivas.has(opcion.dataset.principal || "");
+        check.checked =
+          materialAsignado ||
+          (seleccionCompleta && conservarSeleccion && seleccionAnterior);
 
-        opcion.classList.toggle("hidden", !visible);
-        opcion.classList.toggle("flex", visible);
+        check.dataset.asignado = String(materialAsignado);
 
-        check.disabled = !visible;
+        etiqueta?.classList.toggle("hidden", !materialAsignado);
 
-        if (!visible || !conservar) {
-          check.checked = false;
-        }
-      });
+        etiqueta?.classList.toggle("block", materialAsignado);
 
-      // Mostrar el mensaje cuando no hay grupos activos.
+        contenedor?.classList.toggle("bg-slate-100", materialAsignado);
 
-      const disponibles = checksResponsabilidad.filter(
-        (check) => !check.disabled,
-      );
+        contenedor?.classList.toggle("cursor-not-allowed", check.disabled);
 
-      mensajeResponsabilidades.classList.toggle(
-        "hidden",
-        disponibles.length > 0,
-      );
+        contenedor?.classList.toggle("cursor-pointer", !check.disabled);
 
-      mensajeResponsabilidades.textContent =
-        principalesActivas.size > 0
-          ? "No hay responsabilidades disponibles."
-          : "Seleccione una responsabilidad principal.";
-
-      // Seleccionar las opciones predeterminadas por grupo.
-
-      gruposResponsabilidad.forEach((grupo) => {
-        const principalGrupo = grupo.dataset.principal || "";
-
-        if (!principalesActivas.has(principalGrupo)) {
-          return;
-        }
-
-        const checksGrupo = Array.from(
-          grupo.querySelectorAll<HTMLInputElement>(
-            'input[name="responsabilidad_id"]',
-          ),
-        ).filter((check) => !check.disabled);
-
-        if (!checksGrupo.some((check) => check.checked)) {
-          const sinSecundaria = checksGrupo.find(
-            (check) => check.dataset.sinSecundaria === "true",
-          );
-
-          if (sinSecundaria) {
-            sinSecundaria.checked = true;
-          } else if (checksGrupo.length === 1) {
-            checksGrupo[0].checked = true;
-          }
-        }
+        contenedor?.classList.toggle("opacity-60", !seleccionCompleta);
       });
 
       actualizarContadorResponsabilidades();
     }
 
-    // Eventos de las responsabilidades secundarias.
+    // Actualizar el contador al seleccionar materiales.
 
     checksResponsabilidad.forEach((check) => {
-      check.addEventListener("change", () => {
-        const grupo = check.closest<HTMLElement>(
-          "[data-grupo-responsabilidad]",
-        );
-
-        if (!grupo) return;
-
-        const disponibles = Array.from(
-          grupo.querySelectorAll<HTMLInputElement>(
-            'input[name="responsabilidad_id"]',
-          ),
-        ).filter((elemento) => !elemento.disabled);
-
-        const sinSecundaria = disponibles.find(
-          (elemento) => elemento.dataset.sinSecundaria === "true",
-        );
-
-        if (check.checked) {
-          if (check === sinSecundaria) {
-            disponibles.forEach((elemento) => {
-              elemento.checked = elemento === sinSecundaria;
-            });
-          } else if (sinSecundaria) {
-            sinSecundaria.checked = false;
-          }
-        }
-
-        if (!disponibles.some((elemento) => elemento.checked)) {
-          if (sinSecundaria) {
-            sinSecundaria.checked = true;
-          } else if (disponibles.length === 1) {
-            disponibles[0].checked = true;
-          }
-        }
-
-        actualizarContadorResponsabilidades();
-      });
+      check.addEventListener("change", actualizarContadorResponsabilidades);
     });
 
     facultad.addEventListener("change", () => {
       actualizarEscuelas();
+      actualizarMaterialesDisponibles();
     });
 
     escuela.addEventListener("change", () => {
       actualizarCursos();
+      actualizarMaterialesDisponibles();
     });
 
     semestre.addEventListener("change", () => {
       actualizarCursos();
+      actualizarMaterialesDisponibles();
     });
 
     docente.addEventListener("change", () => {
       actualizarContratos();
+      actualizarMaterialesDisponibles();
     });
 
-    checksPrincipales.forEach((check) => {
-      check.addEventListener("change", () => {
-        actualizarResponsabilidades(true);
-      });
+    curso.addEventListener("change", () => {
+      actualizarMaterialesDisponibles();
     });
 
     // Nueva asignación
 
     // Validar responsabilidades antes del registro.
 
+    // Validar responsabilidades antes del registro.
+
     modal.querySelector("form")!.addEventListener("submit", (evento) => {
-      const principalesActivas = checksPrincipales.filter(
-        (check) => check.checked,
+      const seleccionadas = checksResponsabilidad.filter(
+        (check) => check.checked && !check.disabled,
       );
 
-      if (principalesActivas.length === 0) {
+      if (seleccionadas.length === 0) {
         evento.preventDefault();
 
-        alert("Selecciona al menos una responsabilidad principal.");
+        alert("Selecciona al menos una responsabilidad nueva.");
 
-        checksPrincipales[0]?.focus();
-
-        return;
-      }
-
-      for (const principalActivo of principalesActivas) {
-        const grupo = gruposResponsabilidad.find(
-          (elemento) => elemento.dataset.principal === principalActivo.value,
-        );
-
-        const seleccionadas = grupo?.querySelectorAll(
-          'input[name="responsabilidad_id"]:checked:not(:disabled)',
-        );
-
-        if (!seleccionadas || seleccionadas.length === 0) {
-          evento.preventDefault();
-
-          alert(
-            `Selecciona una responsabilidad secundaria para ${principalActivo.value}.`,
-          );
-
-          return;
-        }
+        checksResponsabilidad.find((check) => !check.disabled)?.focus();
       }
     });
 
@@ -1541,9 +1448,7 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
         curso.value = "";
         docente.value = "";
         contrato.value = "";
-        checksPrincipales.forEach((check) => {
-          check.checked = false;
-        });
+
         checksResponsabilidad.forEach((check) => {
           check.checked = false;
         });
@@ -1552,7 +1457,7 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
 
         actualizarEscuelas();
         actualizarContratos();
-        actualizarResponsabilidades();
+        actualizarMaterialesDisponibles();
 
         modal.showModal();
       });
@@ -1668,6 +1573,32 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
         });
       });
 
+    const paginacionAsignaciones = crearPaginacion({
+      contenedor: "paginacion-asignaciones",
+      selectorFilas: "[data-fila][data-grupo]",
+      filaVacia: "sin-resultados",
+    });
+    // Sincronizar los detalles con la paginación.
+
+    const observadorPaginacion = new MutationObserver((cambios) => {
+      cambios.forEach((cambio) => {
+        const fila = cambio.target as HTMLTableRowElement;
+
+        if (fila.hidden) {
+          cambiarDetalleGrupo(fila, false);
+        }
+      });
+    });
+
+    document
+      .querySelectorAll<HTMLTableRowElement>("[data-fila][data-grupo]")
+      .forEach((fila) => {
+        observadorPaginacion.observe(fila, {
+          attributes: true,
+          attributeFilter: ["hidden"],
+        });
+      });
+
     const buscador = document.querySelector<HTMLInputElement>("#buscador")!;
 
     // Filtros de tabla
@@ -1687,44 +1618,57 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
     function filtrarTabla() {
       const texto = normalizar(buscador.value);
 
-      let gruposVisibles = 0;
+      let cursosVisibles = 0;
       let responsabilidadesVisibles = 0;
+
+      const docentesVisibles = new Set<string>();
+
+      // Contraer los detalles antes de aplicar filtros.
 
       document
         .querySelectorAll<HTMLTableRowElement>("[data-fila][data-grupo]")
         .forEach((fila) => {
-          const estados: string[] = JSON.parse(fila.dataset.estados || "[]");
-
-          const visible =
-            normalizar(fila.dataset.busqueda || "").includes(texto) &&
-            (!filtroSemestre.value ||
-              fila.dataset.semestre === filtroSemestre.value) &&
-            (!filtroEscuela.value ||
-              fila.dataset.escuela === filtroEscuela.value) &&
-            (!filtroEstado.value || estados.includes(filtroEstado.value));
-
-          fila.hidden = !visible;
-
-          if (!visible) {
-            cambiarDetalleGrupo(fila, false);
-          }
-
-          if (visible) {
-            gruposVisibles++;
-
-            const detalle = document.getElementById(
-              `detalle-${fila.dataset.grupo}`,
-            );
-
-            responsabilidadesVisibles +=
-              detalle?.querySelectorAll("[data-editar]").length || 0;
-          }
+          cambiarDetalleGrupo(fila, false);
         });
 
-      document.getElementById("sin-resultados")!.hidden = gruposVisibles > 0;
+      // Aplicar filtros y paginación.
+
+      paginacionAsignaciones.filtrar((fila) => {
+        const estados: string[] = JSON.parse(fila.dataset.estados || "[]");
+
+        const visible =
+          normalizar(fila.dataset.busqueda || "").includes(texto) &&
+          (!filtroSemestre.value ||
+            fila.dataset.semestre === filtroSemestre.value) &&
+          (!filtroEscuela.value ||
+            fila.dataset.escuela === filtroEscuela.value) &&
+          (!filtroEstado.value || estados.includes(filtroEstado.value));
+
+        if (visible) {
+          cursosVisibles++;
+
+          const docentesGrupo: string[] = JSON.parse(
+            fila.dataset.docentes || "[]",
+          );
+
+          docentesGrupo.forEach((id) => {
+            docentesVisibles.add(id);
+          });
+
+          responsabilidadesVisibles += Number(
+            fila.dataset.totalResponsabilidades || "0",
+          );
+        }
+
+        return visible;
+      });
+
+      // Actualizar los indicadores generales.
 
       document.getElementById("contador")!.textContent =
-        `${gruposVisibles} grupo(s) · ${responsabilidadesVisibles} responsabilidad(es)`;
+        `${cursosVisibles} curso(s) · ` +
+        `${docentesVisibles.size} docente(s) · ` +
+        `${responsabilidadesVisibles} responsabilidad(es)`;
     }
 
     buscador.addEventListener("input", filtrarTabla);
@@ -1748,7 +1692,7 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
 
     actualizarEscuelas(true);
     actualizarContratos(true);
-    actualizarResponsabilidades(true);
+    actualizarMaterialesDisponibles(true);
 
     if (modal.dataset.reabrir === "true") {
       modal.showModal();
