@@ -51,12 +51,24 @@ export async function listarAsignaciones(): Promise<Asignacion[]> {
 
 export async function crearAsignacion(
   datos: AsignacionInput | AsignacionInput[],
-): Promise<void> {
-  const { error } = await supabase
+): Promise<Asignacion[]> {
+  const { data, error } = await supabase
     .from("asignaciones")
-    .insert(Array.isArray(datos) ? datos : [datos]);
+    .insert(Array.isArray(datos) ? datos : [datos])
+    .select(
+      `
+      id,
+      curso_semestre_id,
+      docente_id,
+      responsabilidad_id,
+      contrato_id,
+      estado_informacion
+      `,
+    );
 
   if (error) throw error;
+
+  return data as Asignacion[];
 }
 
 export async function actualizarEstadoAsignacion(

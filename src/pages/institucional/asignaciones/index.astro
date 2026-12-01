@@ -284,7 +284,13 @@ const mapaDocentes = new Map(
 
 const mapaContratos = new Map(contratos.map((c) => [c.id, c.nombre]));
 
-const mapaResponsabilidades = new Map(responsabilidades.map((r) => [r.id, r]));
+// Identificar las responsabilidades por nombre del material.
+
+const mapaMateriales = new Map(
+  responsabilidades
+    .filter((r) => r.principal === "Elaboracion de materiales academicos")
+    .map((r) => [r.secundaria, r]),
+);
 
 // Agrupación de asignaciones por curso y semestre.
 
@@ -593,6 +599,8 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                     data-escuela={escuela?.id || ""}
                     data-estados={JSON.stringify(estadosGrupo)}
                     data-busqueda={`${nombresDocentes} ${curso?.nombre || ""} ${escuela?.nombre || ""}`}
+                    data-nombre-curso={curso?.nombre || ""}
+                    data-nombre-escuela={escuela?.nombre || ""}
                     class="cursor-pointer transition-colors hover:bg-slate-50"
                   >
                     <td class="whitespace-nowrap px-4 py-4">
@@ -616,13 +624,19 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                     </td>
 
                     <td class="px-4 py-4">
-                      <span class="font-medium text-slate-700">
+                      <span
+                        data-contador-docentes
+                        class="font-medium text-slate-700"
+                      >
                         {totalDocentes} docente(s)
                       </span>
                     </td>
 
                     <td class="px-4 py-4">
-                      <span class="font-medium text-blue-600">
+                      <span
+                        data-contador-materiales
+                        class="font-medium text-blue-600"
+                      >
                         {grupo.responsabilidades.length} responsabilidad(es)
                       </span>
                     </td>
@@ -661,6 +675,8 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                   <tr
                     id={`detalle-${grupo.id}`}
                     data-detalle-grupo={grupo.id}
+                    data-matriz-asignaciones
+                    data-curso-semestre-id={grupo.curso_semestre_id}
                     hidden
                     class="bg-slate-50"
                   >
@@ -671,7 +687,10 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                             Detalle de asignaciones docentes
                           </h4>
 
-                          <span class="text-xs text-slate-500">
+                          <span
+                            data-contador-detalle
+                            class="text-xs text-slate-500"
+                          >
                             {totalDocentes} docente(s) ·{" "}
                             {grupo.responsabilidades.length} responsabilidad(es)
                           </span>
@@ -708,7 +727,13 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                                   "—";
 
                                 return (
-                                  <tr class="hover:bg-slate-50">
+                                  <tr
+                                    data-fila-docente
+                                    data-docente-id={docenteGrupo.docente_id}
+                                    data-contrato-id={docenteGrupo.contrato_id}
+                                    data-docente-nombre={nombreDocente}
+                                    class="hover:bg-slate-50"
+                                  >
                                     <td class="px-3 py-3 font-medium text-slate-800">
                                       {nombreDocente}
                                     </td>
@@ -718,64 +743,149 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                                     </td>
 
                                     {materialesOrdenados.map((material) => {
-                                      const asignacionesMaterial =
-                                        docenteGrupo.responsabilidades.filter(
+                                      const responsabilidad =
+                                        mapaMateriales.get(material);
+
+                                      const asignacionMaterial =
+                                        grupo.responsabilidades.find(
                                           (a) =>
-                                            mapaResponsabilidades.get(
-                                              a.responsabilidad_id,
-                                            )?.secundaria === material,
+                                            a.responsabilidad_id ===
+                                            responsabilidad?.id,
                                         );
 
-                                      return (
-                                        <td class="px-3 py-3 text-center">
-                                          {asignacionesMaterial.length > 0 ? (
-                                            <div class="space-y-2">
-                                              {asignacionesMaterial.map(
-                                                (asignacion) => (
-                                                  <div class="space-y-1">
-                                                    <button
-                                                      type="button"
-                                                      data-editar
-                                                      data-id={asignacion.id}
-                                                      data-estado={
-                                                        asignacion.estado_informacion
-                                                      }
-                                                      data-descripcion={`${nombreDocente} — ${curso?.nombre || ""} — ${material}`}
-                                                      title="Editar estado"
-                                                      class:list={[
-                                                        "inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold hover:ring-2 hover:ring-blue-300",
-                                                        coloresEstado[
-                                                          asignacion
-                                                            .estado_informacion
-                                                        ] ||
-                                                          "bg-slate-100 text-slate-600",
-                                                      ]}
-                                                    >
-                                                      {
-                                                        asignacion.estado_informacion
-                                                      }
-                                                    </button>
+                                      const asignado =
+                                        !!asignacionMaterial &&
+                                        asignacionMaterial.docente_id ===
+                                          docenteGrupo.docente_id &&
+                                        asignacionMaterial.contrato_id ===
+                                          docenteGrupo.contrato_id;
 
-                                                    <div>
-                                                      <button
-                                                        type="button"
-                                                        data-eliminar
-                                                        data-id={asignacion.id}
-                                                        data-descripcion={`${nombreDocente} — ${curso?.nombre || ""} — ${material}`}
-                                                        class="text-xs text-red-600 hover:underline"
-                                                      >
-                                                        Eliminar
-                                                      </button>
-                                                    </div>
-                                                  </div>
-                                                ),
-                                              )}
-                                            </div>
-                                          ) : (
-                                            <span class="text-slate-300">
-                                              —
-                                            </span>
-                                          )}
+                                      const ocupado =
+                                        !!asignacionMaterial && !asignado;
+
+                                      const nombreResponsable =
+                                        asignacionMaterial
+                                          ? mapaDocentes.get(
+                                              asignacionMaterial.docente_id,
+                                            ) || "Docente no identificado"
+                                          : "";
+
+                                      return (
+                                        <td
+                                          data-celda-material
+                                          data-responsabilidad-id={
+                                            responsabilidad?.id || ""
+                                          }
+                                          data-material-nombre={material}
+                                          data-asignacion-id={
+                                            asignado
+                                              ? asignacionMaterial?.id
+                                              : ""
+                                          }
+                                          data-estado-material={
+                                            asignado
+                                              ? "asignado"
+                                              : ocupado
+                                                ? "ocupado"
+                                                : "disponible"
+                                          }
+                                          class:list={[
+                                            "px-3 py-3 text-center align-top",
+                                            ocupado && "bg-slate-50",
+                                          ]}
+                                        >
+                                          <div class="flex min-w-24 flex-col items-center gap-2">
+                                            <input
+                                              type="checkbox"
+                                              data-check-asignacion
+                                              checked={asignado}
+                                              disabled
+                                              aria-label={`${material} — ${nombreDocente}`}
+                                              title={
+                                                ocupado
+                                                  ? `Asignado a: ${nombreResponsable}`
+                                                  : asignado
+                                                    ? "Quitar responsabilidad"
+                                                    : "Asignar responsabilidad"
+                                              }
+                                              class:list={[
+                                                "h-4 w-4 rounded border-slate-300 accent-blue-600",
+                                                ocupado
+                                                  ? "cursor-not-allowed opacity-50"
+                                                  : "cursor-pointer",
+                                              ]}
+                                            />
+
+                                            {asignado && asignacionMaterial ? (
+                                              <select
+                                                data-selector-estado
+                                                data-estado-anterior={
+                                                  asignacionMaterial.estado_informacion
+                                                }
+                                                aria-label={`Estado de ${material} — ${nombreDocente}`}
+                                                title="Cambiar estado de información"
+                                                class:list={[
+                                                  "max-w-36 cursor-pointer rounded-full border-0 px-2 py-1 text-xs font-semibold outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-50",
+                                                  coloresEstado[
+                                                    asignacionMaterial
+                                                      .estado_informacion
+                                                  ],
+                                                ]}
+                                              >
+                                                {ESTADOS_INFORMACION.map(
+                                                  (estado) => (
+                                                    <option
+                                                      value={estado}
+                                                      selected={
+                                                        asignacionMaterial.estado_informacion ===
+                                                        estado
+                                                      }
+                                                      class="bg-white text-slate-700"
+                                                    >
+                                                      {estado}
+                                                    </option>
+                                                  ),
+                                                )}
+                                              </select>
+                                            ) : ocupado ? (
+                                              <span
+                                                data-indicador-ocupado
+                                                title={`Asignado a: ${nombreResponsable}`}
+                                                class="inline-flex items-center gap-1 text-xs text-slate-400"
+                                              >
+                                                <svg
+                                                  xmlns="http://www.w3.org/2000/svg"
+                                                  width="12"
+                                                  height="12"
+                                                  viewBox="0 0 24 24"
+                                                  fill="none"
+                                                  stroke="currentColor"
+                                                  stroke-width="2"
+                                                  stroke-linecap="round"
+                                                  stroke-linejoin="round"
+                                                >
+                                                  <rect
+                                                    x="3"
+                                                    y="11"
+                                                    width="18"
+                                                    height="11"
+                                                    rx="2"
+                                                  />
+                                                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                                                </svg>
+                                                Ocupado
+                                              </span>
+                                            ) : (
+                                              <span
+                                                data-indicador-disponible
+                                                class="text-xs text-slate-400"
+                                              >
+                                                {responsabilidad
+                                                  ? "Disponible"
+                                                  : "No disponible"}
+                                              </span>
+                                            )}
+                                          </div>
                                         </td>
                                       );
                                     })}
@@ -786,10 +896,52 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
                           </table>
                         </div>
 
-                        <p class="text-xs text-slate-500">
-                          Pulsa sobre el estado para editarlo. El guion indica
-                          que el material no está asignado al docente.
-                        </p>
+                        <div class="flex flex-wrap items-center gap-5 text-xs text-slate-500">
+                          <span class="inline-flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked
+                              disabled
+                              aria-label="Ejemplo de responsabilidad asignada"
+                              class="h-4 w-4 accent-blue-600"
+                            />
+                            Asignado
+                          </span>
+
+                          <span class="inline-flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              disabled
+                              aria-label="Ejemplo de responsabilidad disponible"
+                              class="h-4 w-4 accent-blue-600"
+                            />
+                            Disponible
+                          </span>
+
+                          <span class="inline-flex items-center gap-2">
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <rect
+                                x="3"
+                                y="11"
+                                width="18"
+                                height="11"
+                                rx="2"
+                              />
+                              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
+                            Ocupado por otra asignación
+                          </span>
+                        </div>
                       </div>
                     </td>
                   </tr>
@@ -823,6 +975,15 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
   </div>
 
   <!-- Modal de nueva asignación -->
+
+  <div
+    id="notificacion-asignacion"
+    role="status"
+    aria-live="polite"
+    class="fixed bottom-6 right-6 z-50 hidden
+         max-w-sm rounded-lg border px-5 py-4
+         text-sm font-medium shadow-lg"
+  ></div>
 
   <dialog
     id="modal-asignacion"
@@ -1096,150 +1257,18 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
     </form>
   </dialog>
 
-  <!-- Modal de edición de estado -->
-
-  <dialog
-    id="modal-estado"
-    data-reabrir={
-      mensajeError && valores.id && cargaCorrecta ? "true" : "false"
-    }
-    aria-labelledby="titulo-estado"
-    class="m-auto w-[calc(100%-2rem)] max-w-lg
-           rounded-xl bg-white p-0 shadow-xl
-           backdrop:bg-black/40"
-  >
-    <form method="POST" class="space-y-5 p-6">
-      <h2 id="titulo-estado" class="text-xl font-bold">
-        Editar estado de información
-      </h2>
-
-      {mensajeError && valores.id && (
-        <Alert tipo="error" mensaje={mensajeError} />
-      )}
-
-      <p id="descripcion-asignacion" class="text-sm text-slate-600"></p>
-
-      <input type="hidden" name="id" id="editar-id" value={valores.id} />
-
-      <div>
-        <label for="editar-estado" class="mb-2 block text-sm font-medium">
-          Estado de información
-        </label>
-
-        <select
-          id="editar-estado"
-          name="estado_informacion"
-          required
-          class={claseCampo}
-        >
-          {ESTADOS_INFORMACION.map((e) => (
-            <option value={e} selected={valores.estado_informacion === e}>
-              {e}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div
-        class="flex justify-end gap-3
-                  border-t border-slate-200 pt-5"
-      >
-        <Button id="cancelar-estado" variant="secondary">
-          Cancelar
-        </Button>
-
-        <Button type="submit">Guardar cambios</Button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- Modal de eliminación -->
-
-  <dialog
-    id="modal-eliminar"
-    aria-labelledby="titulo-eliminar"
-    class="m-auto w-[calc(100%-2rem)] max-w-lg
-         rounded-xl border border-slate-200
-         bg-white p-0 shadow-xl
-         backdrop:bg-black/40"
-  >
-    <form method="POST" class="space-y-5 p-6">
-      <input type="hidden" name="accion" value="eliminar" />
-
-      <input type="hidden" name="id" id="eliminar-id" />
-
-      <div class="flex items-center gap-3">
-        <div
-          class="flex h-11 w-11 shrink-0
-                  items-center justify-center
-                  rounded-full bg-red-100
-                  text-red-600"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <path d="M3 6h18" />
-            <path d="M19 6v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6" />
-            <path d="M8 6V3h8v3" />
-            <path d="M10 11v6" />
-            <path d="M14 11v6" />
-          </svg>
-        </div>
-
-        <h2 id="titulo-eliminar" class="text-xl font-bold text-slate-900">
-          Eliminar asignación
-        </h2>
-      </div>
-
-      <p class="text-sm text-slate-600">
-        ¿Estás seguro de eliminar la siguiente asignación?
-      </p>
-
-      <div
-        class="rounded-lg border border-slate-200
-                bg-slate-50 p-4"
-      >
-        <p
-          id="descripcion-eliminar"
-          class="text-sm font-medium text-slate-800"
-        ></p>
-      </div>
-
-      <Alert
-        tipo="warning"
-        mensaje="Esta acción no se puede deshacer. Solo se permite eliminar asignaciones sin trabajos realizados."
-      />
-
-      <div
-        class="flex flex-wrap justify-end gap-3
-                border-t border-slate-200 pt-5"
-      >
-        <Button id="cancelar-eliminar" variant="secondary">
-          Cancelar
-        </Button>
-
-        <Button type="submit" variant="danger">
-          Eliminar asignación
-        </Button>
-      </div>
-    </form>
-  </dialog>
-
   <script>
     import { crearPaginacion } from "../../../lib/paginacion";
+    import { ejecutarOperacionAsignacion } from "../../../lib/asignaciones-api";
+
+    import { ESTADOS_INFORMACION } from "../../../types/asignacion";
+
+    import type {
+      Asignacion,
+      EstadoInformacion,
+    } from "../../../types/asignacion";
     const modal =
       document.querySelector<HTMLDialogElement>("#modal-asignacion")!;
-
-    const modalEstado =
-      document.querySelector<HTMLDialogElement>("#modal-estado")!;
 
     function selector(id: string) {
       return document.querySelector<HTMLSelectElement>(`#${id}`)!;
@@ -1503,64 +1532,739 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
         modal.close();
       });
 
-    // Edición del estado
+    // =============================================
+    // GESTIÓN DIRECTA DE RESPONSABILIDADES
+    // =============================================
+
+    let temporizadorNotificacion: ReturnType<typeof setTimeout> | undefined;
+
+    function mostrarNotificacionAsignacion(mensaje: string, correcto = true) {
+      const notificacion = document.getElementById("notificacion-asignacion");
+
+      if (!notificacion) return;
+
+      if (temporizadorNotificacion) {
+        clearTimeout(temporizadorNotificacion);
+      }
+
+      notificacion.textContent = mensaje;
+
+      notificacion.classList.remove(
+        "hidden",
+        "bg-green-50",
+        "border-green-200",
+        "text-green-800",
+        "bg-red-50",
+        "border-red-200",
+        "text-red-800",
+      );
+
+      if (correcto) {
+        notificacion.classList.add(
+          "bg-green-50",
+          "border-green-200",
+          "text-green-800",
+        );
+      } else {
+        notificacion.classList.add(
+          "bg-red-50",
+          "border-red-200",
+          "text-red-800",
+        );
+      }
+
+      temporizadorNotificacion = setTimeout(() => {
+        notificacion.classList.add("hidden");
+      }, 4500);
+    }
+
+    // Actualizar los contadores del curso.
+
+    function actualizarContadoresCurso(matriz: HTMLTableRowElement) {
+      const cursoId = matriz.dataset.cursoSemestreId;
+
+      const filaPrincipal = document.querySelector<HTMLTableRowElement>(
+        `[data-fila][data-grupo="${cursoId}"]`,
+      );
+
+      if (!filaPrincipal) return;
+
+      const celdasAsignadas = Array.from(
+        matriz.querySelectorAll<HTMLTableCellElement>(
+          '[data-celda-material][data-estado-material="asignado"]',
+        ),
+      );
+
+      const totalResponsabilidades = celdasAsignadas.length;
+
+      const docentesUnicos = new Set<string>();
+
+      const nombresDocentes = new Set<string>();
+
+      const estadosCurso = new Set<string>();
+
+      celdasAsignadas.forEach((celda) => {
+        const fila = celda.closest<HTMLTableRowElement>("[data-fila-docente]");
+
+        if (fila?.dataset.docenteId) {
+          docentesUnicos.add(fila.dataset.docenteId);
+        }
+
+        if (fila?.dataset.docenteNombre) {
+          nombresDocentes.add(fila.dataset.docenteNombre);
+        }
+
+        const selectorEstado = celda.querySelector<HTMLSelectElement>(
+          "[data-selector-estado]",
+        );
+
+        if (selectorEstado?.value) {
+          estadosCurso.add(selectorEstado.value);
+        }
+      });
+
+      // Actualizar los datos utilizados por los filtros.
+
+      filaPrincipal.dataset.totalResponsabilidades = String(
+        totalResponsabilidades,
+      );
+
+      filaPrincipal.dataset.docentes = JSON.stringify([...docentesUnicos]);
+
+      filaPrincipal.dataset.estados = JSON.stringify([...estadosCurso]);
+
+      filaPrincipal.dataset.busqueda = [
+        ...nombresDocentes,
+        filaPrincipal.dataset.nombreCurso || "",
+        filaPrincipal.dataset.nombreEscuela || "",
+      ].join(" ");
+
+      // Actualizar el contador de docentes.
+
+      const contadorDocentes = filaPrincipal.querySelector<HTMLElement>(
+        "[data-contador-docentes]",
+      );
+
+      if (contadorDocentes) {
+        contadorDocentes.textContent = `${docentesUnicos.size} docente(s)`;
+      }
+
+      // Actualizar el contador de responsabilidades.
+
+      const contadorMateriales = filaPrincipal.querySelector<HTMLElement>(
+        "[data-contador-materiales]",
+      );
+
+      if (contadorMateriales) {
+        contadorMateriales.textContent = `${totalResponsabilidades} responsabilidad(es)`;
+      }
+
+      // Actualizar el contador del detalle desplegable.
+
+      const contadorDetalle = matriz.querySelector<HTMLElement>(
+        "[data-contador-detalle]",
+      );
+
+      if (contadorDetalle) {
+        contadorDetalle.textContent =
+          `${docentesUnicos.size} docente(s) · ` +
+          `${totalResponsabilidades} responsabilidad(es)`;
+      }
+    }
+
+    // Actualizar visualmente el material registrado.
+
+    // Colores de los estados de información.
+
+    const clasesEstadoMatriz: Record<EstadoInformacion, string> = {
+      Enviado: "bg-blue-100 text-blue-800",
+      Terminado: "bg-green-100 text-green-800",
+      "No tiene material": "bg-red-100 text-red-800",
+      Pendiente: "bg-amber-100 text-amber-800",
+    };
+
+    // Aplicar el color correspondiente al estado.
+
+    function aplicarColorEstado(
+      elemento: HTMLSelectElement,
+      estado: EstadoInformacion,
+    ) {
+      Object.values(clasesEstadoMatriz).forEach((clases) => {
+        elemento.classList.remove(...clases.split(" "));
+      });
+
+      elemento.classList.add(...clasesEstadoMatriz[estado].split(" "));
+    }
+
+    // Actualizar el estado directamente en Supabase.
+
+    async function actualizarEstadoDirecto(elemento: HTMLSelectElement) {
+      const estadoAnterior = elemento.dataset
+        .estadoAnterior as EstadoInformacion;
+
+      const nuevoEstado = elemento.value as EstadoInformacion;
+
+      if (
+        operacionMatrizEnProceso ||
+        !ESTADOS_INFORMACION.includes(nuevoEstado)
+      ) {
+        elemento.value = estadoAnterior;
+        return;
+      }
+
+      if (nuevoEstado === estadoAnterior) return;
+
+      const celda = elemento.closest<HTMLTableCellElement>(
+        "[data-celda-material]",
+      );
+
+      const asignacionId = celda?.dataset.asignacionId || "";
+
+      if (!asignacionId) {
+        elemento.value = estadoAnterior;
+
+        mostrarNotificacionAsignacion(
+          "No se pudo identificar la asignación.",
+          false,
+        );
+
+        return;
+      }
+
+      operacionMatrizEnProceso = true;
+
+      elemento.disabled = true;
+
+      try {
+        const resultado = await ejecutarOperacionAsignacion({
+          accion: "actualizar",
+          id: asignacionId,
+          estado_informacion: nuevoEstado,
+        });
+
+        elemento.dataset.estadoAnterior = nuevoEstado;
+
+        aplicarColorEstado(elemento, nuevoEstado);
+
+        const matriz = elemento.closest<HTMLTableRowElement>(
+          "[data-matriz-asignaciones]",
+        );
+
+        if (matriz) {
+          actualizarContadoresCurso(matriz);
+
+          filtrarTabla(true);
+        }
+
+        mostrarNotificacionAsignacion(resultado.mensaje);
+      } catch (error) {
+        elemento.value = estadoAnterior;
+
+        aplicarColorEstado(elemento, estadoAnterior);
+
+        mostrarNotificacionAsignacion(
+          error instanceof Error
+            ? error.message
+            : "No se pudo actualizar el estado.",
+          false,
+        );
+      } finally {
+        operacionMatrizEnProceso = false;
+
+        elemento.disabled = false;
+      }
+    }
+
+    // Crear un selector para materiales recién asignados.
+
+    function crearSelectorEstado(
+      estado: EstadoInformacion,
+      descripcion: string,
+    ): HTMLSelectElement {
+      const elemento = document.createElement("select");
+
+      elemento.setAttribute("data-selector-estado", "");
+
+      elemento.dataset.estadoAnterior = estado;
+
+      elemento.setAttribute("aria-label", descripcion);
+
+      elemento.title = "Cambiar estado de información";
+
+      elemento.className =
+        "max-w-36 cursor-pointer rounded-full " +
+        "border-0 px-2 py-1 text-xs font-semibold " +
+        "outline-none focus:ring-2 focus:ring-blue-300 " +
+        "disabled:opacity-50";
+
+      ESTADOS_INFORMACION.forEach((valor) => {
+        const opcion = document.createElement("option");
+
+        opcion.value = valor;
+        opcion.textContent = valor;
+
+        opcion.className = "bg-white text-slate-700";
+
+        elemento.appendChild(opcion);
+      });
+
+      elemento.value = estado;
+
+      aplicarColorEstado(elemento, estado);
+
+      return elemento;
+    }
+
+    function actualizarMaterialAsignado(
+      celda: HTMLTableCellElement,
+      asignacion: Asignacion,
+      nombreDocente: string,
+    ) {
+      const matriz = celda.closest<HTMLTableRowElement>(
+        "[data-matriz-asignaciones]",
+      );
+
+      if (!matriz) return;
+
+      celda.dataset.estadoMaterial = "asignado";
+      celda.dataset.asignacionId = asignacion.id;
+
+      const check = celda.querySelector<HTMLInputElement>(
+        "[data-check-asignacion]",
+      );
+
+      if (check) {
+        check.checked = true;
+        check.disabled = false;
+        check.title = "Quitar responsabilidad";
+      }
+
+      const indicador = celda.querySelector<HTMLElement>(
+        "[data-indicador-disponible]",
+      );
+
+      if (indicador) {
+        const nombreMaterial = celda.dataset.materialNombre || "";
+
+        const selectorEstado = crearSelectorEstado(
+          asignacion.estado_informacion,
+          `Estado de ${nombreMaterial} — ${nombreDocente}`,
+        );
+
+        indicador.replaceWith(selectorEstado);
+      }
+
+      // Bloquear el mismo material para las otras filas.
+
+      matriz
+        .querySelectorAll<HTMLTableCellElement>("[data-celda-material]")
+        .forEach((otraCelda) => {
+          if (
+            otraCelda === celda ||
+            otraCelda.dataset.responsabilidadId !==
+              asignacion.responsabilidad_id
+          ) {
+            return;
+          }
+
+          otraCelda.dataset.estadoMaterial = "ocupado";
+
+          otraCelda.classList.add("bg-slate-50");
+
+          const otroCheck = otraCelda.querySelector<HTMLInputElement>(
+            "[data-check-asignacion]",
+          );
+
+          if (otroCheck) {
+            otroCheck.checked = false;
+            otroCheck.disabled = true;
+
+            otroCheck.title = `Asignado a: ${nombreDocente}`;
+
+            otroCheck.classList.remove("cursor-pointer");
+
+            otroCheck.classList.add("cursor-not-allowed", "opacity-50");
+          }
+
+          const otroIndicador = otraCelda.querySelector<HTMLElement>(
+            "[data-indicador-disponible]",
+          );
+
+          if (otroIndicador) {
+            otroIndicador.removeAttribute("data-indicador-disponible");
+
+            otroIndicador.setAttribute("data-indicador-ocupado", "");
+
+            otroIndicador.textContent = "🔒 Ocupado";
+
+            otroIndicador.title = `Asignado a: ${nombreDocente}`;
+          }
+        });
+
+      // Sincronizar con el modal de nueva asignación.
+
+      asignacionesExistentes.push({
+        curso_semestre_id: asignacion.curso_semestre_id,
+        docente_id: asignacion.docente_id,
+        responsabilidad_id: asignacion.responsabilidad_id,
+        docente_nombre: nombreDocente,
+      });
+
+      modal.dataset.asignacionesExistentes = JSON.stringify(
+        asignacionesExistentes,
+      );
+
+      actualizarMaterialesDisponibles(true);
+
+      actualizarContadoresCurso(matriz);
+      filtrarTabla(true);
+    }
+
+    // Liberar una responsabilidad de la matriz.
+
+    function liberarMaterialAsignado(
+      matriz: HTMLTableRowElement,
+      responsabilidadId: string,
+    ) {
+      matriz
+        .querySelectorAll<HTMLTableCellElement>("[data-celda-material]")
+        .forEach((celda) => {
+          if (celda.dataset.responsabilidadId !== responsabilidadId) {
+            return;
+          }
+
+          celda.dataset.estadoMaterial = "disponible";
+          celda.dataset.asignacionId = "";
+
+          celda.classList.remove("bg-slate-50");
+
+          const check = celda.querySelector<HTMLInputElement>(
+            "[data-check-asignacion]",
+          );
+
+          if (!check) return;
+
+          check.checked = false;
+          check.disabled = false;
+
+          check.title = "Asignar responsabilidad";
+
+          check.classList.remove("cursor-not-allowed", "opacity-50");
+
+          check.classList.add("cursor-pointer");
+
+          const contenedor = check.parentElement;
+
+          if (!contenedor) return;
+
+          // Eliminar los controles del material anterior.
+
+          Array.from(contenedor.children).forEach((elemento) => {
+            if (elemento !== check) {
+              elemento.remove();
+            }
+          });
+
+          // Crear el indicador de disponibilidad.
+
+          const indicador = document.createElement("span");
+
+          indicador.setAttribute("data-indicador-disponible", "");
+
+          indicador.className = "text-xs text-slate-400";
+
+          indicador.textContent = "Disponible";
+
+          contenedor.appendChild(indicador);
+        });
+    }
+
+    // Registrar responsabilidades desde la matriz.
+
+    let operacionMatrizEnProceso = false;
+
+    async function agregarResponsabilidadDirecta(check: HTMLInputElement) {
+      const celda = check.closest<HTMLTableCellElement>(
+        "[data-celda-material]",
+      );
+
+      const filaDocente = check.closest<HTMLTableRowElement>(
+        "[data-fila-docente]",
+      );
+
+      const matriz = check.closest<HTMLTableRowElement>(
+        "[data-matriz-asignaciones]",
+      );
+
+      if (!celda || !filaDocente || !matriz) {
+        check.checked = false;
+        return;
+      }
+
+      if (
+        operacionMatrizEnProceso ||
+        celda.dataset.estadoMaterial !== "disponible"
+      ) {
+        check.checked = false;
+        return;
+      }
+
+      const cursoSemestreId = matriz.dataset.cursoSemestreId || "";
+
+      const docenteId = filaDocente.dataset.docenteId || "";
+
+      const contratoId = filaDocente.dataset.contratoId || "";
+
+      const responsabilidadId = celda.dataset.responsabilidadId || "";
+
+      const nombreDocente = filaDocente.dataset.docenteNombre || "";
+
+      if (!cursoSemestreId || !docenteId || !contratoId || !responsabilidadId) {
+        check.checked = false;
+
+        mostrarNotificacionAsignacion(
+          "No se pudo identificar la responsabilidad.",
+          false,
+        );
+
+        return;
+      }
+
+      operacionMatrizEnProceso = true;
+
+      check.disabled = true;
+
+      try {
+        const resultado = await ejecutarOperacionAsignacion({
+          accion: "agregar",
+          curso_semestre_id: cursoSemestreId,
+          docente_id: docenteId,
+          contrato_id: contratoId,
+          responsabilidad_id: responsabilidadId,
+        });
+
+        if (!resultado.asignacion) {
+          throw new Error(
+            "El servidor no devolvió la asignación. " +
+              "Actualiza la página antes de continuar.",
+          );
+        }
+
+        actualizarMaterialAsignado(celda, resultado.asignacion, nombreDocente);
+
+        mostrarNotificacionAsignacion(resultado.mensaje);
+      } catch (error) {
+        check.checked = false;
+
+        mostrarNotificacionAsignacion(
+          error instanceof Error
+            ? error.message
+            : "No se pudo asignar la responsabilidad.",
+          false,
+        );
+      } finally {
+        operacionMatrizEnProceso = false;
+
+        check.disabled =
+          celda.getAttribute("data-estado-material") === "ocupado" ||
+          !celda.dataset.responsabilidadId;
+      }
+    }
+
+    // Eliminar responsabilidades desde la matriz.
+
+    async function eliminarResponsabilidadDirecta(check: HTMLInputElement) {
+      const celda = check.closest<HTMLTableCellElement>(
+        "[data-celda-material]",
+      );
+
+      const filaDocente = check.closest<HTMLTableRowElement>(
+        "[data-fila-docente]",
+      );
+
+      const matriz = check.closest<HTMLTableRowElement>(
+        "[data-matriz-asignaciones]",
+      );
+
+      if (!celda || !filaDocente || !matriz) {
+        check.checked = true;
+        return;
+      }
+
+      if (
+        operacionMatrizEnProceso ||
+        celda.dataset.estadoMaterial !== "asignado"
+      ) {
+        check.checked = true;
+        return;
+      }
+
+      const asignacionId = celda.dataset.asignacionId || "";
+
+      const responsabilidadId = celda.dataset.responsabilidadId || "";
+
+      const cursoSemestreId = matriz.dataset.cursoSemestreId || "";
+
+      const nombreDocente = filaDocente.dataset.docenteNombre || "";
+
+      const nombreMaterial = celda.dataset.materialNombre || "";
+
+      if (!asignacionId || !responsabilidadId || !cursoSemestreId) {
+        check.checked = true;
+
+        mostrarNotificacionAsignacion(
+          "No se pudo identificar la asignación.",
+          false,
+        );
+
+        return;
+      }
+
+      const confirmado = window.confirm(
+        `¿Deseas quitar la responsabilidad "${nombreMaterial}" del docente "${nombreDocente}"?`,
+      );
+
+      if (!confirmado) {
+        check.checked = true;
+        return;
+      }
+
+      operacionMatrizEnProceso = true;
+
+      check.disabled = true;
+
+      try {
+        const resultado = await ejecutarOperacionAsignacion({
+          accion: "eliminar",
+          id: asignacionId,
+        });
+
+        // Liberar el material para todos los docentes.
+
+        liberarMaterialAsignado(matriz, responsabilidadId);
+
+        // Actualizar las asignaciones del modal.
+
+        const posicion = asignacionesExistentes.findIndex(
+          (a) =>
+            a.curso_semestre_id === cursoSemestreId &&
+            a.responsabilidad_id === responsabilidadId,
+        );
+
+        if (posicion !== -1) {
+          asignacionesExistentes.splice(posicion, 1);
+        }
+
+        modal.dataset.asignacionesExistentes = JSON.stringify(
+          asignacionesExistentes,
+        );
+
+        actualizarMaterialesDisponibles(true);
+
+        // Verificar si el docente conserva responsabilidades.
+
+        const responsabilidadesDocente = filaDocente.querySelectorAll(
+          '[data-estado-material="asignado"]',
+        ).length;
+
+        if (responsabilidadesDocente === 0) {
+          filaDocente.remove();
+        }
+
+        actualizarContadoresCurso(matriz);
+
+        // Verificar si el curso conserva asignaciones.
+
+        const responsabilidadesCurso = matriz.querySelectorAll(
+          '[data-estado-material="asignado"]',
+        ).length;
+
+        if (responsabilidadesCurso === 0) {
+          const filaPrincipal = document.querySelector<HTMLTableRowElement>(
+            `[data-fila][data-grupo="${cursoSemestreId}"]`,
+          );
+
+          if (filaPrincipal) {
+            filaPrincipal.remove();
+          }
+
+          matriz.remove();
+        }
+
+        // Actualizar los filtros conservando la página actual.
+
+        filtrarTabla(true);
+
+        // Mostrar el resultado de la operación.
+
+        mostrarNotificacionAsignacion(resultado.mensaje);
+      } catch (error) {
+        check.checked = true;
+
+        mostrarNotificacionAsignacion(
+          error instanceof Error
+            ? error.message
+            : "No se pudo eliminar la responsabilidad.",
+          false,
+        );
+      } finally {
+        operacionMatrizEnProceso = false;
+
+        if (check.isConnected) {
+          check.disabled =
+            celda.getAttribute("data-estado-material") === "ocupado";
+        }
+      }
+    }
+
+    // Activar la gestión directa de responsabilidades.
 
     document
-      .querySelectorAll<HTMLButtonElement>("[data-editar]")
-      .forEach((boton) => {
-        boton.addEventListener("click", () => {
-          const id = document.querySelector<HTMLInputElement>("#editar-id")!;
+      .querySelectorAll<HTMLInputElement>("[data-check-asignacion]")
+      .forEach((check) => {
+        const celda = check.closest<HTMLTableCellElement>(
+          "[data-celda-material]",
+        );
 
-          id.value = boton.dataset.id || "";
+        if (!celda) return;
 
-          selector("editar-estado").value = boton.dataset.estado || "Pendiente";
+        check.disabled =
+          celda.dataset.estadoMaterial === "ocupado" ||
+          !celda.dataset.responsabilidadId;
 
-          const descripcion = document.getElementById(
-            "descripcion-asignacion",
-          )!;
+        check.addEventListener("change", () => {
+          const estadoMaterial = celda.dataset.estadoMaterial;
 
-          descripcion.textContent = boton.dataset.descripcion || "";
+          if (operacionMatrizEnProceso) {
+            check.checked = estadoMaterial === "asignado";
 
-          modalEstado.showModal();
+            return;
+          }
+
+          if (check.checked && estadoMaterial === "disponible") {
+            void agregarResponsabilidadDirecta(check);
+          } else if (!check.checked && estadoMaterial === "asignado") {
+            void eliminarResponsabilidadDirecta(check);
+          } else {
+            check.checked = estadoMaterial === "asignado";
+          }
         });
       });
 
-    document
-      .getElementById("cancelar-estado")
-      ?.addEventListener("click", () => {
-        modalEstado.close();
-      });
+    // Gestionar los cambios de estado desde la matriz.
 
-    // Eliminar asignación
+    document.addEventListener("change", (evento) => {
+      const elemento = evento.target;
 
-    const modalEliminar =
-      document.querySelector<HTMLDialogElement>("#modal-eliminar")!;
+      if (
+        !(elemento instanceof HTMLSelectElement) ||
+        !elemento.hasAttribute("data-selector-estado")
+      ) {
+        return;
+      }
 
-    const campoEliminarId =
-      document.querySelector<HTMLInputElement>("#eliminar-id")!;
-
-    const descripcionEliminar = document.getElementById(
-      "descripcion-eliminar",
-    )!;
-
-    document
-      .querySelectorAll<HTMLButtonElement>("[data-eliminar]")
-      .forEach((boton) => {
-        boton.addEventListener("click", () => {
-          campoEliminarId.value = boton.dataset.id || "";
-
-          descripcionEliminar.textContent = boton.dataset.descripcion || "";
-
-          modalEliminar.showModal();
-        });
-      });
-
-    document
-      .getElementById("cancelar-eliminar")
-      ?.addEventListener("click", () => {
-        campoEliminarId.value = "";
-        modalEliminar.close();
-      });
+      void actualizarEstadoDirecto(elemento);
+    });
 
     // Expandir y contraer grupos de asignaciones.
 
@@ -1650,28 +2354,37 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
         .trim();
     }
 
-    function filtrarTabla() {
+    function filtrarTabla(conservarDetalles = false) {
       const texto = normalizar(buscador.value);
 
       let cursosVisibles = 0;
+
       let responsabilidadesVisibles = 0;
 
       const docentesVisibles = new Set<string>();
 
-      // Contraer los detalles antes de aplicar filtros.
+      // Contraer los cursos únicamente cuando
+      // el usuario modifica manualmente los filtros.
 
-      document
-        .querySelectorAll<HTMLTableRowElement>("[data-fila][data-grupo]")
-        .forEach((fila) => {
-          cambiarDetalleGrupo(fila, false);
-        });
+      if (!conservarDetalles) {
+        document
+          .querySelectorAll<HTMLTableRowElement>("[data-fila][data-grupo]")
+          .forEach((fila) => {
+            cambiarDetalleGrupo(fila, false);
+          });
+      }
 
-      // Aplicar filtros y paginación.
+      // Aplicar filtros.
 
       paginacionAsignaciones.filtrar((fila) => {
         const estados: string[] = JSON.parse(fila.dataset.estados || "[]");
 
+        const totalResponsabilidades = Number(
+          fila.dataset.totalResponsabilidades || "0",
+        );
+
         const visible =
+          totalResponsabilidades > 0 &&
           normalizar(fila.dataset.busqueda || "").includes(texto) &&
           (!filtroSemestre.value ||
             fila.dataset.semestre === filtroSemestre.value) &&
@@ -1690,26 +2403,34 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
             docentesVisibles.add(id);
           });
 
-          responsabilidadesVisibles += Number(
-            fila.dataset.totalResponsabilidades || "0",
-          );
+          responsabilidadesVisibles += totalResponsabilidades;
         }
 
         return visible;
-      });
+      }, conservarDetalles);
 
-      // Actualizar los indicadores generales.
+      // Actualizar el contador general.
 
-      document.getElementById("contador")!.textContent =
-        `${cursosVisibles} curso(s) · ` +
-        `${docentesVisibles.size} docente(s) · ` +
-        `${responsabilidadesVisibles} responsabilidad(es)`;
+      // Actualizar el contador general.
+
+      const contador = document.getElementById("contador");
+
+      if (contador) {
+        contador.textContent =
+          `${cursosVisibles} curso(s) · ` +
+          `${docentesVisibles.size} docente(s) · ` +
+          `${responsabilidadesVisibles} responsabilidad(es)`;
+      }
     }
 
-    buscador.addEventListener("input", filtrarTabla);
+    buscador.addEventListener("input", () => {
+      filtrarTabla();
+    });
 
     [filtroSemestre, filtroEscuela, filtroEstado].forEach((filtro) => {
-      filtro.addEventListener("change", filtrarTabla);
+      filtro.addEventListener("change", () => {
+        filtrarTabla();
+      });
     });
 
     // Restaurar formulario después de un error
@@ -1731,10 +2452,6 @@ const escuelaActual = mapaEscuelas.get(cursoActual?.escuela_id || "");
 
     if (modal.dataset.reabrir === "true") {
       modal.showModal();
-    }
-
-    if (modalEstado.dataset.reabrir === "true") {
-      modalEstado.showModal();
     }
   </script>
 </AdminLayout>

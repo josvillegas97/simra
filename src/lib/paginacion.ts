@@ -11,7 +11,7 @@ export function crearPaginacion(config: ConfiguracionPaginacion) {
     throw new Error(`No existe el paginador ${config.contenedor}`);
   }
 
-  const filas = Array.from(
+  let filas = Array.from(
     document.querySelectorAll<HTMLTableRowElement>(config.selectorFilas),
   );
 
@@ -122,9 +122,24 @@ export function crearPaginacion(config: ConfiguracionPaginacion) {
     }
   }
 
-  function filtrar(criterio: (fila: HTMLTableRowElement) => boolean) {
+  function filtrar(
+    criterio: (fila: HTMLTableRowElement) => boolean,
+    conservarPagina = false,
+  ) {
+    // Actualizar las filas existentes en la tabla.
+
+    filas = Array.from(
+      document.querySelectorAll<HTMLTableRowElement>(config.selectorFilas),
+    );
+
     filasFiltradas = filas.filter(criterio);
-    paginaActual = 1;
+
+    // Regresar a la primera página únicamente
+    // cuando no se solicita conservar la actual.
+
+    if (!conservarPagina) {
+      paginaActual = 1;
+    }
 
     renderizar();
   }
