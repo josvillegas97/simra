@@ -1,0 +1,710 @@
+---
+import "../../styles/global.css";
+
+import { supabase } from "../../lib/supabase.server";
+
+import {
+  listarCostosCursos,
+  obtenerCostoCursoDetalle,
+  guardarCostoCurso,
+  construirMaterialesConfiguracionIndividual,
+} from "../../services/costos-cursos.server";
+
+import { solesACentimos, centimosASolesTexto } from "../../utils/moneda";
+
+export const prerender = false;
+
+// ======================================================
+// 1. PROTECCION DEL ENTORNO
+// ======================================================
+
+if (!import.meta.env.DEV || import.meta.env.MODE !== "test") {
+  return new Response("Prueba disponible exclusivamente en SIMRA-TEST.", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+// ======================================================
+// 2. REGISTRO DE RESULTADOS
+// ======================================================
+
+interface ResultadoPrueba {
+  nombre: string;
+  conforme: boolean;
+  detalle: string;
+}
+
+const resultados: ResultadoPrueba[] = [];
+
+function exigir(nombre: string, conforme: boolean, detalle = ""): void {
+  resultados.push({
+    nombre,
+    conforme,
+    detalle,
+  });
+
+  if (!conforme) {
+    throw new Error(`${nombre}: ${detalle}`);
+  }
+}
+
+let ejecutado = false;
+let errorGeneral = "";
+let fase = "Preparacion";
+
+// ======================================================
+// 3. ESCENARIOS DE ELIMINACION
+// ======================================================
+
+const escenarios = [
+  {
+    curso: "TEST - Curso 01",
+    material: "MDI",
+    cantidad: 1,
+    subtotalEliminado: "300.00",
+    costoAnterior: "2500.00",
+    costoNuevo: "2200.00",
+  },
+  {
+    curso: "TEST - Curso 03",
+    material: "Videos",
+    cantidad: 6,
+    subtotalEliminado: "900.00",
+    costoAnterior: "2800.00",
+    costoNuevo: "1900.00",
+  },
+  {
+    curso: "TEST - Curso 05",
+    material: "Guia instructiva",
+    cantidad: 1,
+    subtotalEliminado: "1600.00",
+    costoAnterior: "2500.00",
+    costoNuevo: "900.00",
+  },
+] as const;
+
+// ======================================================
+// 4. EJECUCION MEDIANTE POST
+// ======================================================
+
+if (Astro.request.method === "POST") {
+  const origen = Astro.request.headers.get("origin");
+
+  if (origen !== Astro.url.origin) {
+    return new Response("Origen de solicitud no permitido.", { status: 403 });
+  }
+
+  const formulario = await Astro.request.formData();
+
+  if (formulario.get("accion") !== "ejecutar_eliminacion_individual") {
+    return new Response("Accion no permitida.", { status: 400 });
+  }
+
+  ejecutado = true;
+
+  try {
+    // ==================================================
+    // 5. VALIDACIONES PREVIAS
+    // ==================================================
+
+    fase = "Validaciones previas";
+
+    const cursosIniciales = await listarCostosCursos();
+
+    exigir("Existen exactamente doce cursos", cursosIniciales.length === 12);
+
+    exigir(
+      "Todos los cursos son ficticios",
+      cursosIniciales.every(
+        (curso) =>
+          curso.curso_nombre.startsWith("TEST - Curso ") &&
+          ["2090-1", "2090-2"].includes(curso.semestre_codigo),
+      ),
+    );
+
+    exigir(
+      "Existen tres cursos configurados",
+      cursosIniciales.filter(
+        (curso) => curso.estado_economico === "configurado",
+      ).length === 3,
+    );
+
+    exigir(
+      "Existen nueve cursos pendientes",
+      cursosIniciales.filter(
+        (curso) => curso.estado_economico === "sin_configurar",
+      ).length === 9,
+    );
+
+    const costoInicial = cursosIniciales.reduce(
+      (total, curso) => total + solesACentimos(curso.costo_real),
+      0n,
+    );
+
+    exigir("El costo real inicial es S/ 7,800.00", costoInicial === 780000n);
+
+    const { data: tarifariosIniciales, error: errorTarifariosIniciales } =
+      await supabase.from("tarifarios").select("*").order("id");
+
+    if (errorTarifariosIniciales) {
+      throw new Error("No fue posible consultar los tarifarios iniciales.");
+    }
+
+    exigir("Existen tres tarifarios", tarifariosIniciales?.length === 3);
+
+    const { data: tarifasIniciales, error: errorTarifasIniciales } =
+      await supabase.from("tarifas").select("*").order("id");
+
+    if (errorTarifasIniciales) {
+      throw new Error("No fue posible consultar las tarifas iniciales.");
+    }
+
+    exigir("Existen 54 tarifas", tarifasIniciales?.length === 54);
+
+    const { count: trabajosIniciales, error: errorTrabajosIniciales } =
+      await supabase.from("trabajos_realizados").select("id", {
+        count: "exact",
+        head: true,
+      });
+
+    if (errorTrabajosIniciales) {
+      throw new Error("No fue posible verificar los trabajos realizados.");
+    }
+
+    exigir("No existen trabajos realizados", trabajosIniciales === 0);
+
+    // ==================================================
+    // 6. PREPARAR LOS TRES ESCENARIOS
+    // ==================================================
+
+    fase = "Preparacion de escenarios";
+
+    const preparados = [];
+
+    for (const escenario of escenarios) {
+      const curso = cursosIniciales.find(
+        (item) =>
+          item.curso_nombre === escenario.curso &&
+          item.semestre_codigo === "2090-1",
+      );
+
+      if (!curso || !curso.tarifario_id) {
+        throw new Error(`Curso o tarifario no encontrado: ${escenario.curso}`);
+      }
+
+      const detalle = await obtenerCostoCursoDetalle(curso.curso_semestre_id);
+
+      exigir(
+        `${escenario.curso}: costo inicial correcto`,
+        detalle.costo_real === escenario.costoAnterior,
+      );
+
+      exigir(
+        `${escenario.curso}: tres componentes iniciales`,
+        detalle.componentes.length === 3,
+      );
+
+      exigir(
+        `${escenario.curso}: tarifario protegido`,
+        detalle.tarifario_protegido,
+      );
+
+      exigir(
+        `${escenario.curso}: componentes modificables`,
+        detalle.componentes.every(
+          (componente) =>
+            !componente.protegido && !componente.tiene_trabajos_realizados,
+        ),
+      );
+
+      const materialEliminar = detalle.componentes.find(
+        (componente) =>
+          componente.responsabilidad_nombre === escenario.material,
+      );
+
+      if (!materialEliminar) {
+        throw new Error(`Material no encontrado: ${escenario.material}`);
+      }
+
+      exigir(
+        `${escenario.curso}: cantidad inicial correcta`,
+        materialEliminar.cantidad === escenario.cantidad,
+      );
+
+      exigir(
+        `${escenario.curso}: subtotal a retirar correcto`,
+        materialEliminar.subtotal === escenario.subtotalEliminado,
+      );
+
+      const componentesConservar = detalle.componentes.filter(
+        (componente) => componente.id !== materialEliminar.id,
+      );
+
+      exigir(
+        `${escenario.curso}: dos componentes por conservar`,
+        componentesConservar.length === 2,
+      );
+
+      const componentes = componentesConservar.map((componente) => ({
+        responsabilidad_id: componente.responsabilidad_id,
+
+        cantidad: componente.cantidad,
+      }));
+
+      preparados.push({
+        escenario,
+        curso,
+        tarifarioId: curso.tarifario_id,
+        materialEliminar,
+        componentesConservar,
+        componentes,
+      });
+    }
+
+    // ==================================================
+    // 7. ELIMINACION MEDIANTE EL SERVICIO REAL
+    // ==================================================
+
+    fase = "Eliminacion de componentes";
+
+    for (const preparado of preparados) {
+      const {
+        escenario,
+        curso,
+        tarifarioId,
+        materialEliminar,
+        componentesConservar,
+        componentes,
+      } = preparado;
+
+      const resultado = await guardarCostoCurso({
+        curso_semestre_id: curso.curso_semestre_id,
+        tarifario_esperado_id: tarifarioId,
+        componentes,
+      });
+
+      exigir(
+        `${escenario.curso}: identificador correcto`,
+        resultado.curso_semestre_id === curso.curso_semestre_id,
+      );
+
+      exigir(
+        `${escenario.curso}: tarifario correcto`,
+        resultado.tarifario_id === tarifarioId,
+      );
+
+      exigir(
+        `${escenario.curso}: un componente eliminado`,
+        resultado.componentes_eliminados === 1,
+      );
+
+      exigir(
+        `${escenario.curso}: dos componentes conservados`,
+        resultado.componentes_conservados === 2,
+      );
+
+      exigir(
+        `${escenario.curso}: sin nuevas inserciones`,
+        resultado.componentes_insertados === 0,
+      );
+
+      exigir(
+        `${escenario.curso}: sin actualizaciones`,
+        resultado.componentes_actualizados === 0,
+      );
+
+      exigir(
+        `${escenario.curso}: dos componentes totales`,
+        resultado.total_componentes === 2,
+      );
+
+      exigir(
+        `${escenario.curso}: costo recalculado`,
+        resultado.costo_total === escenario.costoNuevo,
+        `Resultado: S/ ${resultado.costo_total}`,
+      );
+
+      // ================================================
+      // 8. VERIFICAR PERSISTENCIA
+      // ================================================
+
+      const detalleNuevo = await obtenerCostoCursoDetalle(
+        curso.curso_semestre_id,
+      );
+
+      exigir(
+        `${escenario.curso}: dos componentes persistidos`,
+        detalleNuevo.componentes.length === 2,
+      );
+
+      exigir(
+        `${escenario.curso}: material retirado`,
+        !detalleNuevo.componentes.some(
+          (componente) =>
+            componente.responsabilidad_id ===
+            materialEliminar.responsabilidad_id,
+        ),
+      );
+
+      exigir(
+        `${escenario.curso}: costo real persistido`,
+        detalleNuevo.costo_real === escenario.costoNuevo,
+      );
+
+      exigir(
+        `${escenario.curso}: estado configurado conservado`,
+        detalleNuevo.estado_economico === "configurado",
+      );
+
+      exigir(
+        `${escenario.curso}: tarifario permanece protegido`,
+        detalleNuevo.tarifario_protegido,
+      );
+
+      exigir(
+        `${escenario.curso}: componentes restantes intactos`,
+        componentesConservar.every((anterior) => {
+          const actual = detalleNuevo.componentes.find(
+            (componente) => componente.id === anterior.id,
+          );
+
+          return (
+            actual !== undefined &&
+            actual.responsabilidad_id === anterior.responsabilidad_id &&
+            actual.tarifa_id === anterior.tarifa_id &&
+            actual.cantidad === anterior.cantidad &&
+            actual.monto_unitario === anterior.monto_unitario &&
+            actual.subtotal === anterior.subtotal &&
+            actual.created_at === anterior.created_at &&
+            actual.updated_at === anterior.updated_at
+          );
+        }),
+      );
+
+      // Verificar directamente que el registro anterior
+      // ya no existe en la tabla componentes_curso.
+
+      const { data: componenteEliminado, error: errorComponenteEliminado } =
+        await supabase
+          .from("componentes_curso")
+          .select("id")
+          .eq("id", materialEliminar.id)
+          .maybeSingle();
+
+      if (errorComponenteEliminado) {
+        throw new Error("No fue posible verificar la eliminacion fisica.");
+      }
+
+      exigir(
+        `${escenario.curso}: registro anterior eliminado`,
+        componenteEliminado === null,
+      );
+
+      // El material eliminado debe seguir disponible
+      // en el tarifario para una futura seleccion.
+
+      const materialesDisponibles =
+        construirMaterialesConfiguracionIndividual(detalleNuevo);
+
+      exigir(
+        `${escenario.curso}: seis materiales disponibles`,
+        materialesDisponibles.length === 6,
+      );
+
+      const materialDisponible = materialesDisponibles.find(
+        (material) =>
+          material.responsabilidad_id === materialEliminar.responsabilidad_id,
+      );
+
+      exigir(
+        `${escenario.curso}: material disponible sin seleccionar`,
+        materialDisponible !== undefined &&
+          materialDisponible.seleccionado === false,
+      );
+
+      exigir(
+        `${escenario.curso}: material sin componente asociado`,
+        materialDisponible?.componente_id === null,
+      );
+    }
+
+    // ==================================================
+    // 9. VERIFICACION GLOBAL
+    // ==================================================
+
+    fase = "Verificacion global";
+
+    const cursosFinales = await listarCostosCursos();
+
+    exigir("Se conservan los doce cursos", cursosFinales.length === 12);
+
+    exigir(
+      "Se conservan los tres cursos configurados",
+      cursosFinales.filter((curso) => curso.estado_economico === "configurado")
+        .length === 3,
+    );
+
+    exigir(
+      "Se conservan los nueve cursos pendientes",
+      cursosFinales.filter(
+        (curso) => curso.estado_economico === "sin_configurar",
+      ).length === 9,
+    );
+
+    const costoFinal = cursosFinales.reduce(
+      (total, curso) => total + solesACentimos(curso.costo_real),
+      0n,
+    );
+
+    exigir(
+      "El nuevo costo real es S/ 5,000.00",
+      costoFinal === 500000n,
+      `Resultado: S/ ${centimosASolesTexto(costoFinal)}`,
+    );
+
+    exigir(
+      "El importe retirado es S/ 2,800.00",
+      costoInicial - costoFinal === 280000n,
+    );
+
+    exigir(
+      "El semestre 2090-2 permanece intacto",
+      cursosFinales
+        .filter((curso) => curso.semestre_codigo === "2090-2")
+        .every(
+          (curso) =>
+            curso.estado_economico === "sin_configurar" &&
+            curso.costo_real === "0.00" &&
+            !curso.tarifario_protegido,
+        ),
+    );
+
+    const { count: componentesFinales, error: errorComponentesFinales } =
+      await supabase.from("componentes_curso").select("id", {
+        count: "exact",
+        head: true,
+      });
+
+    if (errorComponentesFinales) {
+      throw new Error("No fue posible verificar los componentes finales.");
+    }
+
+    exigir("Existen exactamente seis componentes", componentesFinales === 6);
+
+    const { data: tarifariosFinales, error: errorTarifariosFinales } =
+      await supabase.from("tarifarios").select("*").order("id");
+
+    if (errorTarifariosFinales) {
+      throw new Error("No fue posible consultar los tarifarios finales.");
+    }
+
+    exigir(
+      "Los tres tarifarios permanecen intactos",
+      JSON.stringify(tarifariosIniciales) === JSON.stringify(tarifariosFinales),
+    );
+
+    const { data: tarifasFinales, error: errorTarifasFinales } = await supabase
+      .from("tarifas")
+      .select("*")
+      .order("id");
+
+    if (errorTarifasFinales) {
+      throw new Error("No fue posible consultar las tarifas finales.");
+    }
+
+    exigir(
+      "Las 54 tarifas permanecen intactas",
+      JSON.stringify(tarifasIniciales) === JSON.stringify(tarifasFinales),
+    );
+
+    for (const tabla of [
+      "trabajos_realizados",
+      "remuneraciones",
+      "desembolsos",
+    ]) {
+      const { count, error } = await supabase.from(tabla).select("id", {
+        count: "exact",
+        head: true,
+      });
+
+      if (error) {
+        throw new Error(`No fue posible verificar ${tabla}.`);
+      }
+
+      exigir(`No existen registros en ${tabla}`, count === 0);
+    }
+
+    fase = "Pruebas finalizadas";
+  } catch (error) {
+    errorGeneral =
+      error instanceof Error ? error.message : "Error desconocido.";
+
+    console.error("[SIMRA-TEST] Eliminacion individual:", errorGeneral);
+  }
+}
+
+const conformes = resultados.filter((resultado) => resultado.conforme).length;
+
+const noConformes = resultados.filter(
+  (resultado) => !resultado.conforme,
+).length;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>
+      SIMRA-TEST | Eliminacion individual
+    </title>
+  </head>
+
+  <body class="min-h-screen bg-slate-100 text-slate-900">
+    <main class="mx-auto max-w-6xl p-6">
+      <header class="mb-6 rounded-xl bg-slate-900 p-6 text-white">
+        <p class="mb-2 text-sm font-semibold text-emerald-400">
+          ENTORNO EXCLUSIVO SIMRA-TEST
+        </p>
+
+        <h1 class="text-2xl font-bold">
+          Eliminacion individual de componentes economicos
+        </h1>
+
+        <p class="mt-2 text-sm text-slate-300">Etapa 16.5.8.3.C.3.3</p>
+      </header>
+
+      {!ejecutado && (
+        <section class="rounded-xl border border-amber-300 bg-amber-50 p-6">
+          <h2 class="text-lg font-bold">Ejecutar eliminacion de componentes</h2>
+
+          <p class="mt-3 text-sm">
+            Se eliminaran tres componentes economicos del semestre ficticio
+            2090-1.
+          </p>
+
+          <p class="mt-2 text-sm">
+            El costo real esperado pasara de S/ 7,800.00 a S/ 5,000.00.
+          </p>
+
+          <p class="mt-2 text-sm font-semibold">
+            Los cambios quedaran registrados en SIMRA-TEST. Ejecutar una sola
+            vez.
+          </p>
+
+          <form method="POST" class="mt-5">
+            <input
+              type="hidden"
+              name="accion"
+              value="ejecutar_eliminacion_individual"
+            />
+
+            <button
+              type="submit"
+              class="rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700"
+            >
+              Ejecutar pruebas de eliminacion
+            </button>
+          </form>
+        </section>
+      )}
+
+      {ejecutado && (
+        <>
+          <section class="mb-6 grid gap-4 md:grid-cols-3">
+            <div class="rounded-xl bg-white p-5 shadow-sm">
+              <p class="text-sm text-slate-500">Verificaciones ejecutadas</p>
+
+              <p class="mt-2 text-3xl font-bold">{resultados.length}</p>
+            </div>
+
+            <div class="rounded-xl bg-white p-5 shadow-sm">
+              <p class="text-sm text-slate-500">Conformes</p>
+
+              <p class="mt-2 text-3xl font-bold text-emerald-600">
+                {conformes}
+              </p>
+            </div>
+
+            <div class="rounded-xl bg-white p-5 shadow-sm">
+              <p class="text-sm text-slate-500">No conformes</p>
+
+              <p class="mt-2 text-3xl font-bold text-red-600">{noConformes}</p>
+            </div>
+          </section>
+
+          {errorGeneral ? (
+            <section class="mb-6 rounded-xl border border-red-300 bg-red-50 p-5">
+              <h2 class="font-bold text-red-800">Ejecucion detenida</h2>
+
+              <p class="mt-2 text-sm">Fase: {fase}</p>
+
+              <p class="mt-2 text-sm text-red-700">{errorGeneral}</p>
+
+              <p class="mt-3 text-sm font-semibold">
+                No repetir la prueba hasta verificar los cambios que pudieron
+                guardarse.
+              </p>
+            </section>
+          ) : (
+            <section class="mb-6 rounded-xl border border-emerald-300 bg-emerald-50 p-5">
+              <h2 class="font-bold text-emerald-800">
+                Todas las verificaciones fueron conformes
+              </h2>
+
+              <p class="mt-2 text-sm">
+                Los componentes fueron eliminados correctamente y el costo real
+                fue recalculado sin alterar las tarifas.
+              </p>
+            </section>
+          )}
+
+          <section class="overflow-x-auto rounded-xl bg-white shadow-sm">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-200">
+                <tr>
+                  <th class="p-3">N.</th>
+
+                  <th class="p-3">Verificacion</th>
+
+                  <th class="p-3">Resultado</th>
+
+                  <th class="p-3">Detalle</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {resultados.map((resultado, indice) => (
+                  <tr class="border-b border-slate-200">
+                    <td class="p-3">{indice + 1}</td>
+
+                    <td class="p-3">{resultado.nombre}</td>
+
+                    <td class="p-3">
+                      <span
+                        class:list={[
+                          "rounded px-2 py-1 text-xs font-bold",
+                          resultado.conforme
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-red-100 text-red-700",
+                        ]}
+                      >
+                        {resultado.conforme ? "CONFORME" : "NO CONFORME"}
+                      </span>
+                    </td>
+
+                    <td class="p-3">{resultado.detalle}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
+    </main>
+  </body>
+</html>

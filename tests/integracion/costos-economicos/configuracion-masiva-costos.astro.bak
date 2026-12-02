@@ -1,0 +1,982 @@
+---
+import "../../styles/global.css";
+
+import { supabase } from "../../lib/supabase.server";
+
+import {
+  listarCostosCursos,
+  obtenerCostoCursoDetalle,
+  listarMaterialesConfiguracionMasiva,
+  previsualizarConfiguracionMasiva,
+  configurarCostosCursosMasivo,
+} from "../../services/costos-cursos.server";
+
+import { solesACentimos, centimosASolesTexto } from "../../utils/moneda";
+
+export const prerender = false;
+
+// ======================================================
+// 1. PROTECCION DEL ENTORNO
+// ======================================================
+
+if (!import.meta.env.DEV || import.meta.env.MODE !== "test") {
+  return new Response("Prueba disponible exclusivamente en SIMRA-TEST.", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+// ======================================================
+// 2. TIPOS Y RESULTADOS
+// ======================================================
+
+interface ResultadoPrueba {
+  nombre: string;
+  conforme: boolean;
+  detalle: string;
+}
+
+const resultados: ResultadoPrueba[] = [];
+
+function exigir(nombre: string, conforme: boolean, detalle = ""): void {
+  resultados.push({
+    nombre,
+    conforme,
+    detalle,
+  });
+
+  if (!conforme) {
+    throw new Error(`${nombre}: ${detalle}`);
+  }
+}
+
+let ejecutado = false;
+let errorGeneral = "";
+let fase = "Preparacion";
+
+// ======================================================
+// 3. ESTADO ECONOMICO DE LA BASE DE DATOS
+// ======================================================
+
+async function obtenerEstadoEconomico(): Promise<string> {
+  const tablas = [
+    "componentes_curso",
+    "tarifarios",
+    "tarifas",
+    "trabajos_realizados",
+    "remuneraciones",
+    "desembolsos",
+  ];
+
+  const estado: Record<string, unknown> = {};
+
+  for (const tabla of tablas) {
+    const { data, error } = await supabase.from(tabla).select("*").order("id");
+
+    if (error) {
+      throw new Error(`No fue posible consultar ${tabla}.`);
+    }
+
+    estado[tabla] = data ?? [];
+  }
+
+  return JSON.stringify(estado);
+}
+
+// ======================================================
+// 4. ESCENARIOS ESPERADOS
+// ======================================================
+
+const escenarios = [
+  {
+    curso: "TEST - Curso 02",
+    tramo: "hasta_2",
+    costo: "2440.00",
+  },
+  {
+    curso: "TEST - Curso 04",
+    tramo: "3_a_5",
+    costo: "2740.00",
+  },
+  {
+    curso: "TEST - Curso 06",
+    tramo: "6_o_mas",
+    costo: "3040.00",
+  },
+] as const;
+
+// ======================================================
+// 5. EJECUCION MEDIANTE POST
+// ======================================================
+
+if (Astro.request.method === "POST") {
+  const origen = Astro.request.headers.get("origin");
+
+  if (origen !== Astro.url.origin) {
+    return new Response("Origen de solicitud no permitido.", { status: 403 });
+  }
+
+  const formulario = await Astro.request.formData();
+
+  if (formulario.get("accion") !== "ejecutar_configuracion_masiva") {
+    return new Response("Accion no permitida.", { status: 400 });
+  }
+
+  ejecutado = true;
+
+  try {
+    // ==================================================
+    // 6. VALIDACIONES PREVIAS
+    // ==================================================
+
+    fase = "Validaciones previas";
+
+    const cursosIniciales = await listarCostosCursos();
+
+    exigir("Existen doce cursos ficticios", cursosIniciales.length === 12);
+
+    exigir(
+      "Todos los cursos pertenecen al entorno TEST",
+      cursosIniciales.every(
+        (curso) =>
+          curso.curso_nombre.startsWith("TEST - Curso ") &&
+          ["2090-1", "2090-2"].includes(curso.semestre_codigo),
+      ),
+    );
+
+    exigir(
+      "Existen tres cursos configurados",
+      cursosIniciales.filter(
+        (curso) => curso.estado_economico === "configurado",
+      ).length === 3,
+    );
+
+    exigir(
+      "Existen nueve cursos pendientes",
+      cursosIniciales.filter(
+        (curso) => curso.estado_economico === "sin_configurar",
+      ).length === 9,
+    );
+
+    exigir(
+      "Existen seis componentes iniciales",
+      cursosIniciales.reduce(
+        (total, curso) => total + curso.cantidad_componentes,
+        0,
+      ) === 6,
+    );
+
+    const costoInicial = cursosIniciales.reduce(
+      (total, curso) => total + solesACentimos(curso.costo_real),
+      0n,
+    );
+
+    exigir("El costo inicial es S/ 5,000.00", costoInicial === 500000n);
+
+    const cursosSemestre = cursosIniciales.filter(
+      (curso) => curso.semestre_codigo === "2090-1",
+    );
+
+    exigir(
+      "El semestre 2090-1 contiene seis cursos",
+      cursosSemestre.length === 6,
+    );
+
+    const semestreId = cursosSemestre[0]?.semestre_id;
+
+    const tarifarioId = cursosSemestre[0]?.tarifario_id;
+
+    if (!semestreId || !tarifarioId) {
+      throw new Error("No se encontro el semestre o tarifario.");
+    }
+
+    exigir(
+      "Los seis cursos tienen el mismo tarifario",
+      cursosSemestre.every(
+        (curso) =>
+          curso.semestre_id === semestreId &&
+          curso.tarifario_id === tarifarioId &&
+          curso.tarifario_nombre === "Tarifario TEST 2090-1",
+      ),
+    );
+
+    exigir(
+      "El tarifario ya se encuentra protegido",
+      cursosSemestre.every((curso) => curso.tarifario_protegido),
+    );
+
+    const configuradosIniciales = cursosSemestre.filter(
+      (curso) => curso.estado_economico === "configurado",
+    );
+
+    exigir(
+      "Tres cursos del semestre deben ser omitidos",
+      configuradosIniciales.length === 3,
+    );
+
+    const pendientesIniciales = cursosSemestre.filter(
+      (curso) => curso.estado_economico === "sin_configurar",
+    );
+
+    exigir(
+      "Tres cursos del semestre deben ser configurados",
+      pendientesIniciales.length === 3,
+    );
+
+    const idsOmitidosEsperados = configuradosIniciales
+      .map((curso) => curso.curso_semestre_id)
+      .sort();
+
+    const idsConfiguradosEsperados = pendientesIniciales
+      .map((curso) => curso.curso_semestre_id)
+      .sort();
+
+    // ==================================================
+    // 7. CAPTURAR CURSOS PREVIAMENTE CONFIGURADOS
+    // ==================================================
+
+    fase = "Captura de registros iniciales";
+
+    const detallesIniciales = await Promise.all(
+      configuradosIniciales.map((curso) =>
+        obtenerCostoCursoDetalle(curso.curso_semestre_id),
+      ),
+    );
+
+    const { data: tarifasIniciales, error: errorTarifasIniciales } =
+      await supabase.from("tarifas").select("*").order("id");
+
+    if (errorTarifasIniciales) {
+      throw new Error("No fue posible consultar las tarifas.");
+    }
+
+    exigir("Existen exactamente 54 tarifas", tarifasIniciales?.length === 54);
+
+    const { data: tarifariosIniciales, error: errorTarifariosIniciales } =
+      await supabase.from("tarifarios").select("*").order("id");
+
+    if (errorTarifariosIniciales) {
+      throw new Error("No fue posible consultar los tarifarios.");
+    }
+
+    exigir(
+      "Existen exactamente tres tarifarios",
+      tarifariosIniciales?.length === 3,
+    );
+
+    const estadoInicial = await obtenerEstadoEconomico();
+
+    // ==================================================
+    // 8. PREPARAR MATERIALES
+    // ==================================================
+
+    fase = "Preparacion de materiales";
+
+    const catalogo = await listarMaterialesConfiguracionMasiva(tarifarioId);
+
+    exigir("Existen seis materiales disponibles", catalogo.length === 6);
+
+    const nombresSeleccionados = [
+      "Silabo",
+      "MDI",
+      "Guia instructiva",
+      "Videos",
+    ];
+
+    const materiales = nombresSeleccionados.map((nombre) => {
+      const material = catalogo.find(
+        (item) => item.responsabilidad_nombre === nombre,
+      );
+
+      if (!material) {
+        throw new Error(`Material no encontrado: ${nombre}`);
+      }
+
+      return {
+        responsabilidad_id: material.responsabilidad_id,
+
+        cantidad: nombre === "Videos" ? 6 : null,
+      };
+    });
+
+    exigir("Se seleccionaron cuatro materiales", materiales.length === 4);
+
+    exigir(
+      "Tres materiales utilizan cantidad referencial",
+      materiales.filter((material) => material.cantidad === null).length === 3,
+    );
+
+    exigir(
+      "Un material utiliza cantidad personalizada",
+      materiales.filter((material) => material.cantidad === 6).length === 1,
+    );
+
+    const datos = {
+      semestre_id: semestreId,
+      tarifario_esperado_id: tarifarioId,
+
+      cursos_semestre_ids: cursosSemestre.map(
+        (curso) => curso.curso_semestre_id,
+      ),
+
+      materiales,
+    };
+
+    // ==================================================
+    // 9. PREVISUALIZACION SIN ESCRITURAS
+    // ==================================================
+
+    fase = "Previsualizacion masiva";
+
+    const previa = await previsualizarConfiguracionMasiva(datos);
+
+    exigir(
+      "Previsualizacion: semestre correcto",
+      previa.semestre_id === semestreId,
+    );
+
+    exigir(
+      "Previsualizacion: tarifario correcto",
+      previa.tarifario_id === tarifarioId,
+    );
+
+    exigir(
+      "Previsualizacion: seis cursos solicitados",
+      previa.cursos_solicitados === 6,
+    );
+
+    exigir(
+      "Previsualizacion: tres cursos por configurar",
+      previa.cursos_por_configurar === 3,
+    );
+
+    exigir(
+      "Previsualizacion: tres cursos por omitir",
+      previa.cursos_por_omitir === 3,
+    );
+
+    exigir(
+      "Previsualizacion: doce componentes estimados",
+      previa.total_componentes_estimados === 12,
+    );
+
+    exigir(
+      "Previsualizacion: costo estimado S/ 8,220.00",
+      previa.costo_total_estimado === "8220.00",
+      `Resultado: ${previa.costo_total_estimado}`,
+    );
+
+    exigir(
+      "Previsualizacion: tres cursos detallados",
+      previa.cursos.length === 3,
+    );
+
+    exigir(
+      "Previsualizacion: tres cursos omitidos",
+      previa.omitidos.length === 3,
+    );
+
+    exigir(
+      "Previsualizacion: identificadores correctos por configurar",
+      JSON.stringify(
+        previa.cursos.map((curso) => curso.curso_semestre_id).sort(),
+      ) === JSON.stringify(idsConfiguradosEsperados),
+    );
+
+    exigir(
+      "Previsualizacion: identificadores correctos por omitir",
+      JSON.stringify(
+        previa.omitidos.map((curso) => curso.curso_semestre_id).sort(),
+      ) === JSON.stringify(idsOmitidosEsperados),
+    );
+
+    exigir(
+      "Previsualizacion: motivo de omision correcto",
+      previa.omitidos.every((curso) => curso.motivo === "CURSO_YA_CONFIGURADO"),
+    );
+
+    for (const escenario of escenarios) {
+      const curso = previa.cursos.find(
+        (item) => item.curso_nombre === escenario.curso,
+      );
+
+      exigir(
+        `${escenario.curso}: incluido en previsualizacion`,
+        curso !== undefined,
+      );
+
+      exigir(
+        `${escenario.curso}: tramo estimado correcto`,
+        curso?.tramo === escenario.tramo,
+      );
+
+      exigir(
+        `${escenario.curso}: cuatro componentes estimados`,
+        curso?.cantidad_componentes === 4,
+      );
+
+      exigir(
+        `${escenario.curso}: costo estimado correcto`,
+        curso?.costo_estimado === escenario.costo,
+      );
+    }
+
+    exigir(
+      "Previsualizacion: tres tramos tarifarios",
+      previa.resumen_por_tramo.length === 3,
+    );
+
+    for (const escenario of escenarios) {
+      const resumen = previa.resumen_por_tramo.find(
+        (item) => item.tramo === escenario.tramo,
+      );
+
+      exigir(
+        `${escenario.tramo}: resumen correcto`,
+        resumen !== undefined &&
+          resumen.cantidad_cursos === 1 &&
+          resumen.cantidad_componentes === 4 &&
+          resumen.costo_estimado === escenario.costo,
+      );
+    }
+
+    exigir(
+      "La previsualizacion no modifica la base de datos",
+      (await obtenerEstadoEconomico()) === estadoInicial,
+    );
+
+    // ==================================================
+    // 10. EJECUTAR CONFIGURACION MASIVA REAL
+    // ==================================================
+
+    fase = "Guardado masivo";
+
+    const resultado = await configurarCostosCursosMasivo(datos);
+
+    exigir("Guardado: semestre correcto", resultado.semestre_id === semestreId);
+
+    exigir(
+      "Guardado: tarifario correcto",
+      resultado.tarifario_id === tarifarioId,
+    );
+
+    exigir(
+      "Guardado: seis cursos solicitados",
+      resultado.cursos_solicitados === 6,
+    );
+
+    exigir(
+      "Guardado: tres cursos configurados",
+      resultado.cursos_configurados === 3,
+    );
+
+    exigir("Guardado: tres cursos omitidos", resultado.cursos_omitidos === 3);
+
+    exigir(
+      "Guardado: doce componentes insertados",
+      resultado.total_componentes === 12,
+    );
+
+    exigir(
+      "Guardado: costo nuevo S/ 8,220.00",
+      resultado.costo_total === "8220.00",
+    );
+
+    exigir(
+      "Guardado: coincide con la previsualizacion",
+      resultado.costo_total === previa.costo_total_estimado &&
+        resultado.total_componentes === previa.total_componentes_estimados &&
+        resultado.cursos_configurados === previa.cursos_por_configurar &&
+        resultado.cursos_omitidos === previa.cursos_por_omitir,
+    );
+
+    exigir(
+      "Guardado: identificadores configurados correctos",
+      JSON.stringify(
+        resultado.detalles.map((curso) => curso.curso_semestre_id).sort(),
+      ) === JSON.stringify(idsConfiguradosEsperados),
+    );
+
+    exigir(
+      "Guardado: identificadores omitidos correctos",
+      JSON.stringify(
+        resultado.omitidos.map((curso) => curso.curso_semestre_id).sort(),
+      ) === JSON.stringify(idsOmitidosEsperados),
+    );
+
+    exigir(
+      "Guardado: motivos de omision correctos",
+      resultado.omitidos.every(
+        (curso) => curso.motivo === "CURSO_YA_CONFIGURADO",
+      ),
+    );
+
+    exigir(
+      "Guardado: los tres cursos tienen cuatro inserciones",
+      resultado.detalles.every(
+        (curso) =>
+          curso.componentes_insertados === 4 &&
+          curso.total_componentes === 4 &&
+          curso.componentes_actualizados === 0 &&
+          curso.componentes_eliminados === 0 &&
+          curso.componentes_conservados === 0,
+      ),
+    );
+
+    // ==================================================
+    // 11. VERIFICAR CURSOS NUEVOS
+    // ==================================================
+
+    fase = "Verificacion de cursos configurados";
+
+    for (const escenario of escenarios) {
+      const curso = pendientesIniciales.find(
+        (item) => item.curso_nombre === escenario.curso,
+      );
+
+      if (!curso) {
+        throw new Error(`Curso no encontrado: ${escenario.curso}`);
+      }
+
+      const detalle = await obtenerCostoCursoDetalle(curso.curso_semestre_id);
+
+      exigir(
+        `${escenario.curso}: estado configurado`,
+        detalle.estado_economico === "configurado",
+      );
+
+      exigir(
+        `${escenario.curso}: cuatro componentes persistidos`,
+        detalle.componentes.length === 4,
+      );
+
+      exigir(
+        `${escenario.curso}: costo real persistido`,
+        detalle.costo_real === escenario.costo,
+      );
+
+      exigir(
+        `${escenario.curso}: tramo tarifario correcto`,
+        detalle.componentes.every(
+          (componente) => componente.tramo === escenario.tramo,
+        ),
+      );
+
+      const videos = detalle.componentes.find(
+        (componente) => componente.responsabilidad_nombre === "Videos",
+      );
+
+      exigir(`${escenario.curso}: seis videos`, videos?.cantidad === 6);
+
+      exigir(
+        `${escenario.curso}: subtotal de videos S/ 900`,
+        videos?.subtotal === "900.00",
+      );
+
+      exigir(
+        `${escenario.curso}: cantidades referenciales correctas`,
+        detalle.componentes
+          .filter(
+            (componente) => componente.responsabilidad_nombre !== "Videos",
+          )
+          .every(
+            (componente) =>
+              componente.cantidad === componente.cantidad_referencia,
+          ),
+      );
+
+      exigir(
+        `${escenario.curso}: materiales seleccionados correctos`,
+        JSON.stringify(
+          detalle.componentes
+            .map((componente) => componente.responsabilidad_nombre)
+            .sort(),
+        ) === JSON.stringify([...nombresSeleccionados].sort()),
+      );
+
+      exigir(
+        `${escenario.curso}: tarifario protegido`,
+        detalle.tarifario_protegido,
+      );
+    }
+
+    // ==================================================
+    // 12. VERIFICAR CURSOS OMITIDOS
+    // ==================================================
+
+    fase = "Verificacion de cursos omitidos";
+
+    for (const anterior of detallesIniciales) {
+      const actual = await obtenerCostoCursoDetalle(anterior.curso_semestre_id);
+
+      exigir(
+        `${anterior.curso_nombre}: costo anterior intacto`,
+        actual.costo_real === anterior.costo_real,
+      );
+
+      exigir(
+        `${anterior.curso_nombre}: componentes intactos`,
+        JSON.stringify(
+          [...actual.componentes].sort((a, b) => a.id.localeCompare(b.id)),
+        ) ===
+          JSON.stringify(
+            [...anterior.componentes].sort((a, b) => a.id.localeCompare(b.id)),
+          ),
+      );
+
+      exigir(
+        `${anterior.curso_nombre}: estado conservado`,
+        actual.estado_economico === "configurado",
+      );
+    }
+
+    // ==================================================
+    // 13. VERIFICACION GLOBAL
+    // ==================================================
+
+    fase = "Verificacion global";
+
+    const cursosFinales = await listarCostosCursos();
+
+    exigir("Se conservan los doce cursos", cursosFinales.length === 12);
+
+    exigir(
+      "Existen seis cursos configurados",
+      cursosFinales.filter((curso) => curso.estado_economico === "configurado")
+        .length === 6,
+    );
+
+    exigir(
+      "Existen seis cursos pendientes",
+      cursosFinales.filter(
+        (curso) => curso.estado_economico === "sin_configurar",
+      ).length === 6,
+    );
+
+    exigir(
+      "Existen dieciocho componentes economicos",
+      cursosFinales.reduce(
+        (total, curso) => total + curso.cantidad_componentes,
+        0,
+      ) === 18,
+    );
+
+    const costoFinal = cursosFinales.reduce(
+      (total, curso) => total + solesACentimos(curso.costo_real),
+      0n,
+    );
+
+    exigir(
+      "Costo real acumulado S/ 13,220.00",
+      costoFinal === 1322000n,
+      centimosASolesTexto(costoFinal),
+    );
+
+    exigir(
+      "Incremento economico exacto de S/ 8,220.00",
+      costoFinal - costoInicial === 822000n,
+    );
+
+    exigir(
+      "El semestre 2090-2 permanece intacto",
+      cursosFinales
+        .filter((curso) => curso.semestre_codigo === "2090-2")
+        .every(
+          (curso) =>
+            curso.estado_economico === "sin_configurar" &&
+            curso.cantidad_componentes === 0 &&
+            curso.costo_real === "0.00" &&
+            !curso.tarifario_protegido,
+        ),
+    );
+
+    const { data: tarifasFinales, error: errorTarifasFinales } = await supabase
+      .from("tarifas")
+      .select("*")
+      .order("id");
+
+    if (errorTarifasFinales) {
+      throw new Error("No fue posible consultar las tarifas finales.");
+    }
+
+    exigir(
+      "Las 54 tarifas permanecen intactas",
+      JSON.stringify(tarifasIniciales) === JSON.stringify(tarifasFinales),
+    );
+
+    const { data: tarifariosFinales, error: errorTarifariosFinales } =
+      await supabase.from("tarifarios").select("*").order("id");
+
+    if (errorTarifariosFinales) {
+      throw new Error("No fue posible consultar los tarifarios finales.");
+    }
+
+    exigir(
+      "Los tres tarifarios permanecen intactos",
+      JSON.stringify(tarifariosIniciales) === JSON.stringify(tarifariosFinales),
+    );
+
+    for (const tabla of [
+      "trabajos_realizados",
+      "remuneraciones",
+      "desembolsos",
+    ]) {
+      const { count, error } = await supabase.from(tabla).select("id", {
+        count: "exact",
+        head: true,
+      });
+
+      if (error) {
+        throw new Error(`No fue posible verificar ${tabla}.`);
+      }
+
+      exigir(`No existen registros en ${tabla}`, count === 0);
+    }
+
+    // ==================================================
+    // 14. REPETICION SEGURA DE CONFIGURACION MASIVA
+    // ==================================================
+
+    fase = "Verificacion de repeticion segura";
+
+    const estadoAntesRepeticion = await obtenerEstadoEconomico();
+
+    const previaRepetida = await previsualizarConfiguracionMasiva(datos);
+
+    exigir(
+      "Nueva previsualizacion: cero cursos por configurar",
+      previaRepetida.cursos_por_configurar === 0,
+    );
+
+    exigir(
+      "Nueva previsualizacion: seis cursos por omitir",
+      previaRepetida.cursos_por_omitir === 6,
+    );
+
+    exigir(
+      "Nueva previsualizacion: cero costo adicional",
+      previaRepetida.costo_total_estimado === "0.00",
+    );
+
+    exigir(
+      "Nueva previsualizacion: cero componentes nuevos",
+      previaRepetida.total_componentes_estimados === 0,
+    );
+
+    const repeticion = await configurarCostosCursosMasivo(datos);
+
+    exigir(
+      "Repeticion: cero cursos configurados",
+      repeticion.cursos_configurados === 0,
+    );
+
+    exigir(
+      "Repeticion: seis cursos omitidos",
+      repeticion.cursos_omitidos === 6,
+    );
+
+    exigir(
+      "Repeticion: cero componentes nuevos",
+      repeticion.total_componentes === 0,
+    );
+
+    exigir(
+      "Repeticion: cero costo adicional",
+      repeticion.costo_total === "0.00",
+    );
+
+    exigir(
+      "Repeticion: todos los cursos omitidos correctamente",
+      repeticion.omitidos.length === 6 &&
+        repeticion.omitidos.every(
+          (curso) => curso.motivo === "CURSO_YA_CONFIGURADO",
+        ),
+    );
+
+    exigir(
+      "La repeticion no modifica los registros",
+      (await obtenerEstadoEconomico()) === estadoAntesRepeticion,
+    );
+
+    fase = "Pruebas finalizadas";
+  } catch (error) {
+    errorGeneral =
+      error instanceof Error ? error.message : "Error desconocido.";
+
+    console.error("[SIMRA-TEST] Configuracion masiva:", errorGeneral);
+  }
+}
+
+const conformes = resultados.filter((resultado) => resultado.conforme).length;
+
+const noConformes = resultados.filter(
+  (resultado) => !resultado.conforme,
+).length;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>
+      SIMRA-TEST | Configuracion masiva
+    </title>
+  </head>
+
+  <body class="min-h-screen bg-slate-100 text-slate-900">
+    <main class="mx-auto max-w-6xl p-6">
+      <header class="mb-6 rounded-xl bg-slate-900 p-6 text-white">
+        <p class="mb-2 text-sm font-semibold text-emerald-400">
+          ENTORNO EXCLUSIVO SIMRA-TEST
+        </p>
+
+        <h1 class="text-2xl font-bold">Configuracion economica masiva</h1>
+
+        <p class="mt-2 text-sm text-slate-300">Etapa 16.5.8.3.C.4.1</p>
+      </header>
+
+      {!ejecutado && (
+        <section class="rounded-xl border border-amber-300 bg-amber-50 p-6">
+          <h2 class="text-lg font-bold">
+            Ejecutar pruebas de configuracion masiva
+          </h2>
+
+          <p class="mt-3 text-sm">
+            Se seleccionaran los seis cursos del semestre ficticio 2090-1.
+          </p>
+
+          <p class="mt-2 text-sm">
+            Se configuraran tres cursos y se omitiran los tres previamente
+            configurados.
+          </p>
+
+          <p class="mt-2 text-sm">
+            El costo adicional esperado es S/ 8,220.00 y el costo acumulado sera
+            S/ 13,220.00.
+          </p>
+
+          <p class="mt-2 text-sm font-semibold">
+            Ejecutar una sola vez desde esta pagina. Los cambios quedaran
+            guardados en SIMRA-TEST.
+          </p>
+
+          <form method="POST" class="mt-5">
+            <input
+              type="hidden"
+              name="accion"
+              value="ejecutar_configuracion_masiva"
+            />
+
+            <button
+              type="submit"
+              class="rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700"
+            >
+              Ejecutar pruebas de configuracion masiva
+            </button>
+          </form>
+        </section>
+      )}
+
+      {ejecutado && (
+        <>
+          <section class="mb-6 grid gap-4 md:grid-cols-3">
+            <div class="rounded-xl bg-white p-5 shadow-sm">
+              <p class="text-sm text-slate-500">Verificaciones ejecutadas</p>
+
+              <p class="mt-2 text-3xl font-bold">{resultados.length}</p>
+            </div>
+
+            <div class="rounded-xl bg-white p-5 shadow-sm">
+              <p class="text-sm text-slate-500">Conformes</p>
+
+              <p class="mt-2 text-3xl font-bold text-emerald-600">
+                {conformes}
+              </p>
+            </div>
+
+            <div class="rounded-xl bg-white p-5 shadow-sm">
+              <p class="text-sm text-slate-500">No conformes</p>
+
+              <p class="mt-2 text-3xl font-bold text-red-600">{noConformes}</p>
+            </div>
+          </section>
+
+          {errorGeneral ? (
+            <section class="mb-6 rounded-xl border border-red-300 bg-red-50 p-5">
+              <h2 class="font-bold text-red-800">Ejecucion detenida</h2>
+
+              <p class="mt-2 text-sm">Fase: {fase}</p>
+
+              <p class="mt-2 text-sm text-red-700">{errorGeneral}</p>
+
+              <p class="mt-3 text-sm font-semibold">
+                No repetir la prueba hasta verificar el estado de la base de
+                datos.
+              </p>
+            </section>
+          ) : (
+            <section class="mb-6 rounded-xl border border-emerald-300 bg-emerald-50 p-5">
+              <h2 class="font-bold text-emerald-800">
+                Todas las verificaciones fueron conformes
+              </h2>
+
+              <p class="mt-2 text-sm">
+                La previsualizacion, el guardado masivo, la omision de cursos
+                existentes y la repeticion segura fueron verificados.
+              </p>
+
+              <p class="mt-2 text-sm font-semibold">
+                Costo real acumulado: S/ 13,220.00
+              </p>
+            </section>
+          )}
+
+          <section class="overflow-x-auto rounded-xl bg-white shadow-sm">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-200">
+                <tr>
+                  <th class="p-3">N.</th>
+
+                  <th class="p-3">Verificacion</th>
+
+                  <th class="p-3">Resultado</th>
+
+                  <th class="p-3">Detalle</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {resultados.map((resultado, indice) => (
+                  <tr class="border-b border-slate-200">
+                    <td class="p-3">{indice + 1}</td>
+
+                    <td class="p-3">{resultado.nombre}</td>
+
+                    <td class="p-3">
+                      <span
+                        class:list={[
+                          "rounded px-2 py-1 text-xs font-bold",
+                          resultado.conforme
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-red-100 text-red-700",
+                        ]}
+                      >
+                        {resultado.conforme ? "CONFORME" : "NO CONFORME"}
+                      </span>
+                    </td>
+
+                    <td class="p-3">{resultado.detalle}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
+    </main>
+  </body>
+</html>

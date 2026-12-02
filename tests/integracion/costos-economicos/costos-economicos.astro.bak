@@ -1,0 +1,975 @@
+---
+export const prerender = false;
+
+import "../../styles/global.css";
+
+import {
+  listarCostosCursos,
+  listarComponentesCostosCursos,
+  obtenerResumenEconomicoCursos,
+  obtenerTarifarioSemestreCosto,
+  calcularIndicadoresCostosCursos,
+  calcularResumenCostosPorTramo,
+  listarCursosElegiblesConfiguracionMasiva,
+  filtrarCostosCursos,
+} from "../../services/costos-cursos.server";
+
+import { sumarCostosEconomicos } from "../../utils/costos-curso";
+
+import { formatearMoneda } from "../../utils/moneda";
+
+import type {
+  CostoCursoResumen,
+  IndicadoresCostosCursos,
+  ResumenCostosPorTramo,
+} from "../../types/costo-curso";
+
+// ======================================================
+// SEGURIDAD: SOLO DISPONIBLE EN DESARROLLO
+// ======================================================
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", { status: 403 });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+// ======================================================
+// IDENTIFICADORES REALES DE LOS SEMESTRES
+// ======================================================
+
+const SEMESTRE_2026 = "5a863de4-698e-4b06-bfc4-2cb9970175d3";
+
+const SEMESTRE_2027 = "05249dbd-030c-41aa-b8be-0fa6e12fa829";
+
+// ======================================================
+// TIPOS INTERNOS DE PRUEBAS
+// ======================================================
+
+interface ResultadoPrueba {
+  codigo: string;
+
+  nombre: string;
+
+  esperado: string;
+
+  obtenido: string;
+
+  conforme: boolean;
+}
+
+// ======================================================
+// VARIABLES DE RESULTADOS
+// ======================================================
+
+const pruebas: ResultadoPrueba[] = [];
+
+let errorGeneral = "";
+
+let cursos2026: CostoCursoResumen[] = [];
+
+let cursos2027: CostoCursoResumen[] = [];
+
+let indicadores2026: IndicadoresCostosCursos | null = null;
+
+let indicadores2027: IndicadoresCostosCursos | null = null;
+
+let resumenTramos: ResumenCostosPorTramo[] = [];
+
+let nombreTarifario2026 = "";
+
+let nombreTarifario2027 = "";
+
+// ======================================================
+// REGISTRAR RESULTADO DE PRUEBA
+// ======================================================
+
+function registrarPrueba(
+  codigo: string,
+
+  nombre: string,
+
+  esperado: string | number | boolean,
+
+  obtenido: string | number | boolean,
+): void {
+  pruebas.push({
+    codigo,
+
+    nombre,
+
+    esperado: String(esperado),
+
+    obtenido: String(obtenido),
+
+    conforme: esperado === obtenido,
+  });
+}
+
+// ======================================================
+// EJECUTAR PRUEBAS DE INTEGRACION
+// ======================================================
+
+try {
+  // ==================================================
+  // CONSULTAR DATOS REALES DESDE SUPABASE
+  // ==================================================
+
+  const [
+    resumen2026,
+
+    resumen2027,
+
+    tarifario2026,
+
+    tarifario2027,
+
+    todosLosCursos,
+  ] = await Promise.all([
+    obtenerResumenEconomicoCursos({
+      semestre_id: SEMESTRE_2026,
+    }),
+
+    obtenerResumenEconomicoCursos({
+      semestre_id: SEMESTRE_2027,
+    }),
+
+    obtenerTarifarioSemestreCosto(SEMESTRE_2026),
+
+    obtenerTarifarioSemestreCosto(SEMESTRE_2027),
+
+    listarCostosCursos(),
+  ]);
+
+  cursos2026 = resumen2026.cursos;
+
+  cursos2027 = resumen2027.cursos;
+
+  indicadores2026 = resumen2026.indicadores;
+
+  indicadores2027 = resumen2027.indicadores;
+
+  resumenTramos = resumen2026.resumen_por_tramo;
+
+  nombreTarifario2026 = tarifario2026?.nombre ?? "Sin tarifario";
+
+  nombreTarifario2027 = tarifario2027?.nombre ?? "Sin tarifario";
+
+  // ==================================================
+  // GRUPO A: CONSULTAS INSTITUCIONALES
+  // ==================================================
+
+  registrarPrueba(
+    "A01",
+
+    "Total de cursos registrados",
+
+    142,
+
+    todosLosCursos.length,
+  );
+
+  registrarPrueba(
+    "A02",
+
+    "Cursos registrados en 2026-2",
+
+    142,
+
+    cursos2026.length,
+  );
+
+  registrarPrueba(
+    "A03",
+
+    "Cursos registrados en 2027-1",
+
+    0,
+
+    cursos2027.length,
+  );
+
+  registrarPrueba(
+    "A04",
+
+    "Tarifario asociado al semestre 2026-2",
+
+    "Tarifario 2026-2",
+
+    nombreTarifario2026,
+  );
+
+  registrarPrueba(
+    "A05",
+
+    "Tarifario asociado al semestre 2027-1",
+
+    "Tarifario 2027-1",
+
+    nombreTarifario2027,
+  );
+
+  registrarPrueba(
+    "A06",
+
+    "Cada semestre tiene un tarifario diferente",
+
+    true,
+
+    Boolean(
+      tarifario2026 && tarifario2027 && tarifario2026.id !== tarifario2027.id,
+    ),
+  );
+
+  registrarPrueba(
+    "A07",
+
+    "Cursos sin registros duplicados",
+
+    todosLosCursos.length,
+
+    new Set(todosLosCursos.map((curso) => curso.curso_semestre_id)).size,
+  );
+
+  registrarPrueba(
+    "A08",
+
+    "Información institucional completa",
+
+    true,
+
+    todosLosCursos.every((curso) =>
+      Boolean(
+        curso.curso_id &&
+        curso.curso_nombre &&
+        curso.facultad_id &&
+        curso.facultad_nombre &&
+        curso.escuela_id &&
+        curso.escuela_nombre &&
+        curso.semestre_id,
+      ),
+    ),
+  );
+
+  registrarPrueba(
+    "A09",
+
+    "Correspondencia del tarifario de cada curso",
+
+    true,
+
+    Boolean(tarifario2026) &&
+      cursos2026.every(
+        (curso) =>
+          curso.semestre_id === SEMESTRE_2026 &&
+          curso.tarifario_id === tarifario2026?.id,
+      ),
+  );
+
+  // ==================================================
+  // GRUPO B: INDICADORES ECONOMICOS
+  // ==================================================
+
+  registrarPrueba(
+    "B01",
+
+    "Cursos configurados en 2026-2",
+
+    0,
+
+    indicadores2026.cursos_configurados,
+  );
+
+  registrarPrueba(
+    "B02",
+
+    "Cursos pendientes de configuración",
+
+    142,
+
+    indicadores2026.cursos_sin_configurar,
+  );
+
+  registrarPrueba(
+    "B03",
+
+    "Componentes económicos registrados",
+
+    0,
+
+    indicadores2026.total_componentes,
+  );
+
+  registrarPrueba(
+    "B04",
+
+    "Componentes económicos protegidos",
+
+    0,
+
+    indicadores2026.total_componentes_protegidos,
+  );
+
+  registrarPrueba(
+    "B05",
+
+    "Costo económico real de 2026-2",
+
+    "0.00",
+
+    indicadores2026.costo_total,
+  );
+
+  registrarPrueba(
+    "B06",
+
+    "Indicadores de semestre sin cursos",
+
+    true,
+
+    indicadores2027.total_cursos === 0 &&
+      indicadores2027.cursos_configurados === 0 &&
+      indicadores2027.cursos_sin_configurar === 0 &&
+      indicadores2027.total_componentes === 0 &&
+      indicadores2027.total_componentes_protegidos === 0 &&
+      indicadores2027.costo_total === "0.00",
+  );
+
+  const componentes = await listarComponentesCostosCursos(
+    todosLosCursos.map((curso) => curso.curso_semestre_id),
+  );
+
+  registrarPrueba(
+    "B07",
+
+    "Consulta directa de componentes económicos",
+
+    0,
+
+    componentes.length,
+  );
+
+  // ==================================================
+  // GRUPO C: TRAMOS TARIFARIOS
+  // ==================================================
+
+  const hasta2 = resumenTramos.find((item) => item.tramo === "hasta_2");
+
+  const de3a5 = resumenTramos.find((item) => item.tramo === "3_a_5");
+
+  const desde6 = resumenTramos.find((item) => item.tramo === "6_o_mas");
+
+  registrarPrueba(
+    "C01",
+
+    "Cursos de hasta 2 créditos",
+
+    15,
+
+    hasta2?.total_cursos ?? -1,
+  );
+
+  registrarPrueba(
+    "C02",
+
+    "Cursos de 3 a 5 créditos",
+
+    119,
+
+    de3a5?.total_cursos ?? -1,
+  );
+
+  registrarPrueba(
+    "C03",
+
+    "Cursos de 6 o más créditos",
+
+    8,
+
+    desde6?.total_cursos ?? -1,
+  );
+
+  registrarPrueba(
+    "C04",
+
+    "Cursos sin tramo tarifario válido",
+
+    0,
+
+    resumen2026.cursos_sin_tramo.length,
+  );
+
+  registrarPrueba(
+    "C05",
+
+    "Cursos sin tarifario asociado",
+
+    0,
+
+    resumen2026.cursos_sin_tarifario.length,
+  );
+
+  registrarPrueba(
+    "C06",
+
+    "Consistencia de cursos por tramo",
+
+    indicadores2026.total_cursos,
+
+    resumenTramos.reduce(
+      (total, item) => total + item.total_cursos,
+
+      0,
+    ),
+  );
+
+  registrarPrueba(
+    "C07",
+
+    "Consistencia monetaria por tramo",
+
+    indicadores2026.costo_total,
+
+    sumarCostosEconomicos(resumenTramos.map((item) => item.costo_total)),
+  );
+
+  // ==================================================
+  // GRUPO D: FILTROS Y ELEGIBILIDAD
+  // ==================================================
+
+  const pendientes = filtrarCostosCursos(
+    cursos2026,
+
+    {
+      estado_economico: "sin_configurar",
+    },
+  );
+
+  registrarPrueba(
+    "D01",
+
+    "Filtro de cursos pendientes",
+
+    142,
+
+    pendientes.length,
+  );
+
+  const configurados = filtrarCostosCursos(
+    cursos2026,
+
+    {
+      estado_economico: "configurado",
+    },
+  );
+
+  registrarPrueba(
+    "D02",
+
+    "Filtro de cursos configurados",
+
+    0,
+
+    configurados.length,
+  );
+
+  const filtradosPorTramo = filtrarCostosCursos(
+    cursos2026,
+
+    {
+      tramo: "3_a_5",
+    },
+  );
+
+  registrarPrueba(
+    "D03",
+
+    "Filtro de cursos por tramo tarifario",
+
+    119,
+
+    filtradosPorTramo.length,
+  );
+
+  const elegibles2026 = tarifario2026
+    ? listarCursosElegiblesConfiguracionMasiva(
+        cursos2026,
+
+        SEMESTRE_2026,
+
+        tarifario2026.id,
+      )
+    : [];
+
+  registrarPrueba(
+    "D04",
+
+    "Cursos potencialmente elegibles en 2026-2",
+
+    142,
+
+    elegibles2026.length,
+  );
+
+  const elegibles2027 = tarifario2027
+    ? listarCursosElegiblesConfiguracionMasiva(
+        cursos2027,
+
+        SEMESTRE_2027,
+
+        tarifario2027.id,
+      )
+    : [];
+
+  registrarPrueba(
+    "D05",
+
+    "Cursos potencialmente elegibles en 2027-1",
+
+    0,
+
+    elegibles2027.length,
+  );
+
+  const indicadoresRecalculados = calcularIndicadoresCostosCursos(cursos2026);
+
+  registrarPrueba(
+    "D06",
+
+    "Consistencia de indicadores recalculados",
+
+    JSON.stringify(indicadores2026),
+
+    JSON.stringify(indicadoresRecalculados),
+  );
+
+  const tramosRecalculados = calcularResumenCostosPorTramo(cursos2026);
+
+  registrarPrueba(
+    "D07",
+
+    "Consistencia de resúmenes recalculados",
+
+    JSON.stringify(resumenTramos),
+
+    JSON.stringify(tramosRecalculados),
+  );
+
+  const primerCurso = cursos2026[0];
+
+  if (!primerCurso) {
+    throw new Error(
+      "No existen cursos para comprobar " + "los filtros institucionales.",
+    );
+  }
+
+  const filtroEscuela = filtrarCostosCursos(
+    cursos2026,
+
+    {
+      facultad_id: primerCurso.facultad_id,
+
+      escuela_id: primerCurso.escuela_id,
+    },
+  );
+
+  registrarPrueba(
+    "D08",
+
+    "Consistencia del filtro facultad y escuela",
+
+    true,
+
+    filtroEscuela.length > 0 &&
+      filtroEscuela.every(
+        (curso) =>
+          curso.facultad_id === primerCurso.facultad_id &&
+          curso.escuela_id === primerCurso.escuela_id,
+      ),
+  );
+
+  const filtroServidor = await listarCostosCursos({
+    semestre_id: SEMESTRE_2026,
+
+    facultad_id: primerCurso.facultad_id,
+
+    escuela_id: primerCurso.escuela_id,
+  });
+
+  registrarPrueba(
+    "D09",
+
+    "Consistencia del filtro aplicado por el servicio",
+
+    JSON.stringify(
+      filtroEscuela.map((curso) => curso.curso_semestre_id).sort(),
+    ),
+
+    JSON.stringify(
+      filtroServidor.map((curso) => curso.curso_semestre_id).sort(),
+    ),
+  );
+} catch (error) {
+  console.error(
+    "[SIMRA - Integración económica]",
+
+    error,
+  );
+
+  errorGeneral =
+    error instanceof Error
+      ? error.message
+      : "Error al consultar Supabase. Revisa la consola del servidor.";
+}
+
+// ======================================================
+// RESULTADOS CONSOLIDADOS
+// ======================================================
+
+const TOTAL_PRUEBAS_ESPERADAS = 32;
+
+const totalPruebas = pruebas.length;
+
+const pruebasConformes = pruebas.filter((prueba) => prueba.conforme).length;
+
+const pruebasFallidas = totalPruebas - pruebasConformes;
+
+const pruebasPendientes = Math.max(
+  0,
+
+  TOTAL_PRUEBAS_ESPERADAS - totalPruebas,
+);
+
+const todoConforme =
+  !errorGeneral &&
+  pruebasFallidas === 0 &&
+  totalPruebas === TOTAL_PRUEBAS_ESPERADAS;
+
+if (!todoConforme) {
+  Astro.response.status = 500;
+}
+
+const porcentaje = (pruebasConformes / TOTAL_PRUEBAS_ESPERADAS) * 100;
+
+const nombresTramos = {
+  hasta_2: "Hasta 2 créditos",
+
+  "3_a_5": "De 3 a 5 créditos",
+
+  "6_o_mas": "6 o más créditos",
+};
+---
+
+<!doctype html>
+
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <meta name="robots" content="noindex, nofollow" />
+
+    <title>
+            SIMRA - Pruebas de integración económica
+        </title>
+  </head>
+
+  <body class="min-h-screen bg-slate-100 text-slate-800">
+    <main class="mx-auto max-w-7xl space-y-6 p-6 lg:p-10">
+      <!-- ENCABEZADO -->
+
+      <header>
+        <p class="text-sm font-semibold text-blue-600">
+          SIMRA / Desarrollo / Pruebas de integración
+        </p>
+
+        <h1 class="mt-2 text-3xl font-bold">
+          Pruebas de integración económica
+        </h1>
+
+        <p class="mt-2 text-sm text-slate-500">
+          Etapa 16.5.8.3.A — Consultas reales e indicadores
+        </p>
+      </header>
+
+      <!-- ESTADO GENERAL -->
+
+      <section
+        class:list={[
+          "rounded-xl border p-5",
+
+          todoConforme
+            ? "border-emerald-200 bg-emerald-50"
+            : "border-red-200 bg-red-50",
+        ]}
+      >
+        <h2
+          class:list={[
+            "text-xl font-bold",
+
+            todoConforme ? "text-emerald-800" : "text-red-800",
+          ]}
+        >
+          {todoConforme
+            ? "TODAS LAS PRUEBAS CONFORMES"
+            : "SE REQUIERE REVISIÓN"}
+        </h2>
+
+        <p class="mt-2 text-sm">
+          Esta página realiza únicamente consultas. No registra ni modifica
+          componentes económicos.
+        </p>
+      </section>
+
+      {errorGeneral && (
+        <section class="rounded-xl border border-red-300 bg-red-50 p-5">
+          <h2 class="font-bold text-red-800">Error de integración</h2>
+
+          <p class="mt-2 text-sm text-red-700">{errorGeneral}</p>
+        </section>
+      )}
+
+      <!-- INDICADORES DE PRUEBAS -->
+
+      <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <article class="rounded-xl border bg-white p-5">
+          <p class="text-sm text-slate-500">Pruebas ejecutadas</p>
+
+          <p class="mt-2 text-3xl font-bold">
+            {totalPruebas}/{TOTAL_PRUEBAS_ESPERADAS}
+          </p>
+        </article>
+
+        <article class="rounded-xl border bg-white p-5">
+          <p class="text-sm text-slate-500">Pruebas conformes</p>
+
+          <p class="mt-2 text-3xl font-bold text-emerald-600">
+            {pruebasConformes}
+          </p>
+        </article>
+
+        <article class="rounded-xl border bg-white p-5">
+          <p class="text-sm text-slate-500">Pruebas fallidas</p>
+
+          <p class="mt-2 text-3xl font-bold text-red-600">{pruebasFallidas}</p>
+        </article>
+
+        <article class="rounded-xl border bg-white p-5">
+          <p class="text-sm text-slate-500">Pruebas pendientes</p>
+
+          <p class="mt-2 text-3xl font-bold">{pruebasPendientes}</p>
+        </article>
+      </section>
+
+      <!-- BARRA DE PROGRESO -->
+
+      <section class="rounded-xl border bg-white p-5">
+        <div class="mb-3 flex justify-between text-sm">
+          <span>Pruebas conformes</span>
+
+          <span class="font-semibold">{porcentaje.toFixed(2)}%</span>
+        </div>
+
+        <div class="h-3 overflow-hidden rounded-full bg-slate-200">
+          <div
+            class="h-full rounded-full bg-emerald-500"
+
+            style={`width: ${Math.min(100, porcentaje)}%`}
+          ></div>
+        </div>
+      </section>
+
+      <!-- INFORMACION ECONOMICA REAL -->
+
+      {indicadores2026 && indicadores2027 && (
+        <section class="grid gap-4 lg:grid-cols-2">
+          {[
+            {
+              semestre: "2026-2",
+
+              tarifario: nombreTarifario2026,
+
+              indicadores: indicadores2026,
+            },
+
+            {
+              semestre: "2027-1",
+
+              tarifario: nombreTarifario2027,
+
+              indicadores: indicadores2027,
+            },
+          ].map((item) => (
+            <article class="rounded-xl border bg-white p-6">
+              <h2 class="text-xl font-bold">Semestre {item.semestre}</h2>
+
+              <p class="mt-1 text-sm text-slate-500">{item.tarifario}</p>
+
+              <div class="mt-5 grid grid-cols-2 gap-4">
+                <div>
+                  <p class="text-sm text-slate-500">Total de cursos</p>
+
+                  <p class="text-2xl font-bold">
+                    {item.indicadores.total_cursos}
+                  </p>
+                </div>
+
+                <div>
+                  <p class="text-sm text-slate-500">Configurados</p>
+
+                  <p class="text-2xl font-bold">
+                    {item.indicadores.cursos_configurados}
+                  </p>
+                </div>
+
+                <div>
+                  <p class="text-sm text-slate-500">Sin configurar</p>
+
+                  <p class="text-2xl font-bold">
+                    {item.indicadores.cursos_sin_configurar}
+                  </p>
+                </div>
+
+                <div>
+                  <p class="text-sm text-slate-500">Componentes</p>
+
+                  <p class="text-2xl font-bold">
+                    {item.indicadores.total_componentes}
+                  </p>
+                </div>
+              </div>
+
+              <div class="mt-5 border-t pt-4">
+                <p class="text-sm text-slate-500">Costo económico real</p>
+
+                <p class="text-2xl font-bold text-blue-700">
+                  {formatearMoneda(item.indicadores.costo_total)}
+                </p>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
+      <!-- RESUMEN POR TRAMO -->
+
+      <section class="overflow-hidden rounded-xl border bg-white">
+        <div class="border-b p-5">
+          <h2 class="text-lg font-bold">Resumen por tramo — 2026-2</h2>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+              <tr>
+                <th class="px-5 py-3">Tramo</th>
+
+                <th class="px-5 py-3 text-center">Cursos</th>
+
+                <th class="px-5 py-3 text-center">Configurados</th>
+
+                <th class="px-5 py-3 text-center">Pendientes</th>
+
+                <th class="px-5 py-3 text-right">Costo real</th>
+              </tr>
+            </thead>
+
+            <tbody class="divide-y divide-slate-100">
+              {resumenTramos.map((item) => (
+                <tr>
+                  <td class="px-5 py-3">{nombresTramos[item.tramo]}</td>
+
+                  <td class="px-5 py-3 text-center">{item.total_cursos}</td>
+
+                  <td class="px-5 py-3 text-center">
+                    {item.cursos_configurados}
+                  </td>
+
+                  <td class="px-5 py-3 text-center">
+                    {item.cursos_sin_configurar}
+                  </td>
+
+                  <td class="px-5 py-3 text-right">
+                    {formatearMoneda(item.costo_total)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- RESULTADOS DETALLADOS -->
+
+      <section class="overflow-hidden rounded-xl border bg-white">
+        <div class="flex items-center justify-between border-b p-5">
+          <h2 class="text-lg font-bold">Resultados detallados</h2>
+
+          <a
+            href="/pruebas/costos-economicos"
+
+            class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            Ejecutar nuevamente
+          </a>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+              <tr>
+                <th class="px-4 py-3">Código</th>
+
+                <th class="px-4 py-3">Prueba</th>
+
+                <th class="px-4 py-3">Esperado</th>
+
+                <th class="px-4 py-3">Obtenido</th>
+
+                <th class="px-4 py-3">Resultado</th>
+              </tr>
+            </thead>
+
+            <tbody class="divide-y divide-slate-100">
+              {pruebas.map((prueba) => (
+                <tr class:list={["align-top", !prueba.conforme && "bg-red-50"]}>
+                  <td class="px-4 py-3 font-mono">{prueba.codigo}</td>
+
+                  <td class="px-4 py-3">{prueba.nombre}</td>
+
+                  <td class="max-w-xs break-all px-4 py-3 text-xs">
+                    {prueba.esperado}
+                  </td>
+
+                  <td class="max-w-xs break-all px-4 py-3 text-xs">
+                    {prueba.obtenido}
+                  </td>
+
+                  <td class="px-4 py-3">
+                    <span
+                      class:list={[
+                        "inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold",
+
+                        prueba.conforme
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-red-100 text-red-700",
+                      ]}
+                    >
+                      {prueba.conforme ? "CONFORME" : "FALLIDA"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="py-4 text-center text-xs text-slate-500">
+        SIMRA — Página temporal de integración. Disponible únicamente en modo
+        desarrollo.
+      </footer>
+    </main>
+  </body>
+</html>

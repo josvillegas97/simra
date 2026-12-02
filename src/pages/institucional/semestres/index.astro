@@ -5,14 +5,38 @@ import AdminLayout from "../../../layouts/AdminLayout.astro";
 import Button from "../../../components/ui/Button.astro";
 import Alert from "../../../components/ui/Alert.astro";
 
-import type { Semestre } from "../../../types/semestre";
+import type {
+  SemestreDetalle,
+  TarifarioDisponibleSemestre,
+} from "../../../types/semestre";
 
 if (!import.meta.env.DEV) {
   return new Response("Acceso no disponible", { status: 403 });
 }
 
-let semestres: Semestre[] = [];
+Astro.response.headers.set("Cache-Control", "no-store");
+
+let semestres: SemestreDetalle[] = [];
+
 let mensajeError = "";
+
+let mensajeErrorTarifario = "";
+
+let cargaCorrecta = false;
+
+let reabrirModalTarifario = false;
+
+let tarifariosPorSemestre: Record<string, TarifarioDisponibleSemestre[]> = {};
+
+let valoresTarifario = {
+  semestre_id: "",
+  tarifario_id: "",
+};
+
+const ruta = "/institucional/semestres";
+
+const patronUUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let valores = {
   id: "",
@@ -24,75 +48,229 @@ let valores = {
 const guardado = Astro.url.searchParams.get("guardado");
 
 try {
-  const { listarSemestres, crearSemestre, actualizarSemestre } =
-    await import("../../../services/semestres.server");
+  const {
+    listarSemestresDetalle,
+
+    crearSemestre,
+
+    actualizarSemestre,
+
+    listarTarifariosDisponiblesSemestre,
+
+    asociarTarifarioSemestre,
+  } = await import("../../../services/semestres.server");
+
+  // ===========================================
+  // PROCESAR FORMULARIOS
+  // ===========================================
 
   if (Astro.request.method === "POST") {
-    const formulario = await Astro.request.formData();
+    const origen = Astro.request.headers.get("origin");
 
-    valores = {
-      id: String(formulario.get("id") ?? "").trim(),
-      codigo: String(formulario.get("codigo") ?? "").trim(),
-      inicio: String(formulario.get("inicio") ?? ""),
-      fin: String(formulario.get("fin") ?? ""),
-    };
-
-    if (!/^\d{4}-[12]$/.test(valores.codigo)) {
-      mensajeError = "El código debe tener el formato 2027-1 o 2027-2.";
-    } else if (valores.inicio && valores.fin && valores.fin < valores.inicio) {
-      mensajeError = "La fecha final no puede ser anterior a la inicial.";
-    } else if (
-      valores.id &&
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-        valores.id,
-      )
-    ) {
-      mensajeError = "El identificador del semestre no es válido.";
-    } else {
-      const datos = {
-        codigo: valores.codigo,
-        inicio: valores.inicio || null,
-        fin: valores.fin || null,
-      };
-
-      try {
-        if (valores.id) {
-          await actualizarSemestre(valores.id, datos);
-
-          return Astro.redirect(
-            "/institucional/semestres?guardado=editado",
-            303,
-          );
-        }
-
-        await crearSemestre(datos);
-
-        return Astro.redirect("/institucional/semestres?guardado=creado", 303);
-      } catch (error) {
-        const codigoError = (error as { code?: string }).code;
-
-        if (codigoError === "23505") {
-          mensajeError = "Ya existe un semestre con ese código.";
-        } else if (codigoError === "23514") {
-          mensajeError = "Los datos no cumplen las restricciones.";
-        } else {
-          mensajeError = "No se pudo guardar el semestre.";
-          console.error("Error guardando semestre:", codigoError);
-        }
-      }
+    if (origen !== Astro.url.origin) {
+      return new Response("Solicitud no autorizada.", { status: 403 });
     }
 
-    if (mensajeError) {
-      Astro.response.status = 400;
+    const formulario = await Astro.request.formData();
+
+    const accion = String(formulario.get("accion") ?? "guardar_semestre");
+
+    // =========================================
+    // ASOCIAR TARIFARIO
+    // =========================================
+
+    if (accion === "asociar_tarifario") {
+      valoresTarifario = {
+        semestre_id: String(formulario.get("semestre_id") ?? "").trim(),
+
+        tarifario_id: String(formulario.get("tarifario_id") ?? "").trim(),
+      };
+
+      if (!patronUUID.test(valoresTarifario.semestre_id)) {
+        mensajeErrorTarifario = "El identificador del semestre no es válido.";
+      } else if (
+        valoresTarifario.tarifario_id !== "" &&
+        !patronUUID.test(valoresTarifario.tarifario_id)
+      ) {
+        mensajeErrorTarifario = "El tarifario seleccionado no es válido.";
+      } else {
+        try {
+          await asociarTarifarioSemestre({
+            semestre_id: valoresTarifario.semestre_id,
+
+            tarifario_id: valoresTarifario.tarifario_id || null,
+          });
+
+          return Astro.redirect(
+            `${ruta}?guardado=tarifario`,
+
+            303,
+          );
+        } catch (error) {
+          const detalle = error as {
+            code?: string;
+
+            message?: string;
+          };
+
+          if (detalle.code === "23505") {
+            mensajeErrorTarifario =
+              "El tarifario ya pertenece a otro semestre.";
+          } else if (
+            detalle.message === "TARIFARIO_SEMESTRE_PROTEGIDO" ||
+            detalle.message === "SEMESTRE_CON_COMPONENTES_ECONOMICOS"
+          ) {
+            mensajeErrorTarifario =
+              "El tarifario del semestre está protegido y no puede modificarse.";
+          } else if (detalle.message === "TARIFARIO_PROTEGIDO_NO_ASOCIABLE") {
+            mensajeErrorTarifario =
+              "El tarifario está protegido por uso histórico.";
+          } else if (error instanceof Error) {
+            mensajeErrorTarifario = error.message;
+          } else {
+            mensajeErrorTarifario =
+              "No se pudo guardar la asociación del tarifario.";
+
+            console.error(
+              "Error asociando tarifario:",
+
+              detalle.code,
+            );
+          }
+        }
+      }
+
+      if (mensajeErrorTarifario) {
+        reabrirModalTarifario = true;
+
+        Astro.response.status = 400;
+      }
+
+      // =========================================
+      // CREAR O EDITAR SEMESTRE
+      // =========================================
+    } else if (accion === "guardar_semestre") {
+      valores = {
+        id: String(formulario.get("id") ?? "").trim(),
+
+        codigo: String(formulario.get("codigo") ?? "").trim(),
+
+        inicio: String(formulario.get("inicio") ?? ""),
+
+        fin: String(formulario.get("fin") ?? ""),
+      };
+
+      if (!/^\d{4}-[12]$/.test(valores.codigo)) {
+        mensajeError = "El código debe tener el formato 2027-1 o 2027-2.";
+      } else if (
+        valores.inicio &&
+        valores.fin &&
+        valores.fin < valores.inicio
+      ) {
+        mensajeError = "La fecha final no puede ser anterior a la inicial.";
+      } else if (valores.id && !patronUUID.test(valores.id)) {
+        mensajeError = "El identificador del semestre no es válido.";
+      } else {
+        const datos = {
+          codigo: valores.codigo,
+
+          inicio: valores.inicio || null,
+
+          fin: valores.fin || null,
+        };
+
+        try {
+          if (valores.id) {
+            await actualizarSemestre(
+              valores.id,
+
+              datos,
+            );
+
+            return Astro.redirect(
+              `${ruta}?guardado=editado`,
+
+              303,
+            );
+          }
+
+          await crearSemestre(datos);
+
+          return Astro.redirect(
+            `${ruta}?guardado=creado`,
+
+            303,
+          );
+        } catch (error) {
+          const codigoError = (error as { code?: string }).code;
+
+          if (codigoError === "23505") {
+            mensajeError = "Ya existe un semestre con ese código.";
+          } else if (codigoError === "23514") {
+            mensajeError = "Los datos no cumplen las restricciones.";
+          } else {
+            mensajeError = "No se pudo guardar el semestre.";
+
+            console.error(
+              "Error guardando semestre:",
+
+              codigoError,
+            );
+          }
+        }
+      }
+
+      if (mensajeError) {
+        Astro.response.status = 400;
+      }
+    } else {
+      return new Response(
+        "Acción no permitida.",
+
+        { status: 400 },
+      );
     }
   }
 
-  semestres = await listarSemestres();
+  // ===========================================
+  // CONSULTAR SEMESTRES CON TARIFARIOS
+  // ===========================================
+
+  semestres = await listarSemestresDetalle();
+
+  // ===========================================
+  // CONSULTAR TARIFARIOS DISPONIBLES
+  // ===========================================
+
+  const resultadosTarifarios = await Promise.all(
+    semestres
+
+      .filter((semestre) => !semestre.tarifario?.bloqueado_at)
+
+      .map(async (semestre) => ({
+        semestre_id: semestre.id,
+
+        tarifarios: await listarTarifariosDisponiblesSemestre(semestre.id),
+      })),
+  );
+
+  tarifariosPorSemestre = Object.fromEntries(
+    resultadosTarifarios.map((resultado) => [
+      resultado.semestre_id,
+
+      resultado.tarifarios,
+    ]),
+  );
+
+  cargaCorrecta = true;
 } catch (error) {
   mensajeError = "No se pudo consultar la información de semestres.";
+
   Astro.response.status = 503;
+
   console.error(
     "Error consultando semestres:",
+
     (error as { code?: string }).code,
   );
 }
@@ -132,7 +310,18 @@ function formatearFecha(fecha: string | null) {
       <Alert tipo="success" mensaje="Semestre actualizado correctamente." />
     )}
 
+    {guardado === "tarifario" && (
+      <Alert
+        tipo="success"
+        mensaje="La configuración del tarifario se guardó correctamente."
+      />
+    )}
+
     {mensajeError && <Alert tipo="error" mensaje={mensajeError} />}
+
+    {mensajeErrorTarifario && (
+      <Alert tipo="error" mensaje={mensajeErrorTarifario} />
+    )}
 
     <section
       class="overflow-hidden rounded-xl
@@ -159,6 +348,7 @@ function formatearFecha(fecha: string | null) {
               <th class="px-5 py-4 font-semibold">Semestre</th>
               <th class="px-5 py-4 font-semibold">Fecha de inicio</th>
               <th class="px-5 py-4 font-semibold">Fecha de fin</th>
+              <th class="px-5 py-4 font-semibold">Tarifario</th>
               <th class="px-5 py-4 font-semibold">Acciones</th>
             </tr>
           </thead>
@@ -181,6 +371,70 @@ function formatearFecha(fecha: string | null) {
                 </td>
 
                 <td class="px-5 py-4">
+                  {semestre.tarifario ? (
+                    <div class="space-y-1">
+                      <p class="font-medium text-slate-800">
+                        {semestre.tarifario.nombre}
+                      </p>
+
+                      {semestre.tarifario.bloqueado_at ? (
+                        <span
+                          class="inline-flex rounded-full
+                 bg-slate-100 px-2.5 py-1
+                 text-xs font-medium text-slate-600"
+                        >
+                          Protegido
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+
+                          data-configurar-tarifario
+
+                          data-semestre-id={semestre.id}
+
+                          data-semestre-codigo={semestre.codigo}
+
+                          data-tarifario-id={semestre.tarifario_id || ""}
+
+                          disabled={!cargaCorrecta}
+
+                          class="text-xs font-medium
+                 text-blue-600 hover:underline
+                 disabled:opacity-50"
+                        >
+                          Cambiar tarifario
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div class="space-y-1">
+                      <p class="text-sm text-amber-600">Sin tarifario</p>
+
+                      <button
+                        type="button"
+
+                        data-configurar-tarifario
+
+                        data-semestre-id={semestre.id}
+
+                        data-semestre-codigo={semestre.codigo}
+
+                        data-tarifario-id=""
+
+                        disabled={!cargaCorrecta}
+
+                        class="text-xs font-medium
+               text-blue-600 hover:underline
+               disabled:opacity-50"
+                      >
+                        Configurar tarifario
+                      </button>
+                    </div>
+                  )}
+                </td>
+
+                <td class="px-5 py-4">
                   <button
                     type="button"
                     data-editar
@@ -197,7 +451,7 @@ function formatearFecha(fecha: string | null) {
             ))}
 
             <tr id="sin-resultados" hidden={semestres.length > 0}>
-              <td colspan="4" class="px-5 py-12 text-center text-slate-500">
+              <td colspan="5" class="px-5 py-12 text-center text-slate-500">
                 No se encontraron semestres.
               </td>
             </tr>
@@ -231,6 +485,8 @@ function formatearFecha(fecha: string | null) {
       {mensajeError && Astro.request.method === "POST" && (
         <Alert tipo="error" mensaje={mensajeError} />
       )}
+
+      <input type="hidden" name="accion" value="guardar_semestre" />
 
       <input type="hidden" name="id" id="semestre-id" value={valores.id} />
 
@@ -292,7 +548,194 @@ function formatearFecha(fecha: string | null) {
     </form>
   </dialog>
 
+  <!-- =========================================
+     MODAL DE CONFIGURACION DE TARIFARIO
+     ========================================= -->
+
+  <dialog
+    id="modal-tarifario-semestre"
+
+    data-tarifarios={JSON.stringify(tarifariosPorSemestre)}
+
+    data-semestres={JSON.stringify(
+      semestres.map((semestre) => ({
+        id: semestre.id,
+        codigo: semestre.codigo,
+        tarifario_id: semestre.tarifario_id,
+      })),
+    )}
+
+    data-reabrir={reabrirModalTarifario && cargaCorrecta ? "true" : "false"}
+
+    data-semestre-inicial={valoresTarifario.semestre_id}
+
+    data-tarifario-inicial={valoresTarifario.tarifario_id}
+
+    aria-labelledby="titulo-tarifario-semestre"
+
+    class="m-auto max-h-[90vh]
+         w-[calc(100%-2rem)] max-w-xl
+         overflow-y-auto rounded-xl
+         border border-slate-200 bg-white
+         p-0 shadow-xl backdrop:bg-black/40"
+  >
+    <form
+      method="POST"
+      id="formulario-tarifario-semestre"
+      class="space-y-5 p-6"
+    >
+      <div>
+        <h2 id="titulo-tarifario-semestre" class="text-xl font-bold">
+          Configurar tarifario
+        </h2>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Asocia un tarifario económico exclusivo al semestre académico.
+        </p>
+      </div>
+
+      {mensajeErrorTarifario && (
+        <Alert tipo="error" mensaje={mensajeErrorTarifario} />
+      )}
+
+      <input type="hidden" name="accion" value="asociar_tarifario" />
+
+      <input type="hidden" id="tarifario-semestre-id" name="semestre_id" />
+
+      <!-- Semestre seleccionado -->
+
+      <div
+        class="rounded-lg border
+             border-slate-200 bg-slate-50 p-4"
+      >
+        <p class="text-xs text-slate-500">Semestre académico</p>
+
+        <p
+          id="tarifario-semestre-codigo"
+          class="mt-1 text-lg font-semibold
+               text-slate-900"
+        >
+          —
+        </p>
+      </div>
+
+      <!-- Selector de tarifarios -->
+
+      <div>
+        <label
+          for="selector-tarifario-semestre"
+          class="mb-2 block text-sm font-medium"
+        >
+          Tarifario económico
+        </label>
+
+        <select
+          id="selector-tarifario-semestre"
+
+          name="tarifario_id"
+
+          class="w-full rounded-lg border
+               border-slate-300 bg-white
+               px-4 py-2.5 text-sm"
+        >
+          <option value="">Sin tarifario asociado</option>
+        </select>
+
+        <p class="mt-2 text-xs text-slate-500">
+          Solo se pueden asociar tarifarios completos que no pertenezcan a otro
+          semestre.
+        </p>
+      </div>
+
+      <!-- Informacion del tarifario -->
+
+      <div
+        id="detalle-tarifario-semestre"
+
+        hidden
+
+        class="space-y-2 rounded-lg
+             border border-slate-200 p-4"
+      >
+        <p class="font-medium text-slate-800">Información del tarifario</p>
+
+        <div class="flex justify-between text-sm">
+          <span class="text-slate-500">Tarifas registradas</span>
+
+          <span id="tarifario-cantidad-registradas" class="font-medium">
+            —
+          </span>
+        </div>
+
+        <div class="flex justify-between text-sm">
+          <span class="text-slate-500">Tarifas requeridas</span>
+
+          <span id="tarifario-cantidad-requeridas" class="font-medium">
+            —
+          </span>
+        </div>
+
+        <div class="flex justify-between text-sm">
+          <span class="text-slate-500">Estado de configuración</span>
+
+          <span id="tarifario-estado-configuracion" class="font-medium">
+            —
+          </span>
+        </div>
+      </div>
+
+      <!-- Advertencia -->
+
+      <div
+        class="rounded-lg border
+             border-amber-200 bg-amber-50
+             p-3 text-xs text-amber-800"
+      >
+        Una vez utilizados los precios para registrar componentes económicos, el
+        tarifario del semestre quedará protegido y no podrá sustituirse.
+      </div>
+
+      <a
+        href="/economico/tarifarios"
+
+        class="inline-flex text-sm font-medium
+             text-blue-600 hover:underline"
+      >
+        Administrar tarifarios →
+      </a>
+
+      <!-- Botones -->
+
+      <div
+        class="flex justify-end gap-3
+             border-t border-slate-200 pt-5"
+      >
+        <Button
+          id="cancelar-tarifario-semestre"
+
+          variant="secondary"
+
+          type="button"
+        >
+          Cancelar
+        </Button>
+
+        <Button
+          id="guardar-tarifario-semestre"
+
+          type="submit"
+
+          disabled={true}
+        >
+          Guardar asociación
+        </Button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
+    import type { TarifarioDisponibleSemestre } from "../../../types/semestre";
+
     const modal = document.querySelector<HTMLDialogElement>("#modal-semestre");
     const titulo = document.getElementById("titulo-modal");
 
@@ -362,6 +805,320 @@ function formatearFecha(fecha: string | null) {
       }
 
       modal.showModal();
+    }
+
+    // =============================================
+    // CONFIGURACION DE TARIFARIOS POR SEMESTRE
+    // =============================================
+
+    const modalTarifarioSemestre = document.querySelector<HTMLDialogElement>(
+      "#modal-tarifario-semestre",
+    );
+
+    const selectorTarifarioSemestre = document.querySelector<HTMLSelectElement>(
+      "#selector-tarifario-semestre",
+    );
+
+    const campoTarifarioSemestreId = document.querySelector<HTMLInputElement>(
+      "#tarifario-semestre-id",
+    );
+
+    const textoTarifarioSemestreCodigo = document.getElementById(
+      "tarifario-semestre-codigo",
+    );
+
+    const detalleTarifarioSemestre = document.getElementById(
+      "detalle-tarifario-semestre",
+    );
+
+    const botonGuardarTarifarioSemestre =
+      document.querySelector<HTMLButtonElement>("#guardar-tarifario-semestre");
+
+    const formularioTarifarioSemestre = document.querySelector<HTMLFormElement>(
+      "#formulario-tarifario-semestre",
+    );
+
+    // =============================================
+    // RECUPERAR DATOS DEL SERVIDOR
+    // =============================================
+
+    const tarifariosDisponiblesPorSemestre = JSON.parse(
+      modalTarifarioSemestre?.dataset.tarifarios || "{}",
+    ) as Record<string, TarifarioDisponibleSemestre[]>;
+
+    const semestresConfiguracion = JSON.parse(
+      modalTarifarioSemestre?.dataset.semestres || "[]",
+    ) as {
+      id: string;
+
+      codigo: string;
+
+      tarifario_id: string | null;
+    }[];
+
+    let semestreConfiguracionActual = "";
+
+    let tarifarioOriginalSemestre = "";
+
+    // =============================================
+    // ACTUALIZAR DETALLE DEL TARIFARIO
+    // =============================================
+
+    function actualizarDetalleTarifarioSemestre() {
+      const seleccionado = selectorTarifarioSemestre?.value || "";
+
+      const tarifarios =
+        tarifariosDisponiblesPorSemestre[semestreConfiguracionActual] || [];
+
+      const tarifario = tarifarios.find((item) => item.id === seleccionado);
+
+      if (detalleTarifarioSemestre) {
+        detalleTarifarioSemestre.hidden = !tarifario;
+      }
+
+      if (tarifario) {
+        const registradas = document.getElementById(
+          "tarifario-cantidad-registradas",
+        );
+
+        const requeridas = document.getElementById(
+          "tarifario-cantidad-requeridas",
+        );
+
+        const estado = document.getElementById(
+          "tarifario-estado-configuracion",
+        );
+
+        if (registradas) {
+          registradas.textContent = String(tarifario.cantidad_tarifas);
+        }
+
+        if (requeridas) {
+          requeridas.textContent = String(
+            tarifario.cantidad_tarifas_requeridas,
+          );
+        }
+
+        if (estado) {
+          estado.textContent = tarifario.completo ? "Completo" : "Incompleto";
+
+          estado.classList.toggle("text-emerald-600", tarifario.completo);
+
+          estado.classList.toggle("text-amber-600", !tarifario.completo);
+        }
+      }
+
+      // Validar que exista un cambio real
+      // y que el tarifario pueda asociarse.
+
+      const cambioReal = seleccionado !== tarifarioOriginalSemestre;
+
+      const seleccionValida = seleccionado === "" || !!tarifario?.disponible;
+
+      if (botonGuardarTarifarioSemestre) {
+        botonGuardarTarifarioSemestre.disabled =
+          !semestreConfiguracionActual || !cambioReal || !seleccionValida;
+      }
+    }
+
+    // =============================================
+    // ABRIR MODAL
+    // =============================================
+
+    function abrirModalTarifarioSemestre(
+      semestreId: string,
+
+      semestreCodigo: string,
+
+      tarifarioOriginal: string,
+
+      tarifarioSeleccionado = tarifarioOriginal,
+    ) {
+      if (
+        !modalTarifarioSemestre ||
+        !selectorTarifarioSemestre ||
+        !campoTarifarioSemestreId
+      ) {
+        return;
+      }
+
+      if (
+        !Object.prototype.hasOwnProperty.call(
+          tarifariosDisponiblesPorSemestre,
+          semestreId,
+        )
+      ) {
+        return;
+      }
+
+      semestreConfiguracionActual = semestreId;
+
+      tarifarioOriginalSemestre = tarifarioOriginal;
+
+      campoTarifarioSemestreId.value = semestreId;
+
+      if (textoTarifarioSemestreCodigo) {
+        textoTarifarioSemestreCodigo.textContent = semestreCodigo;
+      }
+
+      // Limpiar opciones anteriores.
+
+      selectorTarifarioSemestre.replaceChildren();
+
+      const opcionVacia = document.createElement("option");
+
+      opcionVacia.value = "";
+
+      opcionVacia.textContent = "Sin tarifario asociado";
+
+      selectorTarifarioSemestre.append(opcionVacia);
+
+      const tarifarios = tarifariosDisponiblesPorSemestre[semestreId] || [];
+
+      for (const tarifario of tarifarios) {
+        const opcion = document.createElement("option");
+
+        opcion.value = tarifario.id;
+
+        let descripcion = "";
+
+        if (tarifario.estado === "ocupado") {
+          descripcion = ` - Asociado a ${tarifario.semestre_codigo}`;
+        } else if (tarifario.estado === "protegido") {
+          descripcion = " - Protegido";
+        } else if (tarifario.estado === "incompleto") {
+          descripcion = " - Incompleto";
+        } else if (tarifario.estado === "asociado") {
+          descripcion = " - Asociado actualmente";
+        }
+
+        opcion.textContent = tarifario.nombre + descripcion;
+
+        opcion.disabled =
+          !tarifario.disponible && tarifario.id !== tarifarioOriginal;
+
+        selectorTarifarioSemestre.append(opcion);
+      }
+
+      const opcionSeleccionada = Array.from(
+        selectorTarifarioSemestre.options,
+      ).find(
+        (opcion) => opcion.value === tarifarioSeleccionado && !opcion.disabled,
+      );
+
+      selectorTarifarioSemestre.value = opcionSeleccionada
+        ? opcionSeleccionada.value
+        : tarifarioOriginal;
+
+      actualizarDetalleTarifarioSemestre();
+
+      if (!modalTarifarioSemestre.open) {
+        modalTarifarioSemestre.showModal();
+      }
+    }
+
+    // =============================================
+    // BOTONES DE CONFIGURACION
+    // =============================================
+
+    document
+
+      .querySelectorAll<HTMLButtonElement>("[data-configurar-tarifario]")
+
+      .forEach((boton) => {
+        boton.addEventListener("click", () => {
+          abrirModalTarifarioSemestre(
+            boton.dataset.semestreId || "",
+
+            boton.dataset.semestreCodigo || "",
+
+            boton.dataset.tarifarioId || "",
+          );
+        });
+      });
+
+    // =============================================
+    // CAMBIAR SELECCION
+    // =============================================
+
+    selectorTarifarioSemestre?.addEventListener(
+      "change",
+
+      actualizarDetalleTarifarioSemestre,
+    );
+
+    // =============================================
+    // CANCELAR MODAL
+    // =============================================
+
+    document
+
+      .getElementById("cancelar-tarifario-semestre")
+
+      ?.addEventListener("click", () => {
+        modalTarifarioSemestre?.close();
+      });
+
+    // =============================================
+    // CONFIRMAR GUARDADO
+    // =============================================
+
+    formularioTarifarioSemestre?.addEventListener(
+      "submit",
+
+      (evento) => {
+        actualizarDetalleTarifarioSemestre();
+
+        if (
+          !botonGuardarTarifarioSemestre ||
+          botonGuardarTarifarioSemestre.disabled
+        ) {
+          evento.preventDefault();
+
+          return;
+        }
+
+        const tarifarioSeleccionado = selectorTarifarioSemestre?.value || "";
+
+        const mensaje =
+          tarifarioSeleccionado === ""
+            ? "¿Deseas quitar el tarifario asociado al semestre?"
+            : tarifarioOriginalSemestre
+              ? "¿Deseas cambiar el tarifario del semestre?"
+              : "¿Deseas asociar el tarifario seleccionado al semestre?";
+
+        if (!window.confirm(mensaje)) {
+          evento.preventDefault();
+
+          return;
+        }
+
+        botonGuardarTarifarioSemestre.disabled = true;
+
+        botonGuardarTarifarioSemestre.textContent = "Guardando...";
+      },
+    );
+
+    // =============================================
+    // REABRIR MODAL DESPUES DE UN ERROR
+    // =============================================
+
+    if (modalTarifarioSemestre?.dataset.reabrir === "true") {
+      const semestre = semestresConfiguracion.find(
+        (item) => item.id === modalTarifarioSemestre.dataset.semestreInicial,
+      );
+
+      if (semestre) {
+        abrirModalTarifarioSemestre(
+          semestre.id,
+
+          semestre.codigo,
+
+          semestre.tarifario_id || "",
+
+          modalTarifarioSemestre.dataset.tarifarioInicial || "",
+        );
+      }
     }
   </script>
 </AdminLayout>

@@ -1,0 +1,739 @@
+---
+import "../../styles/global.css";
+
+import { supabase } from "../../lib/supabase.server";
+
+import {
+  listarCostosCursos,
+  obtenerCostoCursoDetalle,
+  guardarCostoCurso,
+  validarGuardarCostoCursoInput,
+} from "../../services/costos-cursos.server";
+
+import { CANTIDAD_COMPONENTE_MAXIMA } from "../../types/costo-curso";
+
+import { solesACentimos } from "../../utils/moneda";
+
+export const prerender = false;
+
+// ======================================================
+// 1. PROTECCION DEL ENTORNO
+// ======================================================
+
+if (!import.meta.env.DEV || import.meta.env.MODE !== "test") {
+  return new Response("Prueba disponible exclusivamente en SIMRA-TEST.", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+// ======================================================
+// 2. TIPOS Y RESULTADOS
+// ======================================================
+
+interface ResultadoPrueba {
+  nombre: string;
+  conforme: boolean;
+  detalle: string;
+}
+
+interface CasoInvalido {
+  nombre: string;
+  datos: unknown;
+  origenEsperado: "validacion" | "rpc";
+}
+
+const resultados: ResultadoPrueba[] = [];
+
+function exigir(nombre: string, conforme: boolean, detalle = ""): void {
+  resultados.push({
+    nombre,
+    conforme,
+    detalle,
+  });
+
+  if (!conforme) {
+    throw new Error(`${nombre}: ${detalle}`);
+  }
+}
+
+let ejecutado = false;
+let errorGeneral = "";
+let fase = "Preparacion";
+
+// ======================================================
+// 3. CAPTURAR ESTADO DE LA BASE DE DATOS
+// ======================================================
+
+async function obtenerEstadoEconomico(): Promise<string> {
+  const tablas = [
+    "componentes_curso",
+    "tarifarios",
+    "tarifas",
+    "trabajos_realizados",
+    "remuneraciones",
+    "desembolsos",
+  ];
+
+  const estado: Record<string, unknown> = {};
+
+  for (const tabla of tablas) {
+    const { data, error } = await supabase.from(tabla).select("*").order("id");
+
+    if (error) {
+      throw new Error(`No fue posible consultar la tabla ${tabla}.`);
+    }
+
+    estado[tabla] = data ?? [];
+  }
+
+  return JSON.stringify(estado);
+}
+
+// ======================================================
+// 4. EJECUCION MEDIANTE POST
+// ======================================================
+
+if (Astro.request.method === "POST") {
+  const origen = Astro.request.headers.get("origin");
+
+  if (origen !== Astro.url.origin) {
+    return new Response("Origen de solicitud no permitido.", { status: 403 });
+  }
+
+  const formulario = await Astro.request.formData();
+
+  if (formulario.get("accion") !== "ejecutar_validacion_individual") {
+    return new Response("Accion no permitida.", { status: 400 });
+  }
+
+  ejecutado = true;
+
+  try {
+    // ==================================================
+    // 5. VALIDACIONES PREVIAS
+    // ==================================================
+
+    fase = "Validaciones previas";
+
+    const cursosIniciales = await listarCostosCursos();
+
+    exigir("Existen exactamente doce cursos", cursosIniciales.length === 12);
+
+    exigir(
+      "Todos los cursos son ficticios",
+      cursosIniciales.every(
+        (curso) =>
+          curso.curso_nombre.startsWith("TEST - Curso ") &&
+          ["2090-1", "2090-2"].includes(curso.semestre_codigo),
+      ),
+    );
+
+    exigir(
+      "Existen tres cursos configurados",
+      cursosIniciales.filter(
+        (curso) => curso.estado_economico === "configurado",
+      ).length === 3,
+    );
+
+    exigir(
+      "Existen nueve cursos sin configurar",
+      cursosIniciales.filter(
+        (curso) => curso.estado_economico === "sin_configurar",
+      ).length === 9,
+    );
+
+    const costoInicial = cursosIniciales.reduce(
+      (total, curso) => total + solesACentimos(curso.costo_real),
+      0n,
+    );
+
+    exigir("El costo real inicial es S/ 5,000.00", costoInicial === 500000n);
+
+    exigir(
+      "Existen seis componentes economicos",
+      cursosIniciales.reduce(
+        (total, curso) => total + curso.cantidad_componentes,
+        0,
+      ) === 6,
+    );
+
+    const curso = cursosIniciales.find(
+      (item) =>
+        item.curso_nombre === "TEST - Curso 01" &&
+        item.semestre_codigo === "2090-1",
+    );
+
+    const otroCurso = cursosIniciales.find(
+      (item) =>
+        item.curso_nombre === "TEST - Curso 07" &&
+        item.semestre_codigo === "2090-2",
+    );
+
+    if (
+      !curso ||
+      !curso.tarifario_id ||
+      !otroCurso ||
+      !otroCurso.tarifario_id
+    ) {
+      throw new Error("No se encontraron los cursos o tarifarios de prueba.");
+    }
+
+    exigir(
+      "Los tarifarios de ambos semestres son diferentes",
+      curso.tarifario_id !== otroCurso.tarifario_id,
+    );
+
+    const detalle = await obtenerCostoCursoDetalle(curso.curso_semestre_id);
+
+    exigir(
+      "El curso de prueba tiene dos componentes",
+      detalle.componentes.length === 2,
+    );
+
+    exigir(
+      "El costo inicial del curso es S/ 2,200.00",
+      detalle.costo_real === "2200.00",
+    );
+
+    const guia = detalle.componentes.find(
+      (componente) => componente.responsabilidad_nombre === "Guia instructiva",
+    );
+
+    const videos = detalle.componentes.find(
+      (componente) => componente.responsabilidad_nombre === "Videos",
+    );
+
+    if (!guia || !videos) {
+      throw new Error("No se encontraron los componentes necesarios.");
+    }
+
+    exigir("El curso tiene ocho videos registrados", videos.cantidad === 8);
+
+    // ==================================================
+    // 6. PREPARAR IDENTIFICADORES INEXISTENTES
+    // ==================================================
+
+    const uuidInexistente = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+
+    const { data: responsabilidadInexistente, error: errorResponsabilidad } =
+      await supabase
+        .from("responsabilidades")
+        .select("id")
+        .eq("id", uuidInexistente)
+        .maybeSingle();
+
+    if (errorResponsabilidad) {
+      throw new Error(
+        "No fue posible verificar la responsabilidad inexistente.",
+      );
+    }
+
+    exigir(
+      "El UUID de responsabilidad de prueba no existe",
+      responsabilidadInexistente === null,
+    );
+
+    const { data: cursoInexistente, error: errorCurso } = await supabase
+      .from("cursos_semestre")
+      .select("id")
+      .eq("id", uuidInexistente)
+      .maybeSingle();
+
+    if (errorCurso) {
+      throw new Error("No fue posible verificar el curso inexistente.");
+    }
+
+    exigir("El UUID de curso de prueba no existe", cursoInexistente === null);
+
+    // ==================================================
+    // 7. CONFIGURACION BASE VALIDA
+    // ==================================================
+
+    const base = {
+      curso_semestre_id: curso.curso_semestre_id,
+      tarifario_esperado_id: curso.tarifario_id,
+      componentes: [
+        {
+          responsabilidad_id: guia.responsabilidad_id,
+          cantidad: guia.cantidad,
+        },
+        {
+          responsabilidad_id: videos.responsabilidad_id,
+          cantidad: videos.cantidad,
+        },
+      ],
+    };
+
+    function conCantidadVideos(cantidad: unknown) {
+      return {
+        ...base,
+        componentes: [
+          base.componentes[0],
+          {
+            responsabilidad_id: videos!.responsabilidad_id,
+            cantidad,
+          },
+        ],
+      };
+    }
+
+    // ==================================================
+    // 8. CASOS INVALIDOS
+    // ==================================================
+
+    fase = "Preparacion de casos invalidos";
+
+    const casos: CasoInvalido[] = [
+      {
+        nombre: "Cantidad igual a cero",
+        datos: conCantidadVideos(0),
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Cantidad negativa",
+        datos: conCantidadVideos(-1),
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Cantidad decimal",
+        datos: conCantidadVideos(2.5),
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Cantidad superior al maximo permitido",
+        datos: conCantidadVideos(CANTIDAD_COMPONENTE_MAXIMA + 1),
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Cantidad enviada como texto",
+        datos: conCantidadVideos("8"),
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Responsabilidad duplicada",
+        datos: {
+          ...base,
+          componentes: [base.componentes[0], base.componentes[0]],
+        },
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Lista de componentes vacia",
+        datos: {
+          ...base,
+          componentes: [],
+        },
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "UUID de responsabilidad invalido",
+        datos: {
+          ...base,
+          componentes: [
+            {
+              responsabilidad_id: "uuid-invalido",
+              cantidad: 1,
+            },
+          ],
+        },
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Responsabilidad inexistente",
+        datos: {
+          ...base,
+          componentes: [
+            {
+              responsabilidad_id: uuidInexistente,
+              cantidad: 1,
+            },
+          ],
+        },
+        origenEsperado: "rpc",
+      },
+
+      {
+        nombre: "UUID de curso invalido",
+        datos: {
+          ...base,
+          curso_semestre_id: "curso-invalido",
+        },
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Curso inexistente",
+        datos: {
+          ...base,
+          curso_semestre_id: uuidInexistente,
+        },
+        origenEsperado: "rpc",
+      },
+
+      {
+        nombre: "UUID de tarifario invalido",
+        datos: {
+          ...base,
+          tarifario_esperado_id: "tarifario-invalido",
+        },
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Tarifario perteneciente a otro semestre",
+        datos: {
+          ...base,
+          tarifario_esperado_id: otroCurso.tarifario_id,
+        },
+        origenEsperado: "rpc",
+      },
+
+      {
+        nombre: "Datos de entrada nulos",
+        datos: null,
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Componentes con estructura incorrecta",
+        datos: {
+          ...base,
+          componentes: {
+            cantidad: 1,
+          },
+        },
+        origenEsperado: "validacion",
+      },
+
+      {
+        nombre: "Operacion parcialmente valida",
+        datos: {
+          ...base,
+          componentes: [
+            {
+              responsabilidad_id: videos.responsabilidad_id,
+              cantidad: 10,
+            },
+            {
+              responsabilidad_id: uuidInexistente,
+              cantidad: 1,
+            },
+          ],
+        },
+        origenEsperado: "rpc",
+      },
+    ];
+
+    const estadoInicial = await obtenerEstadoEconomico();
+
+    // ==================================================
+    // 9. EJECUTAR LOS CASOS INVALIDOS
+    // ==================================================
+
+    for (const caso of casos) {
+      fase = caso.nombre;
+
+      let rechazadoLocalmente = false;
+
+      try {
+        validarGuardarCostoCursoInput(caso.datos);
+      } catch {
+        rechazadoLocalmente = true;
+      }
+
+      exigir(
+        `${caso.nombre}: etapa de validacion correcta`,
+        rechazadoLocalmente === (caso.origenEsperado === "validacion"),
+      );
+
+      let rechazado = false;
+      let mensajeError = "";
+
+      try {
+        await guardarCostoCurso(caso.datos);
+      } catch (error) {
+        rechazado = true;
+
+        mensajeError = error instanceof Error ? error.message : "";
+      }
+
+      const estadoActual = await obtenerEstadoEconomico();
+
+      exigir(`${caso.nombre}: operacion rechazada`, rechazado, mensajeError);
+
+      exigir(
+        `${caso.nombre}: mensaje de error disponible`,
+        mensajeError.trim().length > 0,
+      );
+
+      exigir(
+        `${caso.nombre}: sin error de respuesta ambigua`,
+        !mensajeError.includes("Es posible que los cambios se hayan guardado"),
+      );
+
+      exigir(
+        `${caso.nombre}: base de datos intacta`,
+        estadoActual === estadoInicial,
+      );
+    }
+
+    // ==================================================
+    // 10. VERIFICACIONES FINALES
+    // ==================================================
+
+    fase = "Verificaciones finales";
+
+    const cursosFinales = await listarCostosCursos();
+
+    exigir("Se conservan los doce cursos", cursosFinales.length === 12);
+
+    exigir(
+      "Se conservan los tres cursos configurados",
+      cursosFinales.filter((item) => item.estado_economico === "configurado")
+        .length === 3,
+    );
+
+    exigir(
+      "Se conservan los nueve cursos pendientes",
+      cursosFinales.filter((item) => item.estado_economico === "sin_configurar")
+        .length === 9,
+    );
+
+    exigir(
+      "Se conservan los seis componentes",
+      cursosFinales.reduce(
+        (total, item) => total + item.cantidad_componentes,
+        0,
+      ) === 6,
+    );
+
+    const costoFinal = cursosFinales.reduce(
+      (total, item) => total + solesACentimos(item.costo_real),
+      0n,
+    );
+
+    exigir("El costo real permanece en S/ 5,000.00", costoFinal === 500000n);
+
+    const detalleFinal = await obtenerCostoCursoDetalle(
+      curso.curso_semestre_id,
+    );
+
+    exigir(
+      "El curso de prueba conserva sus componentes",
+      detalleFinal.componentes.length === 2,
+    );
+
+    exigir(
+      "El curso de prueba conserva su costo original",
+      detalleFinal.costo_real === "2200.00",
+    );
+
+    const videosFinal = detalleFinal.componentes.find(
+      (componente) => componente.id === videos.id,
+    );
+
+    exigir(
+      "Los videos conservan su cantidad original",
+      videosFinal?.cantidad === 8,
+    );
+
+    exigir(
+      "El segundo semestre permanece intacto",
+      cursosFinales
+        .filter((item) => item.semestre_codigo === "2090-2")
+        .every(
+          (item) =>
+            item.estado_economico === "sin_configurar" &&
+            item.costo_real === "0.00" &&
+            !item.tarifario_protegido,
+        ),
+    );
+
+    exigir(
+      "El estado economico completo permanece intacto",
+      (await obtenerEstadoEconomico()) === estadoInicial,
+    );
+
+    fase = "Pruebas finalizadas";
+  } catch (error) {
+    errorGeneral =
+      error instanceof Error ? error.message : "Error desconocido.";
+
+    console.error("[SIMRA-TEST] Validacion individual:", errorGeneral);
+  }
+}
+
+const conformes = resultados.filter((resultado) => resultado.conforme).length;
+
+const noConformes = resultados.filter(
+  (resultado) => !resultado.conforme,
+).length;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>
+      SIMRA-TEST | Validacion individual
+    </title>
+  </head>
+
+  <body class="min-h-screen bg-slate-100 text-slate-900">
+    <main class="mx-auto max-w-6xl p-6">
+      <header class="mb-6 rounded-xl bg-slate-900 p-6 text-white">
+        <p class="mb-2 text-sm font-semibold text-emerald-400">
+          ENTORNO EXCLUSIVO SIMRA-TEST
+        </p>
+
+        <h1 class="text-2xl font-bold">
+          Validacion de operaciones economicas invalidas
+        </h1>
+
+        <p class="mt-2 text-sm text-slate-300">Etapa 16.5.8.3.C.3.4</p>
+      </header>
+
+      {!ejecutado && (
+        <section class="rounded-xl border border-amber-300 bg-amber-50 p-6">
+          <h2 class="text-lg font-bold">Pruebas de rechazo de operaciones</h2>
+
+          <p class="mt-3 text-sm">
+            Se ejecutaran 16 operaciones invalidas contra los servicios
+            economicos de SIMRA.
+          </p>
+
+          <p class="mt-2 text-sm">
+            Todas las operaciones deben ser rechazadas. El costo real debe
+            permanecer en S/ 5,000.00.
+          </p>
+
+          <p class="mt-2 text-sm font-semibold">
+            No ejecutar otras operaciones economicas mientras se realizan estas
+            pruebas.
+          </p>
+
+          <form method="POST" class="mt-5">
+            <input
+              type="hidden"
+              name="accion"
+              value="ejecutar_validacion_individual"
+            />
+
+            <button
+              type="submit"
+              class="rounded-lg bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700"
+            >
+              Ejecutar pruebas de validacion
+            </button>
+          </form>
+        </section>
+      )}
+
+      {ejecutado && (
+        <>
+          <section class="mb-6 grid gap-4 md:grid-cols-3">
+            <div class="rounded-xl bg-white p-5 shadow-sm">
+              <p class="text-sm text-slate-500">Verificaciones ejecutadas</p>
+
+              <p class="mt-2 text-3xl font-bold">{resultados.length}</p>
+            </div>
+
+            <div class="rounded-xl bg-white p-5 shadow-sm">
+              <p class="text-sm text-slate-500">Conformes</p>
+
+              <p class="mt-2 text-3xl font-bold text-emerald-600">
+                {conformes}
+              </p>
+            </div>
+
+            <div class="rounded-xl bg-white p-5 shadow-sm">
+              <p class="text-sm text-slate-500">No conformes</p>
+
+              <p class="mt-2 text-3xl font-bold text-red-600">{noConformes}</p>
+            </div>
+          </section>
+
+          {errorGeneral ? (
+            <section class="mb-6 rounded-xl border border-red-300 bg-red-50 p-5">
+              <h2 class="font-bold text-red-800">Ejecucion detenida</h2>
+
+              <p class="mt-2 text-sm">Fase: {fase}</p>
+
+              <p class="mt-2 text-sm text-red-700">{errorGeneral}</p>
+
+              <p class="mt-3 text-sm font-semibold">
+                Revisar el estado de la base de datos antes de repetir las
+                pruebas.
+              </p>
+            </section>
+          ) : (
+            <section class="mb-6 rounded-xl border border-emerald-300 bg-emerald-50 p-5">
+              <h2 class="font-bold text-emerald-800">
+                Todas las verificaciones fueron conformes
+              </h2>
+
+              <p class="mt-2 text-sm">
+                Las operaciones invalidas fueron rechazadas sin alterar los
+                registros economicos.
+              </p>
+            </section>
+          )}
+
+          <section class="overflow-x-auto rounded-xl bg-white shadow-sm">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-200">
+                <tr>
+                  <th class="p-3">N.</th>
+
+                  <th class="p-3">Verificacion</th>
+
+                  <th class="p-3">Resultado</th>
+
+                  <th class="p-3">Detalle</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {resultados.map((resultado, indice) => (
+                  <tr class="border-b border-slate-200">
+                    <td class="p-3">{indice + 1}</td>
+
+                    <td class="p-3">{resultado.nombre}</td>
+
+                    <td class="p-3">
+                      <span
+                        class:list={[
+                          "rounded px-2 py-1 text-xs font-bold",
+                          resultado.conforme
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-red-100 text-red-700",
+                        ]}
+                      >
+                        {resultado.conforme ? "CONFORME" : "NO CONFORME"}
+                      </span>
+                    </td>
+
+                    <td class="p-3">{resultado.detalle}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
+    </main>
+  </body>
+</html>

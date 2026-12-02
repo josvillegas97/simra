@@ -29,6 +29,12 @@ export default defineConfig({
         context: "server",
         access: "secret",
       }),
+
+      SIMRA_TEST_PROJECT_REF: envField.string({
+        context: "server",
+        access: "secret",
+        optional: true,
+      }),
     },
   },
 });

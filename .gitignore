@@ -24,3 +24,6 @@ pnpm-debug.log*
 
 # jetbrains setting folder
 .idea/
+
+# Archivos SQL generados automaticamente
+/supabase/setup/simra_test_setup.sql

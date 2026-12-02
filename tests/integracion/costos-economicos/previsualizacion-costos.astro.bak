@@ -1,0 +1,1331 @@
+---
+export const prerender = false;
+
+import "../../styles/global.css";
+
+import {
+  listarCostosCursos,
+  obtenerCostoCursoDetalle,
+  obtenerTarifarioSemestreCosto,
+  listarMaterialesConfiguracionMasiva,
+  construirMaterialesConfiguracionIndividual,
+  previsualizarConfiguracionMasiva,
+  listarComponentesCostosCursos,
+} from "../../services/costos-cursos.server";
+
+import {
+  calcularSubtotalComponenteCosto,
+  sumarCostosEconomicos,
+} from "../../utils/costos-curso";
+
+import { formatearMoneda } from "../../utils/moneda";
+
+import { TRAMOS_CREDITOS } from "../../types/tarifario";
+
+import type {
+  CostoCursoResumen,
+  CostoCursoDetalle,
+  MaterialConfiguracionMasiva,
+  MaterialConfiguracionIndividual,
+  ConfigurarCostosCursosMasivoInput,
+  ConfigurarMaterialMasivoInput,
+  PrevisualizacionConfiguracionMasiva,
+} from "../../types/costo-curso";
+
+// ======================================================
+// SEGURIDAD
+// ======================================================
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", { status: 403 });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+// ======================================================
+// SEMESTRES DE REFERENCIA
+// ======================================================
+
+const SEMESTRE_2026 = "5a863de4-698e-4b06-bfc4-2cb9970175d3";
+
+const SEMESTRE_2027 = "05249dbd-030c-41aa-b8be-0fa6e12fa829";
+
+// ======================================================
+// TIPOS INTERNOS
+// ======================================================
+
+interface ResultadoPrueba {
+  codigo: string;
+  nombre: string;
+  esperado: string;
+  obtenido: string;
+  conforme: boolean;
+}
+
+interface DetallePruebaCurso {
+  detalle: CostoCursoDetalle;
+
+  materiales: MaterialConfiguracionIndividual[];
+}
+
+// ======================================================
+// VARIABLES
+// ======================================================
+
+const pruebas: ResultadoPrueba[] = [];
+
+const detallesCursos: DetallePruebaCurso[] = [];
+
+let materialesCatalogo: MaterialConfiguracionMasiva[] = [];
+
+let previsualizacion: PrevisualizacionConfiguracionMasiva | null = null;
+
+let nombreTarifario = "";
+
+let errorGeneral = "";
+
+// ======================================================
+// REGISTRAR PRUEBAS
+// ======================================================
+
+function registrarPrueba(
+  codigo: string,
+
+  nombre: string,
+
+  esperado: string | number | boolean,
+
+  obtenido: string | number | boolean,
+): void {
+  pruebas.push({
+    codigo,
+    nombre,
+
+    esperado: String(esperado),
+
+    obtenido: String(obtenido),
+
+    conforme: esperado === obtenido,
+  });
+}
+
+// ======================================================
+// VERIFICAR SOLICITUDES RECHAZADAS
+// ======================================================
+
+async function comprobarRechazo(
+  codigo: string,
+
+  nombre: string,
+
+  operacion: () => Promise<unknown>,
+
+  patronMensaje: RegExp,
+): Promise<void> {
+  let rechazoCorrecto = false;
+
+  let mensajeObtenido = "La operación no fue rechazada.";
+
+  try {
+    await operacion();
+  } catch (error) {
+    mensajeObtenido = error instanceof Error ? error.message : String(error);
+
+    rechazoCorrecto = patronMensaje.test(mensajeObtenido);
+  }
+
+  pruebas.push({
+    codigo,
+    nombre,
+
+    esperado: `Rechazo: ${patronMensaje.source}`,
+
+    obtenido: mensajeObtenido,
+
+    conforme: rechazoCorrecto,
+  });
+}
+
+// ======================================================
+// NORMALIZAR NOMBRES DE MATERIALES
+// ======================================================
+
+function normalizarNombre(nombre: string): string {
+  return nombre
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+// ======================================================
+// EJECUTAR PRUEBAS DE INTEGRACION
+// ======================================================
+
+try {
+  const [cursos2026, tarifario2026, tarifario2027] = await Promise.all([
+    listarCostosCursos({
+      semestre_id: SEMESTRE_2026,
+    }),
+
+    obtenerTarifarioSemestreCosto(SEMESTRE_2026),
+
+    obtenerTarifarioSemestreCosto(SEMESTRE_2027),
+  ]);
+
+  if (!tarifario2026 || !tarifario2027) {
+    throw new Error(
+      "Los semestres de prueba deben " + "tener tarifarios asociados.",
+    );
+  }
+
+  nombreTarifario = tarifario2026.nombre;
+
+  // ==================================================
+  // SELECCIONAR UN CURSO REAL POR CADA TRAMO
+  // ==================================================
+
+  const cursosSeleccionados: CostoCursoResumen[] = [];
+
+  for (const tramo of TRAMOS_CREDITOS) {
+    const curso = cursos2026.find(
+      (item) =>
+        item.tramo === tramo && item.estado_economico === "sin_configurar",
+    );
+
+    if (!curso) {
+      throw new Error(
+        `No se encontró un curso pendiente ` + `para el tramo ${tramo}.`,
+      );
+    }
+
+    cursosSeleccionados.push(curso);
+  }
+
+  const cursosIds = cursosSeleccionados.map((curso) => curso.curso_semestre_id);
+
+  // ==================================================
+  // CAPTURAR ESTADO INICIAL
+  // ==================================================
+
+  const componentesAntes = await listarComponentesCostosCursos(cursosIds);
+
+  // ==================================================
+  // GRUPO A: CATALOGO Y TARIFARIOS
+  // ==================================================
+
+  materialesCatalogo = await listarMaterialesConfiguracionMasiva(
+    tarifario2026.id,
+  );
+
+  registrarPrueba(
+    "A01",
+
+    "Cantidad actual de materiales académicos",
+
+    6,
+
+    materialesCatalogo.length,
+  );
+
+  registrarPrueba(
+    "A02",
+
+    "Materiales con tarifas en los tres tramos",
+
+    true,
+
+    materialesCatalogo.every((material) =>
+      TRAMOS_CREDITOS.every((tramo) => Boolean(material.tarifas[tramo])),
+    ),
+  );
+
+  registrarPrueba(
+    "A03",
+
+    "Tarifas pertenecientes al semestre",
+
+    true,
+
+    materialesCatalogo.every((material) =>
+      TRAMOS_CREDITOS.every(
+        (tramo) => material.tarifas[tramo]?.tarifario_id === tarifario2026.id,
+      ),
+    ),
+  );
+
+  registrarPrueba(
+    "A04",
+
+    "Identificadores de materiales únicos",
+
+    materialesCatalogo.length,
+
+    new Set(materialesCatalogo.map((material) => material.responsabilidad_id))
+      .size,
+  );
+
+  registrarPrueba(
+    "A05",
+
+    "Materiales inicialmente desmarcados",
+
+    true,
+
+    materialesCatalogo.every(
+      (material) =>
+        !material.seleccionado &&
+        material.modo_cantidad === "referencial" &&
+        material.cantidad_personalizada === null,
+    ),
+  );
+
+  registrarPrueba(
+    "A06",
+
+    "Cantidad referencial válida",
+
+    true,
+
+    materialesCatalogo.every((material) =>
+      TRAMOS_CREDITOS.every((tramo) => {
+        const cantidad = material.tarifas[tramo]?.cantidad_referencia;
+
+        return (
+          typeof cantidad === "number" &&
+          Number.isSafeInteger(cantidad) &&
+          cantidad > 0 &&
+          cantidad <= 99999999
+        );
+      }),
+    ),
+  );
+
+  // ==================================================
+  // GRUPO B: DETALLE ECONOMICO INDIVIDUAL
+  // ==================================================
+
+  const detalles = await Promise.all(
+    cursosSeleccionados.map((curso) =>
+      obtenerCostoCursoDetalle(curso.curso_semestre_id),
+    ),
+  );
+
+  for (const detalle of detalles) {
+    detallesCursos.push({
+      detalle,
+
+      materiales: construirMaterialesConfiguracionIndividual(detalle),
+    });
+  }
+
+  registrarPrueba(
+    "B01",
+
+    "Detalle recuperado de los tres cursos",
+
+    3,
+
+    detallesCursos.length,
+  );
+
+  registrarPrueba(
+    "B02",
+
+    "Correspondencia de identificadores",
+
+    true,
+
+    detalles.every(
+      (detalle, indice) =>
+        detalle.curso_semestre_id ===
+        cursosSeleccionados[indice].curso_semestre_id,
+    ),
+  );
+
+  registrarPrueba(
+    "B03",
+
+    "Correspondencia de tramos tarifarios",
+
+    true,
+
+    detalles.every(
+      (detalle, indice) => detalle.tramo === TRAMOS_CREDITOS[indice],
+    ),
+  );
+
+  registrarPrueba(
+    "B04",
+
+    "Tarifario correcto en los tres cursos",
+
+    true,
+
+    detalles.every(
+      (detalle) =>
+        detalle.tarifario_id === tarifario2026.id &&
+        detalle.tarifario?.id === tarifario2026.id,
+    ),
+  );
+
+  registrarPrueba(
+    "B05",
+
+    "Cursos sin componentes registrados",
+
+    true,
+
+    detalles.every(
+      (detalle) =>
+        detalle.componentes.length === 0 &&
+        detalle.cantidad_componentes === 0 &&
+        detalle.estado_economico === "sin_configurar",
+    ),
+  );
+
+  registrarPrueba(
+    "B06",
+
+    "Costo real inicial de los tres cursos",
+
+    true,
+
+    detalles.every((detalle) => detalle.costo_real === "0.00"),
+  );
+
+  registrarPrueba(
+    "B07",
+
+    "Formulario con todos los materiales disponibles",
+
+    true,
+
+    detallesCursos.every(
+      (item) => item.materiales.length === materialesCatalogo.length,
+    ),
+  );
+
+  registrarPrueba(
+    "B08",
+
+    "Materiales individuales sin selección inicial",
+
+    true,
+
+    detallesCursos.every((item) =>
+      item.materiales.every((material) => !material.seleccionado),
+    ),
+  );
+
+  registrarPrueba(
+    "B09",
+
+    "Cantidad individual inicial igual a la referencial",
+
+    true,
+
+    detallesCursos.every((item) =>
+      item.materiales.every(
+        (material) => material.cantidad === material.cantidad_referencia,
+      ),
+    ),
+  );
+
+  registrarPrueba(
+    "B10",
+
+    "Materiales sin protección histórica",
+
+    true,
+
+    detallesCursos.every((item) =>
+      item.materiales.every(
+        (material) =>
+          !material.protegido &&
+          material.componente_id === null &&
+          material.cantidad_trabajos_realizados === 0,
+      ),
+    ),
+  );
+
+  registrarPrueba(
+    "B11",
+
+    "Subtotales inicialmente en cero",
+
+    true,
+
+    detallesCursos.every((item) =>
+      item.materiales.every((material) => material.subtotal === "0.00"),
+    ),
+  );
+
+  registrarPrueba(
+    "B12",
+
+    "Precios individuales coinciden con el catálogo",
+
+    true,
+
+    detallesCursos.every((item) =>
+      item.materiales.every((material) => {
+        const catalogo = materialesCatalogo.find(
+          (registro) =>
+            registro.responsabilidad_id === material.responsabilidad_id,
+        );
+
+        const tramo = item.detalle.tramo;
+
+        if (!catalogo || !tramo) {
+          return false;
+        }
+
+        const tarifa = catalogo.tarifas[tramo];
+
+        return (
+          tarifa?.tarifa_id === material.tarifa_id &&
+          tarifa.monto_unitario === material.monto_unitario &&
+          tarifa.cantidad_referencia === material.cantidad_referencia
+        );
+      }),
+    ),
+  );
+
+  // ==================================================
+  // GRUPO C: PREVISUALIZACION MASIVA
+  // ==================================================
+
+  const mdi = materialesCatalogo.find(
+    (material) => normalizarNombre(material.responsabilidad_nombre) === "mdi",
+  );
+
+  const guia = materialesCatalogo.find(
+    (material) =>
+      normalizarNombre(material.responsabilidad_nombre) === "guia instructiva",
+  );
+
+  const videos = materialesCatalogo.find(
+    (material) =>
+      normalizarNombre(material.responsabilidad_nombre) === "videos",
+  );
+
+  if (!mdi || !guia || !videos) {
+    throw new Error(
+      "No se encontraron MDI, Guía instructiva " +
+        "y Videos en el catálogo actual.",
+    );
+  }
+
+  const seleccion: ConfigurarMaterialMasivoInput[] = [
+    {
+      responsabilidad_id: mdi.responsabilidad_id,
+
+      cantidad: null,
+    },
+
+    {
+      responsabilidad_id: guia.responsabilidad_id,
+
+      cantidad: null,
+    },
+
+    {
+      responsabilidad_id: videos.responsabilidad_id,
+
+      cantidad: 6,
+    },
+  ];
+
+  const solicitud: ConfigurarCostosCursosMasivoInput = {
+    semestre_id: SEMESTRE_2026,
+
+    tarifario_esperado_id: tarifario2026.id,
+
+    cursos_semestre_ids: cursosIds,
+
+    materiales: seleccion,
+  };
+
+  previsualizacion = await previsualizarConfiguracionMasiva(solicitud);
+
+  registrarPrueba(
+    "C01",
+
+    "Cursos solicitados en previsualización",
+
+    3,
+
+    previsualizacion.cursos_solicitados,
+  );
+
+  registrarPrueba(
+    "C02",
+
+    "Cursos por configurar",
+
+    3,
+
+    previsualizacion.cursos_por_configurar,
+  );
+
+  registrarPrueba(
+    "C03",
+
+    "Cursos omitidos",
+
+    0,
+
+    previsualizacion.cursos_por_omitir,
+  );
+
+  registrarPrueba(
+    "C04",
+
+    "Total de componentes estimados",
+
+    9,
+
+    previsualizacion.total_componentes_estimados,
+  );
+
+  // Calcular los importes esperados a partir
+  // de las tarifas reales, no de precios fijos.
+
+  const costosEsperados = new Map<string, string>();
+
+  for (const curso of cursosSeleccionados) {
+    if (!curso.tramo) {
+      throw new Error("Curso sin tramo tarifario.");
+    }
+
+    const tarifaMDI = mdi.tarifas[curso.tramo];
+
+    const tarifaGuia = guia.tarifas[curso.tramo];
+
+    const tarifaVideos = videos.tarifas[curso.tramo];
+
+    if (!tarifaMDI || !tarifaGuia || !tarifaVideos) {
+      throw new Error("Tarifas de prueba incompletas.");
+    }
+
+    const costoEsperado = sumarCostosEconomicos([
+      calcularSubtotalComponenteCosto(
+        tarifaMDI.monto_unitario,
+
+        tarifaMDI.cantidad_referencia,
+      ),
+
+      calcularSubtotalComponenteCosto(
+        tarifaGuia.monto_unitario,
+
+        tarifaGuia.cantidad_referencia,
+      ),
+
+      calcularSubtotalComponenteCosto(
+        tarifaVideos.monto_unitario,
+
+        6,
+      ),
+    ]);
+
+    costosEsperados.set(
+      curso.curso_semestre_id,
+
+      costoEsperado,
+    );
+  }
+
+  registrarPrueba(
+    "C05",
+
+    "Costo estimado individual por curso",
+
+    true,
+
+    previsualizacion.cursos.every(
+      (curso) =>
+        curso.costo_estimado === costosEsperados.get(curso.curso_semestre_id),
+    ) && previsualizacion.cursos.length === 3,
+  );
+
+  registrarPrueba(
+    "C06",
+
+    "Costo total estimado consolidado",
+
+    sumarCostosEconomicos([...costosEsperados.values()]),
+
+    previsualizacion.costo_total_estimado,
+  );
+
+  registrarPrueba(
+    "C07",
+
+    "Resumen con los tres tramos",
+
+    3,
+
+    previsualizacion.resumen_por_tramo.length,
+  );
+
+  registrarPrueba(
+    "C08",
+
+    "Un curso y tres componentes por tramo",
+
+    true,
+
+    previsualizacion.resumen_por_tramo.every(
+      (item) => item.cantidad_cursos === 1 && item.cantidad_componentes === 3,
+    ),
+  );
+
+  registrarPrueba(
+    "C09",
+
+    "Consistencia monetaria de los subtotales",
+
+    previsualizacion.costo_total_estimado,
+
+    sumarCostosEconomicos(
+      previsualizacion.resumen_por_tramo.map((item) => item.costo_estimado),
+    ),
+  );
+
+  registrarPrueba(
+    "C10",
+
+    "Identidad de todos los cursos previsualizados",
+
+    JSON.stringify([...cursosIds].sort()),
+
+    JSON.stringify(
+      previsualizacion.cursos.map((curso) => curso.curso_semestre_id).sort(),
+    ),
+  );
+
+  // ==================================================
+  // GRUPO D: RECHAZOS CONTROLADOS
+  // ==================================================
+
+  await comprobarRechazo(
+    "D01",
+
+    "Rechazar tarifario de otro semestre",
+
+    () =>
+      previsualizarConfiguracionMasiva({
+        ...solicitud,
+
+        tarifario_esperado_id: tarifario2027.id,
+      }),
+
+    /tarifario asociado al semestre ha cambiado/i,
+  );
+
+  await comprobarRechazo(
+    "D02",
+
+    "Rechazar selección vacía de cursos",
+
+    () =>
+      previsualizarConfiguracionMasiva({
+        ...solicitud,
+
+        cursos_semestre_ids: [],
+      }),
+
+    /seleccionar al menos un curso/i,
+  );
+
+  await comprobarRechazo(
+    "D03",
+
+    "Rechazar cursos duplicados",
+
+    () =>
+      previsualizarConfiguracionMasiva({
+        ...solicitud,
+
+        cursos_semestre_ids: [cursosIds[0], cursosIds[0]],
+      }),
+
+    /cursos duplicados/i,
+  );
+
+  await comprobarRechazo(
+    "D04",
+
+    "Rechazar selección vacía de materiales",
+
+    () =>
+      previsualizarConfiguracionMasiva({
+        ...solicitud,
+
+        materiales: [],
+      }),
+
+    /seleccionar al menos un material/i,
+  );
+
+  await comprobarRechazo(
+    "D05",
+
+    "Rechazar cantidad inválida",
+
+    () =>
+      previsualizarConfiguracionMasiva({
+        ...solicitud,
+
+        materiales: [
+          {
+            responsabilidad_id: videos.responsabilidad_id,
+
+            cantidad: 0,
+          },
+        ],
+      }),
+
+    /cantidad debe ser un número entero/i,
+  );
+
+  await comprobarRechazo(
+    "D06",
+
+    "Rechazar cursos que no pertenecen al semestre",
+
+    () =>
+      previsualizarConfiguracionMasiva({
+        ...solicitud,
+
+        semestre_id: SEMESTRE_2027,
+
+        tarifario_esperado_id: tarifario2027.id,
+      }),
+
+    /no existe o no pertenece al semestre/i,
+  );
+
+  // ==================================================
+  // GRUPO E: CONSERVACION DE LA BASE DE DATOS
+  // ==================================================
+
+  const [componentesDespues, tarifarioDespues] = await Promise.all([
+    listarComponentesCostosCursos(cursosIds),
+
+    obtenerTarifarioSemestreCosto(SEMESTRE_2026),
+  ]);
+
+  registrarPrueba(
+    "E01",
+
+    "Componentes económicos sin modificaciones",
+
+    JSON.stringify(componentesAntes),
+
+    JSON.stringify(componentesDespues),
+  );
+
+  registrarPrueba(
+    "E02",
+
+    "Tarifario conserva su estado de protección",
+
+    tarifario2026.bloqueado_at ?? "null",
+
+    tarifarioDespues?.bloqueado_at ??
+      (tarifarioDespues ? "null" : "No encontrado"),
+  );
+
+  registrarPrueba(
+    "E03",
+
+    "Tarifario conserva su fecha de actualización",
+
+    tarifario2026.updated_at,
+
+    tarifarioDespues?.updated_at ?? "No encontrado",
+  );
+} catch (error) {
+  console.error(
+    "[SIMRA - Integración de previsualización]",
+
+    error,
+  );
+
+  errorGeneral =
+    error instanceof Error
+      ? error.message
+      : "Error de integración. Revisa la consola del servidor.";
+}
+
+// ======================================================
+// RESULTADOS CONSOLIDADOS
+// ======================================================
+
+const TOTAL_PRUEBAS_ESPERADAS = 37;
+
+const totalPruebas = pruebas.length;
+
+const pruebasConformes = pruebas.filter((prueba) => prueba.conforme).length;
+
+const pruebasFallidas = totalPruebas - pruebasConformes;
+
+const pruebasPendientes = Math.max(
+  0,
+
+  TOTAL_PRUEBAS_ESPERADAS - totalPruebas,
+);
+
+const todoConforme =
+  !errorGeneral &&
+  pruebasFallidas === 0 &&
+  totalPruebas === TOTAL_PRUEBAS_ESPERADAS;
+
+if (!todoConforme) {
+  Astro.response.status = 500;
+}
+
+const nombresTramos = {
+  hasta_2: "Hasta 2 créditos",
+
+  "3_a_5": "De 3 a 5 créditos",
+
+  "6_o_mas": "6 o más créditos",
+};
+
+const porcentaje = (pruebasConformes / TOTAL_PRUEBAS_ESPERADAS) * 100;
+---
+
+<!doctype html>
+
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <meta name="robots" content="noindex, nofollow" />
+
+    <title>
+            SIMRA - Integración de previsualización
+        </title>
+  </head>
+
+  <body class="min-h-screen bg-slate-100 text-slate-800">
+    <main class="mx-auto max-w-7xl space-y-6 p-6 lg:p-10">
+      <!-- ENCABEZADO -->
+
+      <header>
+        <p class="text-sm font-semibold text-blue-600">
+          SIMRA / Desarrollo / Pruebas de integración
+        </p>
+
+        <h1 class="mt-2 text-3xl font-bold">
+          Integración de previsualización económica
+        </h1>
+
+        <p class="mt-2 text-sm text-slate-500">
+          Etapa 16.5.8.3.B — Detalle individual y configuración masiva
+        </p>
+      </header>
+
+      <!-- ESTADO GENERAL -->
+
+      <section
+        class:list={[
+          "rounded-xl border p-5",
+
+          todoConforme
+            ? "border-emerald-200 bg-emerald-50"
+            : "border-red-200 bg-red-50",
+        ]}
+      >
+        <h2
+          class:list={[
+            "text-xl font-bold",
+
+            todoConforme ? "text-emerald-800" : "text-red-800",
+          ]}
+        >
+          {todoConforme
+            ? "TODAS LAS PRUEBAS CONFORMES"
+            : "SE REQUIERE REVISIÓN"}
+        </h2>
+
+        <p class="mt-2 text-sm">
+          Operaciones de consulta y cálculo. No se ejecutan funciones de
+          guardado.
+        </p>
+      </section>
+
+      {errorGeneral && (
+        <section class="rounded-xl border border-red-300 bg-red-50 p-5">
+          <h2 class="font-bold text-red-800">Error de integración</h2>
+
+          <p class="mt-2 text-sm text-red-700">{errorGeneral}</p>
+        </section>
+      )}
+
+      <!-- CONTADORES -->
+
+      <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          {
+            nombre: "Pruebas ejecutadas",
+
+            valor: `${totalPruebas}/${TOTAL_PRUEBAS_ESPERADAS}`,
+
+            color: "text-slate-800",
+          },
+
+          {
+            nombre: "Conformes",
+
+            valor: pruebasConformes,
+
+            color: "text-emerald-600",
+          },
+
+          {
+            nombre: "Fallidas",
+
+            valor: pruebasFallidas,
+
+            color: "text-red-600",
+          },
+
+          {
+            nombre: "Pendientes",
+
+            valor: pruebasPendientes,
+
+            color: "text-slate-800",
+          },
+        ].map((item) => (
+          <article class="rounded-xl border bg-white p-5">
+            <p class="text-sm text-slate-500">{item.nombre}</p>
+
+            <p class:list={["mt-2 text-3xl font-bold", item.color]}>
+              {item.valor}
+            </p>
+          </article>
+        ))}
+      </section>
+
+      <!-- PROGRESO -->
+
+      <section class="rounded-xl border bg-white p-5">
+        <div class="mb-3 flex justify-between text-sm">
+          <span>Pruebas conformes</span>
+
+          <span class="font-semibold">{porcentaje.toFixed(2)}%</span>
+        </div>
+
+        <div class="h-3 overflow-hidden rounded-full bg-slate-200">
+          <div
+            class="h-full rounded-full bg-emerald-500"
+
+            style={`width: ${Math.min(100, porcentaje)}%`}
+          ></div>
+        </div>
+      </section>
+
+      <!-- CATALOGO REAL DE TARIFAS -->
+
+      <section class="overflow-hidden rounded-xl border bg-white">
+        <div class="border-b p-5">
+          <h2 class="text-lg font-bold">Catálogo económico real</h2>
+
+          <p class="mt-1 text-sm text-slate-500">{nombreTarifario}</p>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+              <tr>
+                <th class="px-4 py-3">Material</th>
+
+                {TRAMOS_CREDITOS.map((tramo) => (
+                  <th class="px-4 py-3 text-right">{nombresTramos[tramo]}</th>
+                ))}
+              </tr>
+            </thead>
+
+            <tbody class="divide-y divide-slate-100">
+              {materialesCatalogo.map((material) => (
+                <tr>
+                  <td class="px-4 py-3 font-medium">
+                    {material.responsabilidad_nombre}
+                  </td>
+
+                  {TRAMOS_CREDITOS.map((tramo) => {
+                    const tarifa = material.tarifas[tramo];
+
+                    return (
+                      <td class="px-4 py-3 text-right">
+                        {tarifa ? (
+                          <>
+                            <p class="font-medium">
+                              {formatearMoneda(tarifa.monto_unitario)}
+                            </p>
+
+                            <p class="text-xs text-slate-500">
+                              Cantidad referencial: {tarifa.cantidad_referencia}
+                            </p>
+                          </>
+                        ) : (
+                          "Sin tarifa"
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- DETALLES INDIVIDUALES -->
+
+      <section class="grid gap-4 lg:grid-cols-3">
+        {detallesCursos.map((item) => (
+          <article class="overflow-hidden rounded-xl border bg-white">
+            <div class="border-b p-5">
+              <p class="text-xs font-semibold text-blue-600">
+                {item.detalle.tramo
+                  ? nombresTramos[item.detalle.tramo]
+                  : "Sin tramo"}
+              </p>
+
+              <h2 class="mt-2 font-bold">{item.detalle.curso_nombre}</h2>
+
+              <p class="mt-1 text-xs text-slate-500">
+                {item.detalle.escuela_nombre}
+              </p>
+
+              <p class="mt-1 text-xs text-slate-500">
+                Ciclo {item.detalle.ciclo}
+                {" · "}
+                {item.detalle.creditos} créditos
+              </p>
+            </div>
+
+            <div class="divide-y px-5">
+              {item.materiales.map((material) => (
+                <div class="flex items-center justify-between gap-3 py-3">
+                  <div>
+                    <p class="text-sm font-medium">
+                      {material.responsabilidad_nombre}
+                    </p>
+
+                    <p class="text-xs text-slate-500">
+                      Cantidad ref.: {material.cantidad_referencia}
+                    </p>
+                  </div>
+
+                  <div class="text-right">
+                    <p class="text-sm font-medium">
+                      {formatearMoneda(material.monto_unitario)}
+                    </p>
+
+                    <p class="text-xs text-slate-500">
+                      {material.seleccionado ? "Seleccionado" : "Disponible"}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div class="border-t bg-slate-50 p-5">
+              <p class="text-xs text-slate-500">Costo real registrado</p>
+
+              <p class="mt-1 text-2xl font-bold">
+                {formatearMoneda(item.detalle.costo_real)}
+              </p>
+            </div>
+          </article>
+        ))}
+      </section>
+
+      <!-- PREVISUALIZACION MASIVA -->
+
+      {previsualizacion && (
+        <section class="overflow-hidden rounded-xl border bg-white">
+          <div class="border-b p-5">
+            <h2 class="text-lg font-bold">Previsualización masiva</h2>
+
+            <p class="mt-1 text-sm text-slate-500">
+              MDI y Guía instructiva referenciales. Seis videos por curso.
+            </p>
+          </div>
+
+          <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <p class="text-sm text-slate-500">Cursos solicitados</p>
+
+              <p class="text-2xl font-bold">
+                {previsualizacion.cursos_solicitados}
+              </p>
+            </div>
+
+            <div>
+              <p class="text-sm text-slate-500">Por configurar</p>
+
+              <p class="text-2xl font-bold text-emerald-600">
+                {previsualizacion.cursos_por_configurar}
+              </p>
+            </div>
+
+            <div>
+              <p class="text-sm text-slate-500">Por omitir</p>
+
+              <p class="text-2xl font-bold">
+                {previsualizacion.cursos_por_omitir}
+              </p>
+            </div>
+
+            <div>
+              <p class="text-sm text-slate-500">Componentes estimados</p>
+
+              <p class="text-2xl font-bold">
+                {previsualizacion.total_componentes_estimados}
+              </p>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50">
+                <tr>
+                  <th class="px-5 py-3">Tramo</th>
+
+                  <th class="px-5 py-3 text-center">Cursos</th>
+
+                  <th class="px-5 py-3 text-center">Componentes</th>
+
+                  <th class="px-5 py-3 text-right">Costo estimado</th>
+                </tr>
+              </thead>
+
+              <tbody class="divide-y">
+                {previsualizacion.resumen_por_tramo.map((item) => (
+                  <tr>
+                    <td class="px-5 py-3">{nombresTramos[item.tramo]}</td>
+
+                    <td class="px-5 py-3 text-center">
+                      {item.cantidad_cursos}
+                    </td>
+
+                    <td class="px-5 py-3 text-center">
+                      {item.cantidad_componentes}
+                    </td>
+
+                    <td class="px-5 py-3 text-right">
+                      {formatearMoneda(item.costo_estimado)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="border-t bg-blue-50 p-5 text-right">
+            <p class="text-sm text-slate-600">Costo económico total estimado</p>
+
+            <p class="mt-2 text-3xl font-bold text-blue-700">
+              {formatearMoneda(previsualizacion.costo_total_estimado)}
+            </p>
+
+            <p class="mt-1 text-xs text-slate-500">
+              Sin guardar información en Supabase.
+            </p>
+          </div>
+        </section>
+      )}
+
+      <!-- RESULTADOS DE PRUEBAS -->
+
+      <section class="overflow-hidden rounded-xl border bg-white">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b p-5">
+          <h2 class="text-lg font-bold">Resultados detallados</h2>
+
+          <div class="flex flex-wrap gap-2">
+            <a
+              href="/pruebas/costos-economicos"
+
+              class="rounded-lg border px-4 py-2 text-sm font-medium"
+            >
+              Pruebas anteriores
+            </a>
+
+            <a
+              href="/pruebas/previsualizacion-costos"
+
+              class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white"
+            >
+              Ejecutar nuevamente
+            </a>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-slate-600">
+              <tr>
+                <th class="px-4 py-3">Código</th>
+
+                <th class="px-4 py-3">Prueba</th>
+
+                <th class="px-4 py-3">Esperado</th>
+
+                <th class="px-4 py-3">Obtenido</th>
+
+                <th class="px-4 py-3">Resultado</th>
+              </tr>
+            </thead>
+
+            <tbody class="divide-y">
+              {pruebas.map((prueba) => (
+                <tr class:list={["align-top", !prueba.conforme && "bg-red-50"]}>
+                  <td class="px-4 py-3 font-mono">{prueba.codigo}</td>
+
+                  <td class="px-4 py-3">{prueba.nombre}</td>
+
+                  <td class="max-w-xs break-all px-4 py-3 text-xs">
+                    {prueba.esperado}
+                  </td>
+
+                  <td class="max-w-xs break-all px-4 py-3 text-xs">
+                    {prueba.obtenido}
+                  </td>
+
+                  <td class="px-4 py-3">
+                    <span
+                      class:list={[
+                        "inline-block rounded-full px-3 py-1 text-xs font-semibold",
+
+                        prueba.conforme
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-red-100 text-red-700",
+                      ]}
+                    >
+                      {prueba.conforme ? "CONFORME" : "FALLIDA"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="py-4 text-center text-xs text-slate-500">
+        SIMRA — Página temporal de integración. Disponible únicamente en modo
+        desarrollo.
+      </footer>
+    </main>
+  </body>
+</html>
