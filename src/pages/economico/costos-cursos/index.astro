@@ -1,0 +1,1015 @@
+---
+export const prerender = false;
+
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import Alert from "../../../components/ui/Alert.astro";
+import Pagination from "../../../components/ui/Pagination.astro";
+import ModalCostoCurso from "../../../components/economico/ModalCostoCurso.astro";
+
+import {
+  ETIQUETAS_VALORIZACION,
+  type CursoCostoConsulta,
+} from "../../../types/costo-curso";
+
+import { ETIQUETAS_TRAMOS } from "../../../types/tarifario";
+
+import { formatearMoneda } from "../../../utils/moneda";
+
+import {
+  filtrarConsultaCostos,
+  calcularIndicadoresConsultaCostos,
+} from "../../../utils/consulta-costos";
+
+// =============================================
+// PROTECCION DEL ENTORNO
+// =============================================
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+if (Astro.request.method !== "GET" && Astro.request.method !== "HEAD") {
+  return new Response("Método no permitido", {
+    status: 405,
+    headers: { Allow: "GET, HEAD" },
+  });
+}
+
+// =============================================
+// CONSULTAR INFORMACION ECONOMICA
+// =============================================
+
+let cursos: CursoCostoConsulta[] = [];
+
+let mensajeError = "";
+let cargaCorrecta = false;
+
+try {
+  const { listarCostosDesdeAsignaciones } =
+    await import("../../../services/costos-cursos.server");
+
+  cursos = await listarCostosDesdeAsignaciones();
+
+  cargaCorrecta = true;
+} catch (error) {
+  mensajeError = "No se pudo cargar la información económica.";
+
+  Astro.response.status = 503;
+
+  console.error("Error consultando costos:", error);
+}
+
+// =============================================
+// INDICADORES ECONOMICOS
+// =============================================
+
+const indicadores = calcularIndicadoresConsultaCostos(
+  filtrarConsultaCostos(cursos),
+);
+
+const materiales = cursos.flatMap((curso) => curso.materiales);
+
+// =============================================
+// OPCIONES DE FILTROS
+// =============================================
+
+function opciones(registros: { id: string; nombre: string }[]) {
+  return Array.from(
+    new Map(registros.map((item) => [item.id, item])).values(),
+  ).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+const semestres = opciones(
+  cursos.map((curso) => ({
+    id: curso.semestre_id,
+    nombre: curso.semestre_codigo,
+  })),
+).reverse();
+
+const facultades = opciones(
+  cursos.map((curso) => ({
+    id: curso.facultad_id,
+    nombre: curso.facultad_nombre,
+  })),
+);
+
+const escuelas = Array.from(
+  new Map(
+    cursos.map((curso) => [
+      curso.escuela_id,
+      {
+        id: curso.escuela_id,
+        nombre: curso.escuela_nombre,
+        facultad_id: curso.facultad_id,
+      },
+    ]),
+  ).values(),
+).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+
+const docentes = opciones(
+  materiales.map((material) => ({
+    id: material.docente_id,
+    nombre: material.docente_nombre,
+  })),
+);
+
+const responsabilidades = opciones(
+  materiales.map((material) => ({
+    id: material.responsabilidad_id,
+    nombre: material.responsabilidad_nombre,
+  })),
+);
+
+const ciclos = Array.from(new Set(cursos.map((curso) => curso.ciclo))).sort(
+  (a, b) => a - b,
+);
+
+const filtros = [
+  {
+    id: "semestre",
+    titulo: "Semestre",
+    opciones: semestres,
+  },
+  {
+    id: "facultad",
+    titulo: "Facultad",
+    opciones: facultades,
+  },
+  {
+    id: "escuela",
+    titulo: "Escuela profesional",
+    opciones: escuelas,
+  },
+  {
+    id: "ciclo",
+    titulo: "Ciclo",
+    opciones: ciclos.map((ciclo) => ({
+      id: String(ciclo),
+      nombre: `Ciclo ${ciclo}`,
+    })),
+  },
+  {
+    id: "tramo",
+    titulo: "Tramo de créditos",
+    opciones: Object.entries(ETIQUETAS_TRAMOS).map(([id, nombre]) => ({
+      id,
+      nombre,
+    })),
+  },
+  {
+    id: "docente",
+    titulo: "Docente",
+    opciones: docentes,
+  },
+  {
+    id: "material",
+    titulo: "Material académico",
+    opciones: responsabilidades,
+  },
+  {
+    id: "estado",
+    titulo: "Estado de valorización",
+    opciones: Object.entries(ETIQUETAS_VALORIZACION).map(([id, nombre]) => ({
+      id,
+      nombre,
+    })),
+  },
+];
+
+// =============================================
+// TARJETAS DE INDICADORES
+// =============================================
+
+const tarjetas = [
+  {
+    id: "total-cursos",
+    titulo: "Total de cursos",
+    valor: indicadores.total_cursos,
+    color: "text-slate-900",
+  },
+  {
+    id: "cursos-valorizados",
+    titulo: "Cursos valorizados",
+    valor: indicadores.cursos_valorizados,
+    color: "text-green-700",
+  },
+  {
+    id: "cursos-sin-asignaciones",
+    titulo: "Sin asignaciones",
+    valor: indicadores.cursos_sin_asignaciones,
+    color: "text-slate-700",
+  },
+  {
+    id: "cursos-pendientes",
+    titulo: "Pendientes de valorización",
+    valor: indicadores.cursos_pendientes,
+    color: "text-amber-700",
+  },
+  {
+    id: "total-materiales",
+    titulo: "Materiales asignados",
+    valor: indicadores.total_materiales,
+    color: "text-blue-700",
+  },
+  {
+    id: "costo-real-total",
+    titulo: "Costo valorizado",
+    valor: formatearMoneda(indicadores.costo_total),
+    color: "text-blue-700",
+  },
+];
+
+const claseFiltro =
+  "w-full rounded-lg border border-slate-300 " +
+  "bg-white px-3 py-2 text-sm text-slate-700 " +
+  "outline-none focus:border-blue-500";
+---
+
+<AdminLayout
+  titulo="Costos económicos por curso"
+  seccion="Económico"
+  descripcion="Consulta económica de materiales asignados."
+>
+  <div class="mx-auto max-w-7xl space-y-6">
+    <!-- ENCABEZADO -->
+
+    <div>
+      <h1 class="text-2xl font-bold text-slate-900">
+        Costos económicos por curso
+      </h1>
+
+      <p class="mt-1 text-sm text-slate-500">
+        Consulta los costos derivados de las asignaciones docentes por semestre
+        académico.
+      </p>
+    </div>
+
+    {mensajeError && <Alert tipo="error" mensaje={mensajeError} />}
+
+    {cargaCorrecta && (
+      <>
+        <!-- INDICADORES ECONOMICOS -->
+
+        <section
+          class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3"
+          aria-label="Indicadores económicos"
+        >
+          {tarjetas.map((tarjeta) => (
+            <article
+              class="rounded-xl border border-slate-200
+                     bg-white p-5"
+            >
+              <p class="text-sm font-medium text-slate-500">{tarjeta.titulo}</p>
+
+              <p
+                id={tarjeta.id}
+                class:list={[
+                  "mt-2 break-words text-2xl font-bold",
+                  tarjeta.color,
+                ]}
+              >
+                {tarjeta.valor}
+              </p>
+            </article>
+          ))}
+        </section>
+
+        <!-- AVISO DE VALORIZACION -->
+
+        <p
+          id="aviso-valorizacion"
+          role="status"
+          hidden={
+            indicadores.cursos_pendientes === 0 &&
+            indicadores.cursos_inconsistentes === 0
+          }
+          class="rounded-lg border border-amber-200
+                 bg-amber-50 p-4 text-sm text-amber-800"
+        ></p>
+
+        <!-- FILTROS -->
+
+        <section
+          class="rounded-xl border border-slate-200
+                 bg-white p-5"
+        >
+          <div class="mb-4 flex items-center justify-between">
+            <h2 class="font-semibold text-slate-800">Filtros de búsqueda</h2>
+
+            <button
+              id="limpiar-filtros-costos"
+              type="button"
+              class="rounded-lg border border-slate-300
+                     px-4 py-2 text-sm hover:bg-slate-100"
+            >
+              Limpiar filtros
+            </button>
+          </div>
+
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {filtros.map((filtro) => (
+              <div>
+                <label
+                  for={`filtro-${filtro.id}-costo`}
+                  class="mb-1 block text-sm font-medium"
+                >
+                  {filtro.titulo}
+                </label>
+
+                <select
+                  id={`filtro-${filtro.id}-costo`}
+                  class={claseFiltro}
+                  data-filtro-costo
+                >
+                  <option value="">Todos</option>
+
+                  {filtro.opciones.map((opcion) => (
+                    <option
+                      value={opcion.id}
+                      data-facultad={
+                        filtro.id === "escuela"
+                          ? escuelas.find((e) => e.id === opcion.id)
+                              ?.facultad_id
+                          : undefined
+                      }
+                    >
+                      {opcion.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+
+            <div class="sm:col-span-2">
+              <label
+                for="filtro-busqueda-costo"
+                class="mb-1 block text-sm font-medium"
+              >
+                Buscar
+              </label>
+
+              <input
+                id="filtro-busqueda-costo"
+                type="search"
+                placeholder="Curso, docente, escuela..."
+                autocomplete="off"
+                class={claseFiltro}
+              />
+            </div>
+          </div>
+        </section>
+
+        <!-- TABLA ECONOMICA -->
+
+        <section
+          class="overflow-hidden rounded-xl
+                 border border-slate-200 bg-white"
+        >
+          <div class="border-b p-5">
+            <h2 class="font-semibold text-slate-800">
+              Resumen económico por curso
+            </h2>
+
+            <p class="mt-1 text-xs text-slate-500">
+              El subtotal filtrado considera únicamente los docentes y
+              materiales seleccionados.
+            </p>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                  {[
+                    "Semestre",
+                    "Escuela",
+                    "Curso",
+                    "Créditos",
+                    "Docentes",
+                    "Materiales",
+                    "Costo real",
+                    "Subtotal filtrado",
+                    "Estado",
+                    "Detalle",
+                  ].map((titulo) => (
+                    <th class="whitespace-nowrap px-4 py-4">{titulo}</th>
+                  ))}
+                </tr>
+              </thead>
+
+              <tbody class="divide-y divide-slate-100">
+                {cursos.map((curso) => (
+                  <tr
+                    data-fila-costo
+                    data-curso-semestre-id={curso.curso_semestre_id}
+                    class="hover:bg-slate-50"
+                  >
+                    <!-- SEMESTRE -->
+
+                    <td class="px-4 py-4">{curso.semestre_codigo}</td>
+
+                    <!-- ESCUELA Y FACULTAD -->
+
+                    <td class="min-w-40 px-4 py-4">
+                      <p>{curso.escuela_nombre}</p>
+
+                      <p class="mt-1 text-xs text-slate-500">
+                        {curso.facultad_nombre}
+                      </p>
+                    </td>
+
+                    <!-- CURSO -->
+
+                    <td class="min-w-44 px-4 py-4">
+                      <p class="font-medium">{curso.curso_nombre}</p>
+
+                      <p class="mt-1 text-xs text-slate-500">
+                        Ciclo {curso.ciclo}
+                      </p>
+                    </td>
+
+                    <!-- CREDITOS -->
+
+                    <td class="px-4 py-4">{curso.creditos}</td>
+
+                    <!-- DOCENTES -->
+
+                    <td data-total-docentes class="px-4 py-4 text-center">
+                      {curso.cantidad_docentes}
+                    </td>
+
+                    <!-- MATERIALES -->
+
+                    <td data-total-materiales class="px-4 py-4 text-center">
+                      {curso.cantidad_materiales}
+                    </td>
+
+                    <!-- COSTO REAL -->
+
+                    <td
+                      class="whitespace-nowrap px-4 py-4
+                             text-right font-medium"
+                    >
+                      {curso.costo_real === null
+                        ? "—"
+                        : formatearMoneda(curso.costo_real)}
+                    </td>
+
+                    <!-- SUBTOTAL FILTRADO -->
+
+                    <td
+                      data-subtotal-filtrado
+                      class="whitespace-nowrap px-4 py-4
+                             text-right font-semibold
+                             text-blue-700"
+                    >
+                      {curso.costo_real === null
+                        ? "—"
+                        : formatearMoneda(curso.costo_real)}
+                    </td>
+
+                    <!-- ESTADO ECONOMICO -->
+
+                    <td class="px-4 py-4">
+                      <span
+                        class:list={[
+                          "whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium",
+                          curso.estado_valorizacion === "valorizado"
+                            ? "bg-green-100 text-green-800"
+                            : curso.estado_valorizacion === "sin_asignaciones"
+                              ? "bg-slate-100 text-slate-600"
+                              : curso.estado_valorizacion === "inconsistente"
+                                ? "bg-red-100 text-red-800"
+                                : "bg-amber-100 text-amber-800",
+                        ]}
+                      >
+                        {ETIQUETAS_VALORIZACION[curso.estado_valorizacion]}
+                      </span>
+                    </td>
+
+                    <!-- BOTON VER DETALLE -->
+
+                    <td class="px-4 py-4">
+                      <button
+                        type="button"
+                        data-ver-costo={curso.curso_semestre_id}
+                        class="whitespace-nowrap rounded-lg
+                               border border-blue-200 bg-blue-50
+                               px-3 py-2 text-xs font-semibold
+                               text-blue-700 hover:bg-blue-100"
+                      >
+                        Ver detalle
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+
+                <tr id="fila-costos-vacia" hidden={cursos.length > 0}>
+                  <td colspan="10" class="p-10 text-center text-slate-500">
+                    No se encontraron cursos.
+                  </td>
+                </tr>
+              </tbody>
+
+              <!-- TOTAL ECONOMICO -->
+
+              <tfoot class="border-t bg-slate-50">
+                <tr>
+                  <td colspan="7" class="p-4 font-semibold">
+                    Total valorizado según filtros
+                  </td>
+
+                  <td
+                    id="total-costo-tabla"
+                    class="whitespace-nowrap p-4 text-right
+                           font-bold text-blue-700"
+                  >
+                    {formatearMoneda(indicadores.costo_total)}
+                  </td>
+
+                  <td colspan="2"></td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          <!-- PAGINACION Y CONTADORES -->
+
+          <div class="border-t p-4">
+            <Pagination id="paginacion-costos" />
+
+            <p id="contador-cursos" class="mt-3 text-sm text-slate-500"></p>
+          </div>
+        </section>
+
+        <!-- DATOS PARA EL NAVEGADOR -->
+
+        <div
+          id="datos-costos-cursos"
+          data-cursos={JSON.stringify(cursos)}
+          hidden
+        ></div>
+
+        <!-- MODAL DE DETALLE -->
+
+        <ModalCostoCurso />
+      </>
+    )}
+  </div>
+</AdminLayout>
+
+<script>
+  import { crearPaginacion } from "../../../lib/paginacion";
+
+  import { consultarDetalleCostoCurso } from "../../../lib/costos-cursos-api";
+
+  import {
+    filtrarConsultaCostos,
+    calcularIndicadoresConsultaCostos,
+  } from "../../../utils/consulta-costos";
+
+  import {
+    ETIQUETAS_VALORIZACION,
+    type CursoCostoConsulta,
+    type FiltrosConsultaCostos,
+    type EstadoValorizacionCurso,
+  } from "../../../types/costo-curso";
+
+  import {
+    ETIQUETAS_TRAMOS,
+    type TramoCredito,
+  } from "../../../types/tarifario";
+
+  import { formatearMoneda } from "../../../utils/moneda";
+
+  // =============================================
+  // INICIALIZAR MODULO DE COSTOS
+  // =============================================
+
+  function inicializarCostos() {
+    const datos = document.getElementById("datos-costos-cursos");
+
+    if (!datos || datos.dataset.inicializado) return;
+
+    const cursos: CursoCostoConsulta[] = JSON.parse(
+      datos.dataset.cursos || "[]",
+    );
+
+    const paginacion = crearPaginacion({
+      contenedor: "paginacion-costos",
+      selectorFilas: "[data-fila-costo]",
+      filaVacia: "fila-costos-vacia",
+    });
+
+    // =============================================
+    // FUNCIONES AUXILIARES
+    // =============================================
+
+    function texto(id: string, valor: string | number) {
+      const elemento = document.getElementById(id);
+
+      if (elemento) {
+        elemento.textContent = String(valor);
+      }
+    }
+
+    function moneda(valor: string | null) {
+      return valor === null ? "—" : formatearMoneda(valor);
+    }
+
+    function selector(id: string) {
+      return document.querySelector<HTMLSelectElement>(`#filtro-${id}-costo`)!;
+    }
+
+    const busqueda = document.querySelector<HTMLInputElement>(
+      "#filtro-busqueda-costo",
+    )!;
+
+    const controles = Array.from(
+      document.querySelectorAll<HTMLSelectElement>("[data-filtro-costo]"),
+    );
+
+    const filas = Array.from(
+      document.querySelectorAll<HTMLTableRowElement>("[data-fila-costo]"),
+    );
+
+    // =============================================
+    // OBTENER FILTROS
+    // =============================================
+
+    function obtenerFiltros(): FiltrosConsultaCostos {
+      return {
+        semestre_id: selector("semestre").value || undefined,
+
+        facultad_id: selector("facultad").value || undefined,
+
+        escuela_id: selector("escuela").value || undefined,
+
+        ciclo:
+          selector("ciclo").value === ""
+            ? undefined
+            : Number(selector("ciclo").value),
+
+        tramo: (selector("tramo").value as TramoCredito) || undefined,
+
+        docente_id: selector("docente").value || undefined,
+
+        responsabilidad_id: selector("material").value || undefined,
+
+        estado:
+          (selector("estado").value as EstadoValorizacionCurso) || undefined,
+
+        busqueda: busqueda.value,
+      };
+    }
+
+    // =============================================
+    // FILTRAR ESCUELAS POR FACULTAD
+    // =============================================
+
+    function actualizarEscuelas() {
+      const facultad = selector("facultad").value;
+      const escuela = selector("escuela");
+
+      for (const opcion of escuela.options) {
+        const disponible =
+          !opcion.value || !facultad || opcion.dataset.facultad === facultad;
+
+        opcion.hidden = !disponible;
+        opcion.disabled = !disponible;
+      }
+
+      if (escuela.selectedOptions[0]?.disabled) {
+        escuela.value = "";
+      }
+    }
+
+    // =============================================
+    // APLICAR FILTROS E INDICADORES
+    // =============================================
+
+    function aplicarFiltros() {
+      const resultado = filtrarConsultaCostos(cursos, obtenerFiltros());
+
+      const indicadores = calcularIndicadoresConsultaCostos(resultado);
+
+      const mapa = new Map(
+        resultado.map((item) => [item.curso.curso_semestre_id, item]),
+      );
+
+      for (const fila of filas) {
+        const item = mapa.get(fila.dataset.cursoSemestreId || "");
+
+        if (!item) continue;
+
+        const docentes = new Set(
+          item.materiales.map((material) => material.docente_id),
+        );
+
+        const celdaDocentes = fila.querySelector("[data-total-docentes]");
+
+        const celdaMateriales = fila.querySelector("[data-total-materiales]");
+
+        const celdaSubtotal = fila.querySelector("[data-subtotal-filtrado]");
+
+        if (celdaDocentes) {
+          celdaDocentes.textContent = String(docentes.size);
+        }
+
+        if (celdaMateriales) {
+          celdaMateriales.textContent = String(item.materiales.length);
+        }
+
+        if (celdaSubtotal) {
+          celdaSubtotal.textContent = moneda(item.costo_filtrado);
+        }
+      }
+
+      paginacion.filtrar((fila) =>
+        mapa.has(fila.dataset.cursoSemestreId || ""),
+      );
+
+      texto("total-cursos", indicadores.total_cursos);
+
+      texto("cursos-valorizados", indicadores.cursos_valorizados);
+
+      texto("cursos-sin-asignaciones", indicadores.cursos_sin_asignaciones);
+
+      texto("cursos-pendientes", indicadores.cursos_pendientes);
+
+      texto("total-materiales", indicadores.total_materiales);
+
+      texto("costo-real-total", moneda(indicadores.costo_total));
+
+      texto("total-costo-tabla", moneda(indicadores.costo_total));
+
+      texto(
+        "contador-cursos",
+        `${indicadores.total_cursos} curso(s) · ` +
+          `${indicadores.total_docentes} docente(s) · ` +
+          `${indicadores.total_materiales} material(es)`,
+      );
+
+      const aviso = document.getElementById("aviso-valorizacion");
+
+      if (aviso) {
+        aviso.hidden =
+          indicadores.cursos_pendientes === 0 &&
+          indicadores.cursos_inconsistentes === 0;
+
+        aviso.textContent =
+          `${indicadores.cursos_pendientes} curso(s) ` +
+          `pendientes de valorización y ` +
+          `${indicadores.cursos_inconsistentes} ` +
+          `curso(s) con inconsistencias. ` +
+          `Sus costos no se incluyen en el total.`;
+      }
+    }
+
+    // =============================================
+    // EVENTOS DE FILTRADO
+    // =============================================
+
+    controles.forEach((control) => {
+      control.addEventListener("change", () => {
+        actualizarEscuelas();
+        aplicarFiltros();
+      });
+    });
+
+    busqueda.addEventListener("input", aplicarFiltros);
+
+    document
+      .getElementById("limpiar-filtros-costos")
+      ?.addEventListener("click", () => {
+        controles.forEach((control) => {
+          control.value = "";
+        });
+
+        busqueda.value = "";
+
+        actualizarEscuelas();
+        aplicarFiltros();
+      });
+
+    // =============================================
+    // MODAL ECONOMICO DE SOLO LECTURA
+    // =============================================
+
+    const modal =
+      document.querySelector<HTMLDialogElement>("#modal-costo-curso")!;
+
+    const tabla = document.getElementById("costo-tabla-materiales")!;
+
+    const mensajeError = document.getElementById("costo-modal-error")!;
+
+    const mensajeCarga = document.getElementById("costo-modal-cargando")!;
+
+    let controlador: AbortController | null = null;
+
+    // =============================================
+    // MENSAJES DE LA TABLA DEL MODAL
+    // =============================================
+
+    function mensajeTabla(mensaje: string) {
+      const fila = document.createElement("tr");
+      const celda = document.createElement("td");
+
+      celda.colSpan = 8;
+
+      celda.className = "p-8 text-center text-slate-500";
+
+      celda.textContent = mensaje;
+
+      fila.appendChild(celda);
+      tabla.replaceChildren(fila);
+    }
+
+    // =============================================
+    // MOSTRAR DETALLE ECONOMICO
+    // =============================================
+
+    function mostrarDetalle(curso: CursoCostoConsulta) {
+      texto("costo-info-semestre", curso.semestre_codigo);
+      texto("costo-info-facultad", curso.facultad_nombre);
+      texto("costo-info-escuela", curso.escuela_nombre);
+      texto("costo-info-curso", curso.curso_nombre);
+      texto("costo-info-ciclo", curso.ciclo);
+      texto("costo-info-creditos", curso.creditos);
+
+      texto(
+        "costo-info-tramo",
+        curso.tramo ? ETIQUETAS_TRAMOS[curso.tramo] : "Sin definir",
+      );
+
+      texto("costo-info-tarifario", curso.tarifario_nombre ?? "Sin tarifario");
+
+      texto(
+        "costo-info-estado",
+        ETIQUETAS_VALORIZACION[curso.estado_valorizacion],
+      );
+
+      texto("costo-modal-total", moneda(curso.costo_real));
+
+      texto(
+        "costo-modal-contador",
+        `${curso.cantidad_materiales} material(es) · ` +
+          `${curso.cantidad_docentes} docente(s)`,
+      );
+
+      tabla.replaceChildren();
+
+      if (curso.materiales.length === 0) {
+        mensajeTabla("El curso no tiene materiales asignados.");
+        return;
+      }
+
+      for (const material of curso.materiales) {
+        const fila = document.createElement("tr");
+
+        fila.className = material.protegido
+          ? "bg-amber-50"
+          : "hover:bg-slate-50";
+
+        const valores = [
+          material.responsabilidad_nombre,
+          material.docente_nombre,
+
+          String(material.cantidad_referencia ?? "—"),
+
+          String(
+            material.cantidad_efectiva ??
+              material.cantidad_personalizada ??
+              "—",
+          ),
+
+          moneda(material.monto_unitario),
+          moneda(material.subtotal),
+
+          material.estado_informacion,
+
+          material.protegido ? "Protegido" : "Sin trabajos",
+        ];
+
+        valores.forEach((valor, indice) => {
+          const celda = document.createElement("td");
+
+          celda.className = "px-3 py-3";
+
+          if (indice === 4 || indice === 5) {
+            celda.classList.add("text-right", "whitespace-nowrap");
+          }
+
+          if (indice === 5) {
+            celda.classList.add("font-semibold", "text-blue-700");
+          }
+
+          celda.textContent = valor;
+
+          fila.appendChild(celda);
+        });
+
+        tabla.appendChild(fila);
+      }
+    }
+
+    // =============================================
+    // CONSULTAR Y ABRIR MODAL
+    // =============================================
+
+    async function abrirDetalle(id: string) {
+      controlador?.abort();
+
+      const consulta = new AbortController();
+
+      controlador = consulta;
+
+      mensajeError.hidden = true;
+      mensajeError.textContent = "";
+
+      mensajeCarga.hidden = false;
+
+      modal
+        .querySelectorAll<HTMLElement>('[id^="costo-info-"]')
+        .forEach((elemento) => {
+          elemento.textContent = "—";
+        });
+
+      texto("costo-modal-total", "—");
+      texto("costo-modal-contador", "");
+
+      mensajeTabla("Consultando materiales...");
+
+      if (!modal.open) modal.showModal();
+
+      try {
+        const resultado = await consultarDetalleCostoCurso(id, consulta.signal);
+
+        if (consulta.signal.aborted || controlador !== consulta || !modal.open)
+          return;
+
+        mostrarDetalle(resultado.detalle);
+      } catch (error) {
+        if (consulta.signal.aborted || controlador !== consulta) return;
+
+        mensajeError.hidden = false;
+
+        mensajeError.textContent =
+          error instanceof Error
+            ? error.message
+            : "No se pudo consultar el curso.";
+
+        mensajeTabla("Información no disponible.");
+      } finally {
+        if (controlador === consulta) {
+          mensajeCarga.hidden = true;
+          controlador = null;
+        }
+      }
+    }
+
+    // =============================================
+    // EVENTOS DEL MODAL
+    // =============================================
+
+    document
+      .querySelectorAll<HTMLButtonElement>("[data-ver-costo]")
+      .forEach((boton) => {
+        boton.addEventListener("click", () => {
+          const id = boton.dataset.verCosto;
+
+          if (id) void abrirDetalle(id);
+        });
+      });
+
+    document
+      .getElementById("cancelar-costo-curso")
+      ?.addEventListener("click", () => {
+        modal.close();
+      });
+
+    modal.addEventListener("close", () => {
+      if (modal.open) return;
+
+      controlador?.abort();
+      controlador = null;
+
+      mensajeCarga.hidden = true;
+    });
+
+    // =============================================
+    // ESTADO INICIAL
+    // =============================================
+
+    actualizarEscuelas();
+    aplicarFiltros();
+
+    datos.dataset.inicializado = "true";
+  }
+
+  inicializarCostos();
+</script>

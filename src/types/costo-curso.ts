@@ -479,3 +479,86 @@ export interface PrevisualizacionConfiguracionMasiva {
 
   omitidos: CursoOmitidoConfiguracionMasiva[];
 }
+
+// ======================================================
+// CONSULTA ECONOMICA DESDE ASIGNACIONES
+// ======================================================
+
+export type EstadoValorizacionCurso =
+  "valorizado" | "sin_asignaciones" | "pendiente_tarifario" | "inconsistente";
+
+export const ETIQUETAS_VALORIZACION: Record<EstadoValorizacionCurso, string> = {
+  valorizado: "Valorizado",
+  sin_asignaciones: "Sin asignaciones",
+  pendiente_tarifario: "Pendiente de valorización",
+  inconsistente: "Revisar sincronización",
+};
+
+export interface MaterialCostoAsignado {
+  asignacion_id: string;
+  responsabilidad_id: string;
+  responsabilidad_nombre: string;
+
+  docente_id: string;
+  docente_nombre: string;
+
+  estado_informacion: string;
+
+  cantidad_referencia: number | null;
+  cantidad_personalizada: number | null;
+  cantidad_efectiva: number | null;
+
+  monto_unitario: ImporteEconomico | null;
+  subtotal: ImporteEconomico | null;
+
+  protegido: boolean;
+}
+
+export interface CursoCostoConsulta extends CursoCostoAcademico {
+  tarifario_id: string | null;
+  tarifario_nombre: string | null;
+
+  tramo: TramoCredito | null;
+
+  estado_valorizacion: EstadoValorizacionCurso;
+
+  cantidad_docentes: number;
+  cantidad_materiales: number;
+
+  costo_real: ImporteEconomico | null;
+
+  materiales: MaterialCostoAsignado[];
+}
+
+export interface FiltrosConsultaCostos {
+  semestre_id?: string;
+  facultad_id?: string;
+  escuela_id?: string;
+
+  ciclo?: number;
+  tramo?: TramoCredito;
+
+  docente_id?: string;
+  responsabilidad_id?: string;
+
+  estado?: EstadoValorizacionCurso;
+
+  busqueda?: string;
+}
+
+export interface CursoCostoFiltrado {
+  curso: CursoCostoConsulta;
+  materiales: MaterialCostoAsignado[];
+  costo_filtrado: ImporteEconomico | null;
+}
+
+export interface IndicadoresConsultaCostos {
+  total_cursos: number;
+  cursos_valorizados: number;
+  cursos_sin_asignaciones: number;
+  cursos_pendientes: number;
+  cursos_inconsistentes: number;
+  total_materiales: number;
+  total_docentes: number;
+  costo_total: ImporteEconomico;
+}

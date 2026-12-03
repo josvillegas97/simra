@@ -19,6 +19,9 @@ import type {
   CursoOmitidoConfiguracionMasiva,
   CursoPrevisualizacionMasiva,
   PrevisualizacionConfiguracionMasiva,
+  CursoCostoConsulta,
+  MaterialCostoAsignado,
+  EstadoValorizacionCurso,
 } from "../types/costo-curso";
 
 import {
@@ -1902,4 +1905,402 @@ export async function configurarCostosCursosMasivo(
         "Actualiza la información antes de volver a intentarlo.",
     );
   }
+}
+
+// ======================================================
+// CONSULTA ECONOMICA DE SOLO LECTURA
+// ======================================================
+
+interface FilaAsignacionEconomica {
+  id: string;
+  curso_semestre_id: string;
+  responsabilidad_id: string;
+  docente_id: string;
+  estado_informacion: string;
+  cantidad_personalizada: number | null;
+}
+
+interface FilaDocenteEconomico {
+  id: string;
+  nombres: string;
+  apellidos: string;
+}
+
+interface FilaResponsabilidadEconomica {
+  id: string;
+  principal: string;
+  secundaria: string;
+}
+
+interface FilaTarifaEconomica {
+  id: string;
+  tarifario_id: string;
+  responsabilidad_id: string;
+  tramo: TramoCredito;
+  cantidad_referencia: number;
+  monto_unitario: number;
+}
+
+export async function listarCostosDesdeAsignaciones(
+  cursoSemestreId?: string,
+): Promise<CursoCostoConsulta[]> {
+  const [
+    semestres,
+    facultades,
+    escuelas,
+    cursos,
+    periodos,
+    tarifarios,
+    docentes,
+    responsabilidades,
+    tarifas,
+  ] = await Promise.all([
+    listarSemestresCosto(),
+    listarFacultadesCosto(),
+    listarEscuelasCosto(),
+    listarCursosAcademicosCosto(),
+    listarCursosSemestreCosto(),
+    listarTarifariosCosto(),
+
+    consultarPaginasCostos<FilaDocenteEconomico>((desde, hasta) =>
+      supabase
+        .from("docentes")
+        .select("id,nombres,apellidos")
+        .order("id")
+        .range(desde, hasta),
+    ),
+
+    consultarPaginasCostos<FilaResponsabilidadEconomica>((desde, hasta) =>
+      supabase
+        .from("responsabilidades")
+        .select("id,principal,secundaria")
+        .order("id")
+        .range(desde, hasta),
+    ),
+
+    consultarPaginasCostos<FilaTarifaEconomica>((desde, hasta) =>
+      supabase
+        .from("tarifas")
+        .select(
+          `
+            id,
+            tarifario_id,
+            responsabilidad_id,
+            tramo,
+            cantidad_referencia,
+            monto_unitario
+          `,
+        )
+        .order("id")
+        .range(desde, hasta),
+    ),
+  ]);
+
+  const idSeleccionado = cursoSemestreId
+    ? validarUUIDCostoCurso(cursoSemestreId, "Curso")
+    : null;
+
+  const periodosSeleccionados = periodos.filter(
+    (periodo) => !idSeleccionado || periodo.id === idSeleccionado,
+  );
+
+  const ids = periodosSeleccionados.map((periodo) => periodo.id);
+
+  const asignaciones: FilaAsignacionEconomica[] = [];
+
+  const [componentes] = await Promise.all([
+    listarComponentesCostosCursos(ids),
+
+    (async () => {
+      for (const lote of dividirIdsCostos(ids)) {
+        const registros = await consultarPaginasCostos<FilaAsignacionEconomica>(
+          (desde, hasta) =>
+            supabase
+              .from("asignaciones")
+              .select(
+                `
+                  id,
+                  curso_semestre_id,
+                  responsabilidad_id,
+                  docente_id,
+                  estado_informacion,
+                  cantidad_personalizada
+                `,
+              )
+              .in("curso_semestre_id", lote)
+              .order("id")
+              .range(desde, hasta),
+        );
+
+        asignaciones.push(...registros);
+      }
+    })(),
+  ]);
+
+  const trabajosPorComponente = await contarTrabajosPorComponente(
+    componentes.map((componente) => componente.id),
+  );
+
+  const mapaSemestres = new Map(semestres.map((item) => [item.id, item]));
+
+  const mapaFacultades = new Map(facultades.map((item) => [item.id, item]));
+
+  const mapaEscuelas = new Map(escuelas.map((item) => [item.id, item]));
+
+  const mapaCursos = new Map(cursos.map((item) => [item.id, item]));
+
+  const mapaTarifarios = new Map(tarifarios.map((item) => [item.id, item]));
+
+  const mapaDocentes = new Map(docentes.map((item) => [item.id, item]));
+
+  const mapaResponsabilidades = new Map(
+    responsabilidades.map((item) => [item.id, item]),
+  );
+
+  const mapaTarifas = new Map(tarifas.map((item) => [item.id, item]));
+
+  const mapaTarifasOficiales = new Map(
+    tarifas.map((tarifa) => [
+      [tarifa.tarifario_id, tarifa.responsabilidad_id, tarifa.tramo].join("|"),
+      tarifa,
+    ]),
+  );
+
+  const asignacionesPorCurso = new Map<string, FilaAsignacionEconomica[]>();
+
+  for (const asignacion of asignaciones) {
+    const responsabilidad = mapaResponsabilidades.get(
+      asignacion.responsabilidad_id,
+    );
+
+    if (responsabilidad?.principal !== PRINCIPAL_MATERIALES_COSTOS) {
+      continue;
+    }
+
+    const grupo = asignacionesPorCurso.get(asignacion.curso_semestre_id) ?? [];
+
+    grupo.push(asignacion);
+
+    asignacionesPorCurso.set(asignacion.curso_semestre_id, grupo);
+  }
+
+  const componentesPorCurso = new Map<string, ComponenteCurso[]>();
+
+  for (const componente of componentes) {
+    const grupo = componentesPorCurso.get(componente.curso_semestre_id) ?? [];
+
+    grupo.push(componente);
+
+    componentesPorCurso.set(componente.curso_semestre_id, grupo);
+  }
+
+  const resultado: CursoCostoConsulta[] = [];
+
+  for (const periodo of periodosSeleccionados) {
+    const curso = mapaCursos.get(periodo.curso_id);
+
+    const semestre = mapaSemestres.get(periodo.semestre_id);
+
+    const escuela = curso ? mapaEscuelas.get(curso.escuela_id) : undefined;
+
+    const facultad = escuela
+      ? mapaFacultades.get(escuela.facultad_id)
+      : undefined;
+
+    if (!curso || !semestre || !escuela || !facultad) {
+      throw new Error("Información académica incompleta.");
+    }
+
+    const tarifario = semestre.tarifario_id
+      ? mapaTarifarios.get(semestre.tarifario_id)
+      : undefined;
+
+    let tramo: TramoCredito | null = null;
+
+    try {
+      tramo = obtenerTramoCreditoCostoCurso(Number(curso.creditos));
+    } catch {
+      tramo = null;
+    }
+
+    const asignacionesCurso = asignacionesPorCurso.get(periodo.id) ?? [];
+
+    const componentesCurso = componentesPorCurso.get(periodo.id) ?? [];
+
+    const componentesUtilizados = new Set<string>();
+
+    const materiales: MaterialCostoAsignado[] = [];
+
+    let inconsistente = false;
+
+    for (const asignacion of asignacionesCurso) {
+      const responsabilidad = mapaResponsabilidades.get(
+        asignacion.responsabilidad_id,
+      );
+
+      const docente = mapaDocentes.get(asignacion.docente_id);
+
+      if (!docente || !responsabilidad) {
+        inconsistente = true;
+      }
+
+      const tarifa =
+        semestre.tarifario_id && tramo
+          ? mapaTarifasOficiales.get(
+              [
+                semestre.tarifario_id,
+                asignacion.responsabilidad_id,
+                tramo,
+              ].join("|"),
+            )
+          : undefined;
+
+      const coincidencias = componentesCurso.filter(
+        (componente) =>
+          mapaTarifas.get(componente.tarifa_id)?.responsabilidad_id ===
+          asignacion.responsabilidad_id,
+      );
+
+      const componente =
+        coincidencias.length === 1 ? coincidencias[0] : undefined;
+
+      const referencia = tarifa?.cantidad_referencia ?? null;
+
+      const cantidadEsperada = asignacion.cantidad_personalizada ?? referencia;
+
+      let componenteValido = false;
+
+      if (semestre.tarifario_id) {
+        componenteValido = Boolean(
+          tarifa &&
+          componente &&
+          componente.tarifa_id === tarifa.id &&
+          Number(componente.cantidad) === cantidadEsperada &&
+          normalizarMontoUnitarioCosto(componente.monto_unitario) ===
+            normalizarMontoUnitarioCosto(tarifa.monto_unitario),
+        );
+
+        if (!componenteValido) {
+          inconsistente = true;
+        }
+      }
+
+      if (componente && componenteValido) {
+        componentesUtilizados.add(componente.id);
+      }
+
+      const montoUnitario =
+        componente && componenteValido
+          ? normalizarMontoUnitarioCosto(componente.monto_unitario)
+          : null;
+
+      const cantidadEfectiva =
+        componente && componenteValido ? Number(componente.cantidad) : null;
+
+      materiales.push({
+        asignacion_id: asignacion.id,
+
+        responsabilidad_id: asignacion.responsabilidad_id,
+
+        responsabilidad_nombre:
+          responsabilidad?.secundaria ?? "Material no identificado",
+
+        docente_id: asignacion.docente_id,
+
+        docente_nombre: docente
+          ? `${docente.apellidos}, ${docente.nombres}`
+          : "Docente no identificado",
+
+        estado_informacion: asignacion.estado_informacion,
+
+        cantidad_referencia: referencia,
+
+        cantidad_personalizada: asignacion.cantidad_personalizada,
+
+        cantidad_efectiva: cantidadEfectiva,
+
+        monto_unitario: montoUnitario,
+
+        subtotal:
+          montoUnitario !== null && cantidadEfectiva !== null
+            ? calcularSubtotalComponenteCosto(montoUnitario, cantidadEfectiva)
+            : null,
+
+        protegido: Boolean(
+          componente && (trabajosPorComponente.get(componente.id) ?? 0) > 0,
+        ),
+      });
+    }
+
+    if (componentesUtilizados.size !== componentesCurso.length) {
+      inconsistente = true;
+    }
+
+    let estado: EstadoValorizacionCurso;
+
+    if (inconsistente) {
+      estado = "inconsistente";
+    } else if (materiales.length === 0) {
+      estado = "sin_asignaciones";
+    } else if (!semestre.tarifario_id) {
+      estado = "pendiente_tarifario";
+    } else {
+      estado = "valorizado";
+    }
+
+    const costoReal =
+      estado === "valorizado"
+        ? sumarCostosEconomicos(
+            materiales.map((material) => material.subtotal!),
+          )
+        : estado === "sin_asignaciones"
+          ? "0.00"
+          : null;
+
+    resultado.push({
+      curso_semestre_id: periodo.id,
+      curso_id: curso.id,
+      curso_nombre: curso.nombre,
+
+      creditos: Number(curso.creditos),
+      ciclo: curso.ciclo,
+
+      semestre_id: semestre.id,
+      semestre_codigo: semestre.codigo,
+
+      facultad_id: facultad.id,
+      facultad_nombre: facultad.nombre,
+
+      escuela_id: escuela.id,
+      escuela_nombre: escuela.nombre,
+
+      tarifario_id: semestre.tarifario_id,
+      tarifario_nombre: tarifario?.nombre ?? null,
+
+      tramo,
+
+      estado_valorizacion: estado,
+
+      cantidad_docentes: new Set(
+        materiales.map((material) => material.docente_id),
+      ).size,
+
+      cantidad_materiales: materiales.length,
+
+      costo_real: costoReal,
+
+      materiales: materiales.sort((a, b) =>
+        a.responsabilidad_nombre.localeCompare(b.responsabilidad_nombre, "es"),
+      ),
+    });
+  }
+
+  return resultado.sort(
+    (a, b) =>
+      b.semestre_codigo.localeCompare(a.semestre_codigo) ||
+      a.facultad_nombre.localeCompare(b.facultad_nombre, "es") ||
+      a.escuela_nombre.localeCompare(b.escuela_nombre, "es") ||
+      a.ciclo - b.ciclo ||
+      a.curso_nombre.localeCompare(b.curso_nombre, "es"),
+  );
 }

@@ -1,0 +1,233 @@
+---
+import Button from "../ui/Button.astro";
+
+import { CANTIDAD_ASIGNACION_MAXIMA } from "../../types/asignacion";
+---
+
+<dialog
+  id="modal-cantidad-asignacion"
+  aria-labelledby="titulo-cantidad-asignacion"
+  class="m-auto max-h-[90vh] w-[calc(100%-2rem)]
+         max-w-md overflow-y-auto rounded-xl
+         bg-white p-0 shadow-xl backdrop:bg-black/40"
+>
+  <form id="formulario-cantidad-asignacion" class="space-y-5 p-6">
+    <!-- Encabezado -->
+
+    <div>
+      <h2
+        id="titulo-cantidad-asignacion"
+        class="text-xl font-bold text-slate-900"
+      >
+        Cantidad del material
+      </h2>
+
+      <p class="mt-1 text-sm text-slate-500">
+        Configura la cantidad de material académico asignado.
+      </p>
+    </div>
+
+    <input type="hidden" id="cantidad-asignacion-id" name="id" />
+
+    <!-- Información de la asignación -->
+
+    <section
+      class="space-y-3 rounded-lg border
+             border-slate-200 bg-slate-50 p-4"
+    >
+      <div>
+        <p class="text-xs text-slate-500">Curso</p>
+
+        <p
+          id="cantidad-nombre-curso"
+          class="text-sm font-semibold text-slate-800"
+        ></p>
+      </div>
+
+      <div>
+        <p class="text-xs text-slate-500">Docente</p>
+
+        <p
+          id="cantidad-nombre-docente"
+          class="text-sm font-medium text-slate-800"
+        ></p>
+      </div>
+
+      <div>
+        <p class="text-xs text-slate-500">Material académico</p>
+
+        <p
+          id="cantidad-nombre-material"
+          class="text-sm font-medium text-slate-800"
+        ></p>
+      </div>
+    </section>
+
+    <!-- Cantidades actuales -->
+
+    <div class="grid grid-cols-2 gap-3">
+      <div class="rounded-lg border border-slate-200 p-3">
+        <p class="text-xs text-slate-500">Cantidad referencial</p>
+
+        <p
+          id="cantidad-referencia"
+          class="mt-1 text-xl font-bold text-slate-800"
+        >
+          —
+        </p>
+      </div>
+
+      <div class="rounded-lg border border-blue-200 bg-blue-50 p-3">
+        <p class="text-xs text-blue-700">Cantidad actual</p>
+
+        <p id="cantidad-efectiva" class="mt-1 text-xl font-bold text-blue-800">
+          —
+        </p>
+      </div>
+    </div>
+
+    <!-- Protección histórica -->
+
+    <div
+      id="cantidad-aviso-proteccion"
+      role="status"
+      hidden
+      class="rounded-lg border border-amber-200
+             bg-amber-50 p-3 text-sm text-amber-800"
+    >
+      Este material tiene trabajos realizados. La cantidad económica se
+      encuentra protegida.
+    </div>
+
+    <!-- Modalidad de cantidad -->
+
+    <fieldset id="cantidad-opciones" class="space-y-3" disabled>
+      <legend class="mb-3 text-sm font-semibold text-slate-800">
+        Configuración de cantidad
+      </legend>
+
+      <label
+        class="flex cursor-pointer items-start gap-3
+               rounded-lg border border-slate-200 p-3
+               hover:bg-slate-50"
+      >
+        <input
+          type="radio"
+          name="modo_cantidad"
+          value="referencial"
+          checked
+          class="mt-1 h-4 w-4 accent-blue-600"
+        />
+
+        <div>
+          <span class="text-sm font-medium text-slate-800">
+            Cantidad referencial
+          </span>
+
+          <p class="mt-1 text-xs text-slate-500">
+            Utilizar la cantidad establecida en el tarifario del semestre.
+          </p>
+        </div>
+      </label>
+
+      <label
+        class="flex cursor-pointer items-start gap-3
+               rounded-lg border border-slate-200 p-3
+               hover:bg-slate-50"
+      >
+        <input
+          type="radio"
+          name="modo_cantidad"
+          value="personalizada"
+          class="mt-1 h-4 w-4 accent-blue-600"
+        />
+
+        <div>
+          <span class="text-sm font-medium text-slate-800">
+            Cantidad personalizada
+          </span>
+
+          <p class="mt-1 text-xs text-slate-500">
+            Establecer una cantidad diferente a la referencial.
+          </p>
+        </div>
+      </label>
+
+      <div id="cantidad-contenedor-personalizada" hidden>
+        <label
+          for="cantidad-personalizada"
+          class="mb-2 block text-sm font-medium text-slate-700"
+        >
+          Nueva cantidad
+        </label>
+
+        <input
+          id="cantidad-personalizada"
+          name="cantidad_personalizada"
+          type="number"
+          inputmode="numeric"
+          min="1"
+          max={CANTIDAD_ASIGNACION_MAXIMA}
+          step="1"
+          placeholder="Ingrese la cantidad"
+          disabled
+          class="w-full rounded-lg border border-slate-300
+                 bg-white px-3 py-2.5 text-sm
+                 outline-none focus:border-blue-500
+                 focus:ring-2 focus:ring-blue-100
+                 disabled:bg-slate-100"
+        />
+
+        <p class="mt-1 text-xs text-slate-500">
+          Ingresa un número entero mayor que cero.
+        </p>
+      </div>
+    </fieldset>
+
+    <!-- Mensajes -->
+
+    <div
+      id="cantidad-mensaje-error"
+      role="alert"
+      hidden
+      class="rounded-lg border border-red-200
+             bg-red-50 p-3 text-sm text-red-800"
+    ></div>
+
+    <div
+      id="cantidad-mensaje-carga"
+      role="status"
+      aria-live="polite"
+      hidden
+      class="rounded-lg bg-slate-100 p-3 text-sm text-slate-600"
+    >
+      Consultando información de la asignación...
+    </div>
+
+    <!-- Información económica -->
+
+    <p class="text-xs leading-relaxed text-slate-500">
+      Los costos económicos se actualizarán automáticamente según la cantidad
+      configurada y el tarifario correspondiente.
+    </p>
+
+    <!-- Botones -->
+
+    <div
+      class="flex justify-end gap-3
+             border-t border-slate-200 pt-5"
+    >
+      <Button
+        id="cancelar-cantidad-asignacion"
+        type="button"
+        variant="secondary"
+      >
+        Cancelar
+      </Button>
+
+      <Button id="guardar-cantidad-asignacion" type="submit" disabled>
+        Guardar cantidad
+      </Button>
+    </div>
+  </form>
+</dialog>

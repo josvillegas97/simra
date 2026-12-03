@@ -4,6 +4,8 @@ import { ESTADOS_INFORMACION } from "../../../types/asignacion";
 
 import type { EstadoInformacion } from "../../../types/asignacion";
 
+import { validarCantidadPersonalizadaAsignacion } from "../../../utils/cantidades-asignacion";
+
 export const prerender = false;
 
 // Validación de identificadores.
@@ -38,6 +40,82 @@ function responderError(mensaje: string, estado = 400) {
 function obtenerId(valor: unknown): string {
   return typeof valor === "string" && patronUUID.test(valor) ? valor : "";
 }
+
+// =============================================
+// CONSULTAR DETALLE DE CANTIDAD
+// =============================================
+
+export const GET: APIRoute = async ({ url }) => {
+  if (!import.meta.env.DEV) {
+    return responderError("Acceso no disponible.", 403);
+  }
+
+  const id = obtenerId(url.searchParams.get("id"));
+
+  if (!id) {
+    return responderError(
+      "El identificador de la asignación no es válido.",
+      400,
+    );
+  }
+
+  try {
+    const { obtenerDetalleCantidadAsignacion } =
+      await import("../../../services/asignaciones.server");
+
+    const detalle = await obtenerDetalleCantidadAsignacion(id);
+
+    if (!detalle) {
+      return responderError("La asignación ya no existe.", 404);
+    }
+
+    return responder({
+      ok: true,
+      mensaje: "Detalle consultado correctamente.",
+      detalle,
+    });
+  } catch (error) {
+    const informacion = error as {
+      code?: string;
+      message?: string;
+    };
+
+    if (informacion.message === "RESPONSABILIDAD_NO_ECONOMICA") {
+      return responderError(
+        "Esta responsabilidad no admite cantidades económicas.",
+        409,
+      );
+    }
+
+    if (informacion.message === "TARIFA_MATERIAL_NO_ENCONTRADA") {
+      return responderError(
+        "No existe una tarifa para este material en el semestre.",
+        409,
+      );
+    }
+
+    if (
+      informacion.message === "COMPONENTE_ECONOMICO_NO_ENCONTRADO" ||
+      informacion.message === "CANTIDAD_ECONOMICA_INCONSISTENTE" ||
+      informacion.message === "CANTIDAD_REFERENCIA_INVALIDA"
+    ) {
+      return responderError(
+        "Existe una inconsistencia económica. Revisa la sincronización de la asignación.",
+        409,
+      );
+    }
+
+    console.error("Error consultando cantidad de asignación:", {
+      codigo: informacion.code,
+      mensaje: informacion.message,
+    });
+
+    return responderError(
+      "No se pudo consultar la cantidad del material.",
+      500,
+    );
+  }
+};
 
 // Operaciones sobre asignaciones.
 
@@ -89,6 +167,7 @@ export const POST: APIRoute = async ({ request, url }) => {
   if (
     accion !== "agregar" &&
     accion !== "actualizar" &&
+    accion !== "actualizar_cantidad" &&
     accion !== "eliminar"
   ) {
     return responderError("Acción no permitida.");
@@ -100,6 +179,7 @@ export const POST: APIRoute = async ({ request, url }) => {
       listarResponsabilidades,
       crearAsignacion,
       actualizarEstadoAsignacion,
+      actualizarCantidadAsignacion,
       eliminarAsignacion,
     } = await import("../../../services/asignaciones.server");
 
@@ -236,6 +316,58 @@ export const POST: APIRoute = async ({ request, url }) => {
     }
 
     // =============================================
+    // ACTUALIZAR CANTIDAD PERSONALIZADA
+    // =============================================
+
+    if (accion === "actualizar_cantidad") {
+      let cantidad: number | null;
+
+      try {
+        cantidad = validarCantidadPersonalizadaAsignacion(
+          datos.cantidad_personalizada,
+        );
+      } catch (error) {
+        return responderError(
+          error instanceof Error
+            ? error.message
+            : "La cantidad personalizada no es válida.",
+          400,
+        );
+      }
+
+      // Validar que corresponda a un material académico.
+
+      const responsabilidades = await listarResponsabilidades();
+
+      const responsabilidad = responsabilidades.find(
+        (r) =>
+          r.id === asignacion.responsabilidad_id &&
+          r.principal === "Elaboracion de materiales academicos",
+      );
+
+      if (!responsabilidad) {
+        return responderError(
+          "Esta responsabilidad no admite cantidades económicas.",
+          409,
+        );
+      }
+
+      const asignacionActualizada = await actualizarCantidadAsignacion({
+        id,
+        cantidad_personalizada: cantidad,
+      });
+
+      return responder({
+        ok: true,
+        mensaje:
+          cantidad === null
+            ? "Cantidad referencial restablecida correctamente."
+            : "Cantidad personalizada actualizada correctamente.",
+        asignacion: asignacionActualizada,
+      });
+    }
+
+    // =============================================
     // ELIMINAR RESPONSABILIDAD
     // =============================================
 
@@ -254,6 +386,73 @@ export const POST: APIRoute = async ({ request, url }) => {
       code?: string;
       message?: string;
     };
+
+    // Protección económica de cantidades históricas.
+
+    if (detalle.message === "COMPONENTE_CON_TRABAJOS_REALIZADOS") {
+      return responderError(
+        accion === "eliminar"
+          ? "No se puede eliminar el material porque tiene trabajos realizados."
+          : "No se puede modificar la cantidad porque el material tiene trabajos realizados.",
+        409,
+      );
+    }
+
+    // Validación del tarifario económico.
+
+    if (
+      detalle.message === "TARIFARIO_INCOMPLETO" ||
+      detalle.message === "TARIFA_MATERIAL_NO_ENCONTRADA" ||
+      detalle.message === "TARIFARIO_NO_ENCONTRADO"
+    ) {
+      return responderError(
+        "Revisa el tarifario asociado al semestre antes de continuar.",
+        409,
+      );
+    }
+
+    // Validación del tramo de créditos.
+
+    if (
+      detalle.message === "CREDITOS_INVALIDOS" ||
+      detalle.message === "TRAMO_CREDITOS_NO_DEFINIDO"
+    ) {
+      return responderError(
+        "Los créditos del curso no corresponden a un tramo tarifario válido.",
+        409,
+      );
+    }
+
+    // Validación de restricciones de cantidades.
+
+    if (accion === "actualizar_cantidad" && detalle.code === "23514") {
+      return responderError(
+        "La cantidad no cumple las restricciones económicas.",
+        400,
+      );
+    }
+
+    // Asignación eliminada durante la operación.
+
+    if (accion === "actualizar_cantidad" && detalle.code === "PGRST116") {
+      return responderError(
+        "La asignación ya no existe. Actualiza la página.",
+        404,
+      );
+    }
+
+    // Conflictos transaccionales temporales.
+
+    if (
+      detalle.code === "40P01" ||
+      detalle.code === "40001" ||
+      detalle.code === "55P03"
+    ) {
+      return responderError(
+        "Existe otra operación en curso. Intenta nuevamente.",
+        409,
+      );
+    }
 
     // Restricción única de la migración 015.
 
