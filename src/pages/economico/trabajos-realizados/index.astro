@@ -1,0 +1,1868 @@
+---
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+
+import ModalTrabajoRealizado from "../../../components/economico/ModalTrabajoRealizado.astro";
+
+import { listarTrabajosRealizados } from "../../../services/trabajos-realizados.server";
+
+import { calcularIndicadoresTrabajosRealizados } from "../../../utils/indicadores-trabajos";
+
+import { formatearMoneda } from "../../../utils/moneda";
+
+import {
+  ETIQUETAS_CUMPLIMIENTO_TRABAJO,
+  type AsignacionTrabajoResumen,
+} from "../../../types/trabajo-realizado";
+
+export const prerender = false;
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", { status: 403 });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+// =============================================
+// CONSULTAR INFORMACION
+// =============================================
+
+let registros: AsignacionTrabajoResumen[] = [];
+
+let errorCarga = "";
+
+try {
+  registros = await listarTrabajosRealizados();
+} catch (error) {
+  console.error("Error al consultar trabajos realizados:", error);
+
+  errorCarga = "No se pudo consultar la información de trabajos realizados.";
+}
+
+// =============================================
+// INDICADORES INICIALES
+// =============================================
+
+const indicadores = calcularIndicadoresTrabajosRealizados(registros);
+
+// =============================================
+// CONSTRUIR OPCIONES DE FILTROS
+// =============================================
+
+function obtenerOpciones(
+  campoId: keyof AsignacionTrabajoResumen,
+  campoNombre: keyof AsignacionTrabajoResumen,
+) {
+  const opciones = new Map<string, string>();
+
+  for (const registro of registros) {
+    opciones.set(String(registro[campoId]), String(registro[campoNombre]));
+  }
+
+  return [...opciones.entries()]
+
+    .map(([id, nombre]) => ({
+      id,
+      nombre,
+    }))
+
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }));
+}
+
+const semestres = obtenerOpciones("semestre_id", "semestre_codigo");
+
+const facultades = obtenerOpciones("facultad_id", "facultad_nombre");
+
+const escuelas = obtenerOpciones("escuela_id", "escuela_nombre");
+
+const cursos = obtenerOpciones("curso_id", "curso_nombre");
+
+const docentes = obtenerOpciones("docente_id", "docente_nombre");
+
+const materiales = obtenerOpciones(
+  "responsabilidad_id",
+  "responsabilidad_nombre",
+);
+
+const ciclos = [...new Set(registros.map((registro) => registro.ciclo))].sort(
+  (a, b) => a - b,
+);
+
+// =============================================
+// PAGINACION INICIAL
+// =============================================
+
+const registrosPorPagina = 20;
+
+const totalPaginas = Math.max(
+  1,
+  Math.ceil(registros.length / registrosPorPagina),
+);
+
+const registrosIniciales = registros.slice(0, registrosPorPagina);
+
+// =============================================
+// ESTILOS DE CUMPLIMIENTO
+// =============================================
+
+const clasesCumplimiento = {
+  pendiente: "bg-gray-100 text-gray-700",
+
+  parcial: "bg-amber-100 text-amber-800",
+
+  completado: "bg-green-100 text-green-800",
+};
+---
+
+<AdminLayout
+  titulo="Trabajos realizados"
+  seccion="Económico"
+  descripcion="Registro y seguimiento de materiales académicos elaborados por los docentes."
+>
+  <div
+    id="pagina-trabajos-realizados"
+    data-registros={JSON.stringify(registros)}
+    data-error-carga={errorCarga}
+    class="space-y-6"
+  >
+    <!-- ENCABEZADO -->
+
+    <header>
+      <h1 class="text-2xl font-bold text-gray-800">Trabajos realizados</h1>
+
+      <p class="mt-1 text-sm text-gray-500">
+        Registro y seguimiento de los materiales académicos elaborados por los
+        docentes.
+      </p>
+    </header>
+
+    <!-- ERROR DE CARGA -->
+
+    {errorCarga && (
+      <div
+        role="alert"
+        class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700"
+      >
+        {errorCarga}
+      </div>
+    )}
+
+    <!-- MENSAJES DE OPERACIONES -->
+
+    <div
+      id="trabajos-mensaje-pagina"
+      role="status"
+      class="hidden rounded-lg border p-4 text-sm"
+    ></div>
+
+    <!-- INDICADORES PRINCIPALES -->
+
+    <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <p class="text-sm text-gray-500">Asignaciones valorizadas</p>
+
+        <p
+          id="indicador-trabajos-asignaciones"
+          class="mt-2 text-2xl font-bold text-gray-800"
+        >
+          {indicadores.total_asignaciones}
+        </p>
+
+        <p class="mt-1 text-xs text-gray-500">
+          <span id="indicador-trabajos-docentes">
+            {indicadores.total_docentes}
+          </span>
+          docentes ·
+          <span id="indicador-trabajos-cursos">{indicadores.total_cursos}</span>
+          cursos
+        </p>
+      </div>
+
+      <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <p class="text-sm text-gray-500">Trabajos registrados</p>
+
+        <p
+          id="indicador-trabajos-registros"
+          class="mt-2 text-2xl font-bold text-gray-800"
+        >
+          {indicadores.total_trabajos}
+        </p>
+
+        <p class="mt-1 text-xs text-gray-500">
+          <span id="indicador-trabajos-horas">
+            {indicadores.horas_registradas.toFixed(2)}
+          </span>
+          horas registradas
+        </p>
+      </div>
+
+      <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <p class="text-sm text-gray-500">Unidades realizadas</p>
+
+        <p class="mt-2 text-2xl font-bold text-gray-800">
+          <span id="indicador-trabajos-realizadas">
+            {indicadores.cantidad_realizada}
+          </span>
+
+          <span class="text-lg font-normal text-gray-400">/</span>
+
+          <span id="indicador-trabajos-requeridas">
+            {indicadores.cantidad_requerida}
+          </span>
+        </p>
+
+        <p class="mt-1 text-xs text-gray-500">
+          <span id="indicador-trabajos-unidades-pendientes">
+            {indicadores.cantidad_pendiente}
+          </span>
+          unidades pendientes
+        </p>
+      </div>
+
+      <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <p class="text-sm text-gray-500">Costo real</p>
+
+        <p
+          id="indicador-trabajos-costo-real"
+          class="mt-2 text-2xl font-bold text-gray-800"
+        >
+          {formatearMoneda(indicadores.costo_real)}
+        </p>
+      </div>
+
+      <div class="rounded-xl border border-green-200 bg-white p-5 shadow-sm">
+        <p class="text-sm text-gray-500">Remuneración base</p>
+
+        <p
+          id="indicador-trabajos-remuneracion"
+          class="mt-2 text-2xl font-bold text-green-700"
+        >
+          {formatearMoneda(indicadores.remuneracion_base)}
+        </p>
+
+        <p class="mt-1 text-xs text-gray-500">Antes de descuentos y ajustes</p>
+      </div>
+
+      <div class="rounded-xl border border-amber-200 bg-white p-5 shadow-sm">
+        <p class="text-sm text-gray-500">Pendiente de ejecución</p>
+
+        <p
+          id="indicador-trabajos-importe-pendiente"
+          class="mt-2 text-2xl font-bold text-amber-700"
+        >
+          {formatearMoneda(indicadores.importe_pendiente_ejecucion)}
+        </p>
+
+        <p class="mt-1 text-xs text-gray-500">
+          Importe de materiales por realizar
+        </p>
+      </div>
+    </section>
+
+    <!-- ESTADOS DE CUMPLIMIENTO -->
+
+    <section class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div class="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-4">
+        <span class="text-sm text-gray-600">Pendientes</span>
+
+        <span
+          id="indicador-trabajos-pendientes"
+          class="text-lg font-semibold text-gray-700"
+        >
+          {indicadores.asignaciones_pendientes}
+        </span>
+      </div>
+
+      <div class="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 p-4">
+        <span class="text-sm text-amber-700">Parciales</span>
+
+        <span
+          id="indicador-trabajos-parciales"
+          class="text-lg font-semibold text-amber-800"
+        >
+          {indicadores.asignaciones_parciales}
+        </span>
+      </div>
+
+      <div class="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 p-4">
+        <span class="text-sm text-green-700">Completadas</span>
+
+        <span
+          id="indicador-trabajos-completadas"
+          class="text-lg font-semibold text-green-800"
+        >
+          {indicadores.asignaciones_completadas}
+        </span>
+      </div>
+    </section>
+
+    <!-- FILTROS -->
+
+    <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div class="mb-4 flex items-center justify-between gap-3">
+        <h2 class="font-semibold text-gray-800">Filtros de consulta</h2>
+
+        <button
+          id="trabajos-limpiar-filtros"
+          type="button"
+          disabled={Boolean(errorCarga)}
+          class="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+        >
+          Limpiar filtros
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <!-- SEMESTRE -->
+
+        <div>
+          <label
+            for="trabajos-filtro-semestre"
+            class="mb-1 block text-sm font-medium text-gray-700"
+          >
+            Semestre
+          </label>
+
+          <select
+            id="trabajos-filtro-semestre"
+            disabled={Boolean(errorCarga)}
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todos los semestres</option>
+
+            {semestres.map((opcion) => (
+              <option value={opcion.id}>{opcion.nombre}</option>
+            ))}
+          </select>
+        </div>
+
+        <!-- FACULTAD -->
+
+        <div>
+          <label
+            for="trabajos-filtro-facultad"
+            class="mb-1 block text-sm font-medium text-gray-700"
+          >
+            Facultad
+          </label>
+
+          <select
+            id="trabajos-filtro-facultad"
+            disabled={Boolean(errorCarga)}
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todas las facultades</option>
+
+            {facultades.map((opcion) => (
+              <option value={opcion.id}>{opcion.nombre}</option>
+            ))}
+          </select>
+        </div>
+
+        <!-- ESCUELA -->
+
+        <div>
+          <label
+            for="trabajos-filtro-escuela"
+            class="mb-1 block text-sm font-medium text-gray-700"
+          >
+            Escuela profesional
+          </label>
+
+          <select
+            id="trabajos-filtro-escuela"
+            disabled={Boolean(errorCarga)}
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todas las escuelas</option>
+
+            {escuelas.map((opcion) => (
+              <option value={opcion.id}>{opcion.nombre}</option>
+            ))}
+          </select>
+        </div>
+
+        <!-- CURSO -->
+
+        <div>
+          <label
+            for="trabajos-filtro-curso"
+            class="mb-1 block text-sm font-medium text-gray-700"
+          >
+            Curso
+          </label>
+
+          <select
+            id="trabajos-filtro-curso"
+            disabled={Boolean(errorCarga)}
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todos los cursos</option>
+
+            {cursos.map((opcion) => (
+              <option value={opcion.id}>{opcion.nombre}</option>
+            ))}
+          </select>
+        </div>
+
+        <!-- CICLO -->
+
+        <div>
+          <label
+            for="trabajos-filtro-ciclo"
+            class="mb-1 block text-sm font-medium text-gray-700"
+          >
+            Ciclo curricular
+          </label>
+
+          <select
+            id="trabajos-filtro-ciclo"
+            disabled={Boolean(errorCarga)}
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todos los ciclos</option>
+
+            {ciclos.map((ciclo) => (
+              <option value={ciclo}>Ciclo {ciclo}</option>
+            ))}
+          </select>
+        </div>
+
+        <!-- DOCENTE -->
+
+        <div>
+          <label
+            for="trabajos-filtro-docente"
+            class="mb-1 block text-sm font-medium text-gray-700"
+          >
+            Docente
+          </label>
+
+          <select
+            id="trabajos-filtro-docente"
+            disabled={Boolean(errorCarga)}
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todos los docentes</option>
+
+            {docentes.map((opcion) => (
+              <option value={opcion.id}>{opcion.nombre}</option>
+            ))}
+          </select>
+        </div>
+
+        <!-- MATERIAL -->
+
+        <div>
+          <label
+            for="trabajos-filtro-material"
+            class="mb-1 block text-sm font-medium text-gray-700"
+          >
+            Material académico
+          </label>
+
+          <select
+            id="trabajos-filtro-material"
+            disabled={Boolean(errorCarga)}
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todos los materiales</option>
+
+            {materiales.map((opcion) => (
+              <option value={opcion.id}>{opcion.nombre}</option>
+            ))}
+          </select>
+        </div>
+
+        <!-- ESTADO -->
+
+        <div>
+          <label
+            for="trabajos-filtro-estado"
+            class="mb-1 block text-sm font-medium text-gray-700"
+          >
+            Cumplimiento
+          </label>
+
+          <select
+            id="trabajos-filtro-estado"
+            disabled={Boolean(errorCarga)}
+            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todos los estados</option>
+
+            <option value="pendiente">Pendiente</option>
+
+            <option value="parcial">Parcial</option>
+
+            <option value="completado">Completado</option>
+          </select>
+        </div>
+
+        <!-- BUSQUEDA -->
+
+        <div class="sm:col-span-2 xl:col-span-4">
+          <label
+            for="trabajos-filtro-busqueda"
+            class="mb-1 block text-sm font-medium text-gray-700"
+          >
+            Buscar
+          </label>
+
+          <input
+            id="trabajos-filtro-busqueda"
+            type="search"
+            disabled={Boolean(errorCarga)}
+            placeholder="Buscar por curso, docente, escuela o material..."
+            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- TABLA PRINCIPAL -->
+
+    <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 px-5 py-4">
+        <div>
+          <h2 class="font-semibold text-gray-800">
+            Asignaciones y trabajos realizados
+          </h2>
+
+          <p class="mt-1 text-xs text-gray-500">
+            <span id="trabajos-total-filtrados">{registros.length}</span>
+            asignaciones encontradas
+          </p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label for="trabajos-tamano-pagina" class="text-sm text-gray-600">
+            Mostrar
+          </label>
+
+          <select
+            id="trabajos-tamano-pagina"
+            disabled={Boolean(errorCarga)}
+            class="rounded-lg border border-gray-300 px-3 py-2 text-sm"
+          >
+            <option value="10">10</option>
+            <option value="20" selected>
+              20
+            </option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full whitespace-nowrap text-left text-sm">
+          <thead class="border-b border-gray-200 bg-gray-100 text-xs font-semibold uppercase text-gray-600">
+            <tr>
+              <th class="px-4 py-3">Semestre</th>
+
+              <th class="px-4 py-3">Escuela / Curso</th>
+
+              <th class="px-4 py-3">Docente</th>
+
+              <th class="px-4 py-3">Material</th>
+
+              <th class="px-4 py-3 text-center">Requerido</th>
+
+              <th class="px-4 py-3 text-center">Realizado</th>
+
+              <th class="px-4 py-3 text-center">Pendiente</th>
+
+              <th class="px-4 py-3 text-right">Horas</th>
+
+              <th class="px-4 py-3 text-right">Costo real</th>
+
+              <th class="px-4 py-3 text-right">Remun. base</th>
+
+              <th class="px-4 py-3">Cumplimiento</th>
+
+              <th class="px-4 py-3 text-center">Acciones</th>
+            </tr>
+          </thead>
+
+          <tbody id="trabajos-tabla-cuerpo" class="divide-y divide-gray-200">
+            {registrosIniciales.map((registro) => (
+              <tr
+                data-asignacion-id={registro.asignacion_id}
+                class="hover:bg-gray-50"
+              >
+                <td class="px-4 py-3 text-gray-600">
+                  {registro.semestre_codigo}
+                </td>
+
+                <td class="px-4 py-3">
+                  <p class="text-xs text-gray-500">{registro.escuela_nombre}</p>
+
+                  <p class="font-medium text-gray-800">
+                    {registro.curso_nombre}
+                  </p>
+
+                  <p class="text-xs text-gray-500">
+                    Ciclo {registro.ciclo}· {registro.creditos} créditos
+                  </p>
+                </td>
+
+                <td class="px-4 py-3 text-gray-700">
+                  {registro.docente_nombre}
+                </td>
+
+                <td class="px-4 py-3 text-gray-700">
+                  {registro.responsabilidad_nombre}
+                </td>
+
+                <td class="px-4 py-3 text-center">
+                  {registro.cantidad_requerida}
+                </td>
+
+                <td class="px-4 py-3 text-center font-medium text-green-700">
+                  {registro.cantidad_realizada}
+                </td>
+
+                <td class="px-4 py-3 text-center text-amber-700">
+                  {registro.cantidad_pendiente}
+                </td>
+
+                <td class="px-4 py-3 text-right">
+                  {registro.horas_registradas.toFixed(2)}
+                </td>
+
+                <td class="px-4 py-3 text-right font-medium">
+                  {formatearMoneda(registro.costo_real)}
+                </td>
+
+                <td class="px-4 py-3 text-right font-medium text-green-700">
+                  {formatearMoneda(registro.remuneracion_base)}
+                </td>
+
+                <td class="px-4 py-3">
+                  <span
+                    class:list={[
+                      "inline-flex rounded-full px-2.5 py-1 text-xs font-medium",
+
+                      clasesCumplimiento[registro.estado_cumplimiento],
+                    ]}
+                  >
+                    {
+                      ETIQUETAS_CUMPLIMIENTO_TRABAJO[
+                        registro.estado_cumplimiento
+                      ]
+                    }
+                  </span>
+                </td>
+
+                <td class="px-4 py-3 text-center">
+                  <button
+                    type="button"
+                    data-accion-trabajo="gestionar"
+                    data-asignacion-id={registro.asignacion_id}
+                    class="rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                  >
+                    Gestionar
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <!-- TABLA VACIA -->
+
+      <div
+        id="trabajos-sin-resultados"
+        class:list={[
+          "p-10 text-center text-sm text-gray-500",
+
+          registros.length > 0 && "hidden",
+        ]}
+      >
+        No se encontraron asignaciones valorizadas para los criterios
+        seleccionados.
+      </div>
+
+      <!-- PAGINACION -->
+
+      <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-4">
+        <p id="trabajos-informacion-pagina" class="text-sm text-gray-500">
+          Mostrando
+          {registros.length === 0 ? 0 : 1}-
+          {Math.min(registrosPorPagina, registros.length)}
+          de {registros.length} registros
+        </p>
+
+        <div class="flex items-center gap-2">
+          <button
+            id="trabajos-pagina-anterior"
+            type="button"
+            disabled
+            class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Anterior
+          </button>
+
+          <span id="trabajos-numero-pagina" class="px-2 text-sm text-gray-600">
+            1 / {totalPaginas}
+          </span>
+
+          <button
+            id="trabajos-pagina-siguiente"
+            type="button"
+            disabled={totalPaginas <= 1}
+            class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Siguiente
+          </button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- NOTA INFORMATIVA -->
+
+    <p class="text-xs text-gray-500">
+      Se muestran únicamente asignaciones con valorización económica válida. La
+      remuneración base no representa un pago aprobado ni un desembolso
+      realizado.
+    </p>
+  </div>
+
+  <!-- MODAL DE TRABAJOS REALIZADOS -->
+
+  <ModalTrabajoRealizado />
+</AdminLayout>
+
+<script>
+  import type {
+    AsignacionTrabajoResumen,
+    AsignacionTrabajoDetalle,
+    TrabajoRealizadoDetalle,
+    FiltrosTrabajosRealizados,
+    EstadoCumplimientoTrabajo,
+  } from "../../../types/trabajo-realizado";
+
+  import { ETIQUETAS_CUMPLIMIENTO_TRABAJO } from "../../../types/trabajo-realizado";
+
+  import { obtenerResumenTrabajosRealizados } from "../../../utils/indicadores-trabajos";
+
+  import {
+    calcularRemuneracionBaseTrabajo,
+    validarCantidadTrabajo,
+    validarHorasTrabajo,
+  } from "../../../utils/trabajos-realizados";
+
+  import { formatearMoneda } from "../../../utils/moneda";
+
+  import {
+    consultarDetalleTrabajoAsignacion,
+    ejecutarOperacionTrabajoRealizado,
+  } from "../../../lib/trabajos-realizados-api";
+
+  // =============================================
+  // OBTENER ELEMENTOS DEL DOM
+  // =============================================
+
+  function elemento<T extends HTMLElement>(id: string): T {
+    const referencia = document.getElementById(id);
+
+    if (!referencia) {
+      throw new Error(`No se encontró el elemento ${id}.`);
+    }
+
+    return referencia as T;
+  }
+
+  function escribir(id: string, valor: string | number): void {
+    elemento(id).textContent = String(valor);
+  }
+
+  function mostrar(id: string, visible: boolean): void {
+    elemento(id).classList.toggle("hidden", !visible);
+  }
+
+  // =============================================
+  // ESTADO DE LA PAGINA
+  // =============================================
+
+  const pagina = elemento("pagina-trabajos-realizados");
+
+  let registros: AsignacionTrabajoResumen[] = JSON.parse(
+    pagina.dataset.registros ?? "[]",
+  );
+
+  let paginaActual = 1;
+
+  let registrosPorPagina = 20;
+
+  let detalleActual: AsignacionTrabajoDetalle | null = null;
+
+  let controladorConsulta: AbortController | null = null;
+
+  let guardando = false;
+
+  // =============================================
+  // REFERENCIAS DE FILTROS
+  // =============================================
+
+  const filtroSemestre = elemento<HTMLSelectElement>(
+    "trabajos-filtro-semestre",
+  );
+
+  const filtroFacultad = elemento<HTMLSelectElement>(
+    "trabajos-filtro-facultad",
+  );
+
+  const filtroEscuela = elemento<HTMLSelectElement>("trabajos-filtro-escuela");
+
+  const filtroCurso = elemento<HTMLSelectElement>("trabajos-filtro-curso");
+
+  const filtroCiclo = elemento<HTMLSelectElement>("trabajos-filtro-ciclo");
+
+  const filtroDocente = elemento<HTMLSelectElement>("trabajos-filtro-docente");
+
+  const filtroMaterial = elemento<HTMLSelectElement>(
+    "trabajos-filtro-material",
+  );
+
+  const filtroEstado = elemento<HTMLSelectElement>("trabajos-filtro-estado");
+
+  const filtroBusqueda = elemento<HTMLInputElement>("trabajos-filtro-busqueda");
+
+  const filtrosSelect = [
+    filtroSemestre,
+    filtroFacultad,
+    filtroEscuela,
+    filtroCurso,
+    filtroCiclo,
+    filtroDocente,
+    filtroMaterial,
+    filtroEstado,
+  ];
+
+  // =============================================
+  // REFERENCIAS DEL MODAL
+  // =============================================
+
+  const modal = elemento<HTMLDialogElement>("modal-trabajo-realizado");
+
+  const formulario = elemento<HTMLFormElement>("trabajo-formulario");
+
+  const inputRegistroId = elemento<HTMLInputElement>("trabajo-registro-id");
+
+  const inputVersion = elemento<HTMLInputElement>("trabajo-version-registro");
+
+  const inputCantidad = elemento<HTMLInputElement>("trabajo-cantidad-input");
+
+  const inputHoras = elemento<HTMLInputElement>("trabajo-horas-input");
+
+  const inputObservacion = elemento<HTMLTextAreaElement>(
+    "trabajo-observacion-input",
+  );
+
+  const botonGuardar = elemento<HTMLButtonElement>("trabajo-guardar");
+
+  const botonNuevo = elemento<HTMLButtonElement>("trabajo-nuevo");
+
+  const tablaPrincipal = elemento<HTMLTableSectionElement>(
+    "trabajos-tabla-cuerpo",
+  );
+
+  const tablaModal = elemento<HTMLTableSectionElement>("trabajo-tabla-cuerpo");
+
+  // =============================================
+  // OBTENER FILTROS ACTIVOS
+  // =============================================
+
+  function obtenerFiltros(): FiltrosTrabajosRealizados {
+    return {
+      semestre_id: filtroSemestre.value || undefined,
+
+      facultad_id: filtroFacultad.value || undefined,
+
+      escuela_id: filtroEscuela.value || undefined,
+
+      curso_id: filtroCurso.value || undefined,
+
+      ciclo: filtroCiclo.value ? Number(filtroCiclo.value) : undefined,
+
+      docente_id: filtroDocente.value || undefined,
+
+      responsabilidad_id: filtroMaterial.value || undefined,
+
+      estado_cumplimiento: (filtroEstado.value || undefined) as
+        EstadoCumplimientoTrabajo | undefined,
+
+      busqueda: filtroBusqueda.value.trim(),
+    };
+  }
+
+  // =============================================
+  // CREAR CELDAS DE TABLA
+  // =============================================
+
+  function agregarCelda(
+    fila: HTMLTableRowElement,
+    contenido: string | number,
+    clases = "",
+  ): HTMLTableCellElement {
+    const celda = document.createElement("td");
+
+    celda.className = clases;
+
+    celda.textContent = String(contenido);
+
+    fila.appendChild(celda);
+
+    return celda;
+  }
+
+  function crearParrafo(texto: string, clases: string): HTMLParagraphElement {
+    const parrafo = document.createElement("p");
+
+    parrafo.className = clases;
+
+    parrafo.textContent = texto;
+
+    return parrafo;
+  }
+
+  // =============================================
+  // CONSTRUIR FILA PRINCIPAL
+  // =============================================
+
+  function crearFilaPrincipal(
+    registro: AsignacionTrabajoResumen,
+  ): HTMLTableRowElement {
+    const fila = document.createElement("tr");
+
+    fila.className = "hover:bg-gray-50";
+
+    fila.dataset.asignacionId = registro.asignacion_id;
+
+    agregarCelda(fila, registro.semestre_codigo, "px-4 py-3 text-gray-600");
+
+    const celdaCurso = agregarCelda(fila, "", "px-4 py-3");
+
+    celdaCurso.append(
+      crearParrafo(registro.escuela_nombre, "text-xs text-gray-500"),
+
+      crearParrafo(registro.curso_nombre, "font-medium text-gray-800"),
+
+      crearParrafo(
+        `Ciclo ${registro.ciclo} · ${registro.creditos} créditos`,
+        "text-xs text-gray-500",
+      ),
+    );
+
+    agregarCelda(fila, registro.docente_nombre, "px-4 py-3 text-gray-700");
+
+    agregarCelda(
+      fila,
+      registro.responsabilidad_nombre,
+      "px-4 py-3 text-gray-700",
+    );
+
+    agregarCelda(fila, registro.cantidad_requerida, "px-4 py-3 text-center");
+
+    agregarCelda(
+      fila,
+      registro.cantidad_realizada,
+      "px-4 py-3 text-center font-medium text-green-700",
+    );
+
+    agregarCelda(
+      fila,
+      registro.cantidad_pendiente,
+      "px-4 py-3 text-center text-amber-700",
+    );
+
+    agregarCelda(
+      fila,
+      registro.horas_registradas.toFixed(2),
+      "px-4 py-3 text-right",
+    );
+
+    agregarCelda(
+      fila,
+      formatearMoneda(registro.costo_real),
+      "px-4 py-3 text-right font-medium",
+    );
+
+    agregarCelda(
+      fila,
+      formatearMoneda(registro.remuneracion_base),
+      "px-4 py-3 text-right font-medium text-green-700",
+    );
+
+    const clasesEstado = {
+      pendiente: "bg-gray-100 text-gray-700",
+
+      parcial: "bg-amber-100 text-amber-800",
+
+      completado: "bg-green-100 text-green-800",
+    };
+
+    const celdaEstado = agregarCelda(fila, "", "px-4 py-3");
+
+    const estado = document.createElement("span");
+
+    estado.className =
+      "inline-flex rounded-full px-2.5 py-1 text-xs font-medium " +
+      clasesEstado[registro.estado_cumplimiento];
+
+    estado.textContent =
+      ETIQUETAS_CUMPLIMIENTO_TRABAJO[registro.estado_cumplimiento];
+
+    celdaEstado.appendChild(estado);
+
+    const celdaAcciones = agregarCelda(fila, "", "px-4 py-3 text-center");
+
+    const boton = document.createElement("button");
+
+    boton.type = "button";
+
+    boton.textContent = "Gestionar";
+
+    boton.dataset.accionTrabajo = "gestionar";
+
+    boton.dataset.asignacionId = registro.asignacion_id;
+
+    boton.className =
+      "rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50";
+
+    celdaAcciones.appendChild(boton);
+
+    return fila;
+  }
+
+  // =============================================
+  // ACTUALIZAR TABLA E INDICADORES
+  // =============================================
+
+  function actualizarPagina(reiniciarPagina = false): void {
+    if (reiniciarPagina) {
+      paginaActual = 1;
+    }
+
+    const resumen = obtenerResumenTrabajosRealizados(
+      registros,
+      obtenerFiltros(),
+    );
+
+    const filtrados = resumen.registros;
+
+    const indicadores = resumen.indicadores;
+
+    escribir("indicador-trabajos-asignaciones", indicadores.total_asignaciones);
+
+    escribir("indicador-trabajos-docentes", indicadores.total_docentes);
+
+    escribir("indicador-trabajos-cursos", indicadores.total_cursos);
+
+    escribir("indicador-trabajos-registros", indicadores.total_trabajos);
+
+    escribir(
+      "indicador-trabajos-horas",
+      indicadores.horas_registradas.toFixed(2),
+    );
+
+    escribir("indicador-trabajos-realizadas", indicadores.cantidad_realizada);
+
+    escribir("indicador-trabajos-requeridas", indicadores.cantidad_requerida);
+
+    escribir(
+      "indicador-trabajos-unidades-pendientes",
+      indicadores.cantidad_pendiente,
+    );
+
+    escribir(
+      "indicador-trabajos-costo-real",
+      formatearMoneda(indicadores.costo_real),
+    );
+
+    escribir(
+      "indicador-trabajos-remuneracion",
+      formatearMoneda(indicadores.remuneracion_base),
+    );
+
+    escribir(
+      "indicador-trabajos-importe-pendiente",
+      formatearMoneda(indicadores.importe_pendiente_ejecucion),
+    );
+
+    escribir(
+      "indicador-trabajos-pendientes",
+      indicadores.asignaciones_pendientes,
+    );
+
+    escribir(
+      "indicador-trabajos-parciales",
+      indicadores.asignaciones_parciales,
+    );
+
+    escribir(
+      "indicador-trabajos-completadas",
+      indicadores.asignaciones_completadas,
+    );
+
+    // Calcular paginacion.
+
+    const totalPaginas = Math.max(
+      1,
+
+      Math.ceil(filtrados.length / registrosPorPagina),
+    );
+
+    paginaActual = Math.max(1, Math.min(paginaActual, totalPaginas));
+
+    const inicio = (paginaActual - 1) * registrosPorPagina;
+
+    const fin = Math.min(inicio + registrosPorPagina, filtrados.length);
+
+    const filas = filtrados.slice(inicio, fin).map(crearFilaPrincipal);
+
+    tablaPrincipal.replaceChildren(...filas);
+
+    mostrar("trabajos-sin-resultados", filtrados.length === 0);
+
+    escribir("trabajos-total-filtrados", filtrados.length);
+
+    escribir(
+      "trabajos-informacion-pagina",
+      `Mostrando ${filtrados.length ? inicio + 1 : 0} - ${fin} de ${filtrados.length} registros`,
+    );
+
+    escribir("trabajos-numero-pagina", `${paginaActual} / ${totalPaginas}`);
+
+    elemento<HTMLButtonElement>("trabajos-pagina-anterior").disabled =
+      paginaActual <= 1;
+
+    elemento<HTMLButtonElement>("trabajos-pagina-siguiente").disabled =
+      paginaActual >= totalPaginas;
+  }
+
+  // =============================================
+  // MENSAJES DEL MODAL
+  // =============================================
+
+  function limpiarMensajes(): void {
+    mostrar("trabajo-error", false);
+
+    mostrar("trabajo-exito", false);
+  }
+
+  function mostrarError(error: unknown): void {
+    escribir(
+      "trabajo-error",
+
+      error instanceof Error
+        ? error.message
+        : "No se pudo completar la operación.",
+    );
+
+    mostrar("trabajo-exito", false);
+
+    mostrar("trabajo-error", true);
+  }
+
+  function mostrarExito(mensaje: string): void {
+    escribir("trabajo-exito", mensaje);
+
+    mostrar("trabajo-error", false);
+
+    mostrar("trabajo-exito", true);
+  }
+
+  // =============================================
+  // CREAR BOTONES DE ENTREGAS
+  // =============================================
+
+  function crearBotonEntrega(
+    trabajo: TrabajoRealizadoDetalle,
+    accion: "editar" | "eliminar",
+  ): HTMLButtonElement {
+    const boton = document.createElement("button");
+
+    boton.type = "button";
+
+    boton.dataset.accionEntrega = accion;
+
+    boton.dataset.trabajoId = trabajo.id;
+
+    boton.disabled = trabajo.protegido || guardando;
+
+    boton.textContent = accion === "editar" ? "Editar" : "Eliminar";
+
+    boton.className =
+      "rounded-md px-2 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40 " +
+      (accion === "editar"
+        ? "text-blue-700 hover:bg-blue-50"
+        : "text-red-700 hover:bg-red-50");
+
+    return boton;
+  }
+
+  // =============================================
+  // MOSTRAR DETALLE DE LA ASIGNACION
+  // =============================================
+
+  function renderizarDetalle(detalle: AsignacionTrabajoDetalle): void {
+    detalleActual = detalle;
+
+    escribir("trabajo-semestre", detalle.semestre_codigo);
+
+    escribir("trabajo-facultad", detalle.facultad_nombre);
+
+    escribir("trabajo-escuela", detalle.escuela_nombre);
+
+    escribir("trabajo-curso", detalle.curso_nombre);
+
+    escribir("trabajo-docente", detalle.docente_nombre);
+
+    escribir("trabajo-material", detalle.responsabilidad_nombre);
+
+    escribir("trabajo-cantidad-requerida", detalle.cantidad_requerida);
+
+    escribir("trabajo-cantidad-realizada", detalle.cantidad_realizada);
+
+    escribir("trabajo-cantidad-pendiente", detalle.cantidad_pendiente);
+
+    escribir(
+      "trabajo-tarifa-unitaria",
+      formatearMoneda(detalle.monto_unitario),
+    );
+
+    escribir("trabajo-costo-real", formatearMoneda(detalle.costo_real));
+
+    escribir(
+      "trabajo-remuneracion-base",
+      formatearMoneda(detalle.remuneracion_base),
+    );
+
+    // Construir tabla de entregas.
+
+    const filas = detalle.trabajos.map((trabajo, indice) => {
+      const fila = document.createElement("tr");
+
+      agregarCelda(fila, indice + 1, "px-3 py-3");
+
+      agregarCelda(
+        fila,
+        new Date(trabajo.created_at).toLocaleDateString("es-PE", {
+          timeZone: "America/Lima",
+        }),
+        "px-3 py-3",
+      );
+
+      agregarCelda(fila, trabajo.cantidad, "px-3 py-3 text-right");
+
+      agregarCelda(fila, trabajo.horas.toFixed(2), "px-3 py-3 text-right");
+
+      agregarCelda(
+        fila,
+        formatearMoneda(trabajo.remuneracion_base),
+        "px-3 py-3 text-right font-medium",
+      );
+
+      agregarCelda(
+        fila,
+        trabajo.observacion ?? "—",
+        "px-3 py-3 whitespace-normal break-words",
+      );
+
+      agregarCelda(
+        fila,
+        trabajo.protegido ? "Protegido" : "Editable",
+        trabajo.protegido
+          ? "px-3 py-3 text-amber-700"
+          : "px-3 py-3 text-gray-500",
+      );
+
+      const celdaAcciones = agregarCelda(fila, "", "px-3 py-3 text-center");
+
+      celdaAcciones.append(
+        crearBotonEntrega(trabajo, "editar"),
+
+        crearBotonEntrega(trabajo, "eliminar"),
+      );
+
+      return fila;
+    });
+
+    tablaModal.replaceChildren(...filas);
+
+    mostrar("trabajo-sin-registros", detalle.trabajos.length === 0);
+
+    mostrar("trabajo-limite-alcanzado", detalle.cantidad_pendiente === 0);
+
+    botonNuevo.disabled = guardando || detalle.cantidad_pendiente === 0;
+
+    mostrar("trabajo-cargando", false);
+
+    mostrar("trabajo-contenido", true);
+  }
+
+  // =============================================
+  // ACTUALIZAR REGISTRO EN PAGINA PRINCIPAL
+  // =============================================
+
+  function actualizarRegistroPrincipal(
+    detalle: AsignacionTrabajoDetalle,
+  ): void {
+    const { trabajos, ...resumen } = detalle;
+
+    registros = registros.map((registro) =>
+      registro.asignacion_id === resumen.asignacion_id ? resumen : registro,
+    );
+
+    actualizarPagina();
+  }
+
+  // =============================================
+  // ABRIR MODAL
+  // =============================================
+
+  async function abrirModalTrabajo(asignacionId: string): Promise<void> {
+    if (guardando) {
+      return;
+    }
+
+    controladorConsulta?.abort();
+
+    const controlador = new AbortController();
+
+    controladorConsulta = controlador;
+
+    detalleActual = null;
+
+    limpiarMensajes();
+
+    cerrarFormulario();
+
+    tablaModal.replaceChildren();
+
+    mostrar("trabajo-contenido", false);
+
+    mostrar("trabajo-cargando", true);
+
+    if (!modal.open) {
+      modal.showModal();
+    }
+
+    try {
+      const detalle = await consultarDetalleTrabajoAsignacion(
+        asignacionId,
+        controlador.signal,
+      );
+
+      if (
+        controlador.signal.aborted ||
+        controladorConsulta !== controlador ||
+        !modal.open
+      ) {
+        return;
+      }
+
+      renderizarDetalle(detalle);
+
+      actualizarRegistroPrincipal(detalle);
+    } catch (error) {
+      if (controlador.signal.aborted || controladorConsulta !== controlador) {
+        return;
+      }
+
+      mostrar("trabajo-cargando", false);
+
+      mostrarError(error);
+    }
+  }
+
+  // =============================================
+  // CERRAR MODAL
+  // =============================================
+
+  function cerrarModalTrabajo(): void {
+    if (guardando) {
+      return;
+    }
+
+    controladorConsulta?.abort();
+
+    controladorConsulta = null;
+
+    detalleActual = null;
+
+    cerrarFormulario();
+
+    if (modal.open) {
+      modal.close();
+    }
+  }
+
+  // =============================================
+  // CERRAR FORMULARIO
+  // =============================================
+
+  function cerrarFormulario(): void {
+    formulario.reset();
+
+    inputRegistroId.value = "";
+
+    inputVersion.value = "";
+
+    mostrar("trabajo-formulario-contenedor", false);
+  }
+
+  // =============================================
+  // ABRIR FORMULARIO DE ENTREGA
+  // =============================================
+
+  function abrirFormulario(trabajo?: TrabajoRealizadoDetalle): void {
+    if (!detalleActual || guardando) {
+      return;
+    }
+
+    if (trabajo?.protegido) {
+      return;
+    }
+
+    const cantidadDisponible =
+      detalleActual.cantidad_pendiente + (trabajo?.cantidad ?? 0);
+
+    if (cantidadDisponible < 1) {
+      return;
+    }
+
+    limpiarMensajes();
+
+    formulario.reset();
+
+    inputRegistroId.value = trabajo?.id ?? "";
+
+    inputVersion.value = trabajo?.updated_at ?? "";
+
+    inputCantidad.value = String(trabajo?.cantidad ?? 1);
+
+    inputCantidad.max = String(cantidadDisponible);
+
+    inputHoras.value = String(trabajo?.horas ?? 0);
+
+    inputObservacion.value = trabajo?.observacion ?? "";
+
+    escribir(
+      "trabajo-formulario-titulo",
+
+      trabajo ? "Editar trabajo realizado" : "Registrar trabajo realizado",
+    );
+
+    escribir(
+      "trabajo-disponibilidad",
+
+      `Cantidad máxima disponible: ${cantidadDisponible}`,
+    );
+
+    mostrar("trabajo-formulario-contenedor", true);
+
+    actualizarImporteEstimado();
+
+    inputCantidad.focus();
+  }
+
+  // =============================================
+  // CALCULAR IMPORTE ESTIMADO
+  // =============================================
+
+  function actualizarImporteEstimado(): void {
+    if (!detalleActual) {
+      return;
+    }
+
+    try {
+      const cantidad = validarCantidadTrabajo(inputCantidad.valueAsNumber);
+
+      if (cantidad > Number(inputCantidad.max)) {
+        throw new Error("Cantidad excedida.");
+      }
+
+      const importe = calcularRemuneracionBaseTrabajo(
+        detalleActual.monto_unitario,
+        cantidad,
+      );
+
+      escribir("trabajo-importe-estimado", formatearMoneda(importe));
+    } catch {
+      escribir("trabajo-importe-estimado", "—");
+    }
+  }
+
+  // =============================================
+  // BLOQUEAR OPERACIONES DURANTE EL GUARDADO
+  // =============================================
+
+  function cambiarEstadoGuardado(estado: boolean): void {
+    guardando = estado;
+
+    botonGuardar.disabled = estado;
+
+    botonGuardar.textContent = estado ? "Procesando..." : "Guardar trabajo";
+
+    inputCantidad.disabled = estado;
+
+    inputHoras.disabled = estado;
+
+    inputObservacion.disabled = estado;
+
+    botonNuevo.disabled =
+      estado || !detalleActual || detalleActual.cantidad_pendiente === 0;
+
+    for (const id of [
+      "cerrar-modal-trabajo",
+      "cerrar-modal-trabajo-inferior",
+      "trabajo-cancelar-formulario",
+    ]) {
+      elemento<HTMLButtonElement>(id).disabled = estado;
+    }
+
+    tablaModal
+
+      .querySelectorAll<HTMLButtonElement>("[data-accion-entrega]")
+
+      .forEach((boton) => {
+        const trabajo = detalleActual?.trabajos.find(
+          (registro) => registro.id === boton.dataset.trabajoId,
+        );
+
+        boton.disabled = estado || !trabajo || trabajo.protegido;
+      });
+  }
+
+  // =============================================
+  // ACTUALIZAR DETALLE DESPUES DE UNA OPERACION
+  // =============================================
+
+  async function refrescarDetalle(
+    asignacionId: string,
+    mensaje: string,
+  ): Promise<void> {
+    cerrarFormulario();
+
+    try {
+      const detalle = await consultarDetalleTrabajoAsignacion(asignacionId);
+
+      renderizarDetalle(detalle);
+
+      actualizarRegistroPrincipal(detalle);
+
+      mostrarExito(mensaje);
+    } catch {
+      detalleActual = null;
+
+      mostrar("trabajo-contenido", false);
+
+      mostrarError(
+        new Error(
+          `${mensaje} No se pudo actualizar la consulta. Recargue la página antes de registrar otra entrega.`,
+        ),
+      );
+
+      // Impedir operaciones con datos antiguos.
+
+      tablaPrincipal
+
+        .querySelectorAll<HTMLButtonElement>("[data-accion-trabajo]")
+
+        .forEach((boton) => {
+          boton.disabled = true;
+        });
+
+      const aviso = elemento("trabajos-mensaje-pagina");
+
+      aviso.textContent =
+        "La información necesita actualizarse. Recargue la página.";
+
+      aviso.className =
+        "rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800";
+    }
+  }
+
+  // =============================================
+  // REGISTRAR O ACTUALIZAR TRABAJO
+  // =============================================
+
+  formulario.addEventListener(
+    "submit",
+
+    async (evento) => {
+      evento.preventDefault();
+
+      if (!detalleActual || guardando) {
+        return;
+      }
+
+      limpiarMensajes();
+
+      if (!formulario.reportValidity()) {
+        return;
+      }
+
+      const asignacionId = detalleActual.asignacion_id;
+
+      try {
+        const cantidad = validarCantidadTrabajo(inputCantidad.valueAsNumber);
+
+        const horas = validarHorasTrabajo(inputHoras.valueAsNumber);
+
+        const observacion = inputObservacion.value.trim() || null;
+
+        if (cantidad > Number(inputCantidad.max)) {
+          throw new Error("La cantidad supera la disponibilidad.");
+        }
+
+        cambiarEstadoGuardado(true);
+
+        const resultado = inputRegistroId.value
+          ? await ejecutarOperacionTrabajoRealizado({
+              accion: "actualizar",
+
+              id: inputRegistroId.value,
+
+              updated_at_esperado: inputVersion.value,
+
+              cantidad,
+
+              horas,
+
+              observacion,
+            })
+          : await ejecutarOperacionTrabajoRealizado({
+              accion: "crear",
+
+              asignacion_id: asignacionId,
+
+              componente_id: detalleActual.componente_id,
+
+              cantidad,
+
+              horas,
+
+              observacion,
+            });
+
+        await refrescarDetalle(asignacionId, resultado.mensaje);
+      } catch (error) {
+        mostrarError(error);
+      } finally {
+        cambiarEstadoGuardado(false);
+      }
+    },
+  );
+
+  // =============================================
+  // ELIMINAR TRABAJO REALIZADO
+  // =============================================
+
+  async function eliminarEntrega(
+    trabajo: TrabajoRealizadoDetalle,
+  ): Promise<void> {
+    if (guardando || !detalleActual || trabajo.protegido) {
+      return;
+    }
+
+    const confirmado = window.confirm(
+      `¿Desea eliminar el registro de ${trabajo.cantidad} unidad(es)?`,
+    );
+
+    if (!confirmado) {
+      return;
+    }
+
+    const asignacionId = detalleActual.asignacion_id;
+
+    limpiarMensajes();
+
+    cambiarEstadoGuardado(true);
+
+    try {
+      const resultado = await ejecutarOperacionTrabajoRealizado({
+        accion: "eliminar",
+
+        id: trabajo.id,
+
+        updated_at_esperado: trabajo.updated_at,
+      });
+
+      await refrescarDetalle(asignacionId, resultado.mensaje);
+    } catch (error) {
+      mostrarError(error);
+    } finally {
+      cambiarEstadoGuardado(false);
+    }
+  }
+
+  // =============================================
+  // EVENTOS DE FILTROS
+  // =============================================
+
+  for (const filtro of filtrosSelect) {
+    filtro.addEventListener("change", () => actualizarPagina(true));
+  }
+
+  filtroBusqueda.addEventListener("input", () => actualizarPagina(true));
+
+  elemento("trabajos-limpiar-filtros").addEventListener(
+    "click",
+
+    () => {
+      for (const filtro of filtrosSelect) {
+        filtro.value = "";
+      }
+
+      filtroBusqueda.value = "";
+
+      actualizarPagina(true);
+    },
+  );
+
+  // =============================================
+  // EVENTOS DE PAGINACION
+  // =============================================
+
+  elemento<HTMLSelectElement>("trabajos-tamano-pagina").addEventListener(
+    "change",
+
+    (evento) => {
+      const selector = evento.currentTarget as HTMLSelectElement;
+
+      registrosPorPagina = Number(selector.value);
+
+      actualizarPagina(true);
+    },
+  );
+
+  elemento("trabajos-pagina-anterior").addEventListener(
+    "click",
+
+    () => {
+      paginaActual--;
+
+      actualizarPagina();
+    },
+  );
+
+  elemento("trabajos-pagina-siguiente").addEventListener(
+    "click",
+
+    () => {
+      paginaActual++;
+
+      actualizarPagina();
+    },
+  );
+
+  // =============================================
+  // EVENTOS DE LA TABLA PRINCIPAL
+  // =============================================
+
+  tablaPrincipal.addEventListener(
+    "click",
+
+    (evento) => {
+      if (!(evento.target instanceof Element)) {
+        return;
+      }
+
+      const boton = evento.target.closest<HTMLButtonElement>(
+        '[data-accion-trabajo="gestionar"]',
+      );
+
+      if (!boton || boton.disabled || !boton.dataset.asignacionId) {
+        return;
+      }
+
+      void abrirModalTrabajo(boton.dataset.asignacionId);
+    },
+  );
+
+  // =============================================
+  // EVENTOS DE LA TABLA DEL MODAL
+  // =============================================
+
+  tablaModal.addEventListener(
+    "click",
+
+    (evento) => {
+      if (!(evento.target instanceof Element) || !detalleActual || guardando) {
+        return;
+      }
+
+      const boton = evento.target.closest<HTMLButtonElement>(
+        "[data-accion-entrega]",
+      );
+
+      if (!boton || boton.disabled) {
+        return;
+      }
+
+      const trabajo = detalleActual.trabajos.find(
+        (registro) => registro.id === boton.dataset.trabajoId,
+      );
+
+      if (!trabajo || trabajo.protegido) {
+        return;
+      }
+
+      if (boton.dataset.accionEntrega === "editar") {
+        abrirFormulario(trabajo);
+      } else if (boton.dataset.accionEntrega === "eliminar") {
+        void eliminarEntrega(trabajo);
+      }
+    },
+  );
+
+  // =============================================
+  // EVENTOS DEL FORMULARIO
+  // =============================================
+
+  botonNuevo.addEventListener("click", () => abrirFormulario());
+
+  inputCantidad.addEventListener("input", actualizarImporteEstimado);
+
+  elemento("trabajo-cancelar-formulario").addEventListener(
+    "click",
+    cerrarFormulario,
+  );
+
+  // =============================================
+  // EVENTOS DE CIERRE DEL MODAL
+  // =============================================
+
+  elemento("cerrar-modal-trabajo").addEventListener(
+    "click",
+    cerrarModalTrabajo,
+  );
+
+  elemento("cerrar-modal-trabajo-inferior").addEventListener(
+    "click",
+    cerrarModalTrabajo,
+  );
+
+  modal.addEventListener(
+    "cancel",
+
+    (evento) => {
+      evento.preventDefault();
+
+      cerrarModalTrabajo();
+    },
+  );
+
+  // =============================================
+  // INICIALIZAR PAGINA
+  // =============================================
+
+  if (!pagina.dataset.errorCarga) {
+    actualizarPagina(true);
+  }
+</script>
