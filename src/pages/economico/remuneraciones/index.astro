@@ -3,6 +3,8 @@ import AdminLayout from "../../../layouts/AdminLayout.astro";
 
 import ModalRemuneracion from "../../../components/economico/ModalRemuneracion.astro";
 
+import ModalDesembolso from "../../../components/economico/ModalDesembolso.astro";
+
 import { listarRemuneraciones } from "../../../services/remuneraciones.server";
 
 import { calcularIndicadoresRemuneraciones } from "../../../utils/indicadores-remuneraciones";
@@ -96,9 +98,9 @@ const datosIniciales = JSON.stringify({
 ---
 
 <AdminLayout
-  titulo="Remuneraciones"
+  titulo="Remuneraciones y pagos"
   seccion="Económico"
-  descripcion="Registro y control de remuneraciones docentes según los trabajos realizados."
+  descripcion="Control de remuneraciones, ajustes económicos y desembolsos docentes."
 >
   <div class="space-y-5">
     <!-- ERROR DE CARGA -->
@@ -432,6 +434,7 @@ const datosIniciales = JSON.stringify({
   </div>
 
   <ModalRemuneracion />
+  <ModalDesembolso />
 
   <script
     id="rem-datos-iniciales"
@@ -471,6 +474,8 @@ const datosIniciales = JSON.stringify({
     ErrorApiRemuneracion,
     type OperacionRemuneracion,
   } from "../../../lib/remuneraciones-api";
+
+  import { inicializarModalDesembolso } from "../../../lib/modal-desembolso";
 
   // =========================================
   // REFERENCIAS DOM
@@ -913,7 +918,42 @@ const datosIniciales = JSON.stringify({
       },
     );
 
-    acciones.appendChild(boton);
+    const contenedorAcciones = document.createElement("div");
+
+    contenedorAcciones.className = "flex items-center justify-center gap-2";
+
+    contenedorAcciones.appendChild(boton);
+
+    // =========================================
+    // BOTON DE PAGOS
+    // =========================================
+
+    if (registro.remuneracion_id) {
+      const remuneracionId = registro.remuneracion_id;
+
+      const botonPagos = document.createElement("button");
+
+      botonPagos.type = "button";
+
+      botonPagos.className =
+        "rounded-lg border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-40";
+
+      botonPagos.textContent = "Pagos";
+
+      botonPagos.disabled = requiereRecarga || operacionEnCurso;
+
+      botonPagos.addEventListener("click", () => {
+        if (requiereRecarga || operacionEnCurso) {
+          return;
+        }
+
+        void controladorDesembolso.abrir(remuneracionId);
+      });
+
+      contenedorAcciones.appendChild(botonPagos);
+    }
+
+    acciones.appendChild(contenedorAcciones);
 
     return fila;
   }
@@ -1924,6 +1964,38 @@ const datosIniciales = JSON.stringify({
       actualizarVista();
     },
   );
+
+  // =========================================
+  // INTEGRACION DEL MODAL DE DESEMBOLSOS
+  // =========================================
+
+  const controladorDesembolso = inicializarModalDesembolso({
+    alActualizar: (registro) => {
+      const indice = registros.findIndex(
+        (actual) => actual.trabajo_id === registro.trabajo_id,
+      );
+
+      if (indice >= 0) {
+        registros[indice] = registro;
+      } else {
+        registros.push(registro);
+      }
+
+      cargarFiltrosInstitucionales();
+
+      actualizarVista();
+    },
+
+    alConfirmar: (mensaje) => {
+      mostrarMensaje(
+        "rem-pagina-mensaje",
+
+        mensaje,
+
+        "exito",
+      );
+    },
+  });
 
   // =========================================
   // INICIALIZACION
