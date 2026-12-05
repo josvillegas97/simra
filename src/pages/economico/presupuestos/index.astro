@@ -1,0 +1,967 @@
+---
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import ModalPresupuesto from "../../../components/economico/ModalPresupuesto.astro";
+
+import { listarPresupuestosSemestrales } from "../../../services/presupuestos.server";
+
+export const prerender = false;
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+const registros = await listarPresupuestosSemestrales();
+
+const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
+---
+
+<AdminLayout
+  titulo="Presupuestos"
+  seccion="Económico"
+  descripcion="Gestión del presupuesto asignado y consolidación económica semestral y anual."
+>
+  <!-- MENSAJES -->
+
+  <div
+    id="pre-pagina-mensaje"
+    role="status"
+    aria-live="polite"
+    class="mb-4 hidden rounded-lg border px-4 py-3 text-sm"
+  ></div>
+
+  <!-- FILTROS -->
+
+  <section class="mb-6 rounded-xl border border-slate-200 bg-white p-4">
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div>
+        <label
+          for="pre-filtro-anio"
+          class="mb-1 block text-sm font-medium text-slate-700"
+        >
+          Año presupuestario
+        </label>
+
+        <select
+          id="pre-filtro-anio"
+          class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+        ></select>
+      </div>
+
+      <div>
+        <label
+          for="pre-filtro-vista"
+          class="mb-1 block text-sm font-medium text-slate-700"
+        >
+          Vista presupuestaria
+        </label>
+
+        <select
+          id="pre-filtro-vista"
+          class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+        >
+          <option value="anual">Consolidado anual</option>
+
+          <option value="semestral">Por semestre</option>
+        </select>
+      </div>
+
+      <div>
+        <label
+          for="pre-filtro-semestre"
+          class="mb-1 block text-sm font-medium text-slate-700"
+        >
+          Semestre académico
+        </label>
+
+        <select
+          id="pre-filtro-semestre"
+          disabled
+          class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+        ></select>
+      </div>
+    </div>
+  </section>
+
+  <!-- INFORMACION DEL PERIODO -->
+
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 id="pre-periodo-titulo" class="text-lg font-semibold text-slate-800">
+        Resumen presupuestario
+      </h2>
+
+      <p id="pre-periodo-descripcion" class="mt-1 text-sm text-slate-500"></p>
+    </div>
+
+    <span
+      id="pre-periodo-estado"
+      class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700"
+    >
+      —
+    </span>
+  </div>
+
+  <!-- INDICADORES PRINCIPALES -->
+
+  <section class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    {[
+      {
+        id: "asignado",
+        titulo: "Presupuesto asignado",
+        clase: "text-blue-700",
+      },
+      {
+        id: "gasto",
+        titulo: "Gasto del proyecto",
+        clase: "text-slate-800",
+      },
+      {
+        id: "saldo",
+        titulo: "Saldo presupuestario",
+        clase: "text-emerald-700",
+      },
+      {
+        id: "ejecucion",
+        titulo: "Ejecución presupuestaria",
+        clase: "text-slate-800",
+      },
+    ].map((indicador) => (
+      <article class="rounded-xl border border-slate-200 bg-white p-5">
+        <p class="text-sm text-slate-500">{indicador.titulo}</p>
+
+        <p
+          id={`pre-card-${indicador.id}`}
+          class={`mt-3 text-2xl font-semibold ${indicador.clase}`}
+        >
+          —
+        </p>
+
+        <p
+          id={`pre-card-ayuda-${indicador.id}`}
+          class="mt-2 text-xs text-slate-500"
+        ></p>
+      </article>
+    ))}
+  </section>
+
+  <!-- AVISO DE INTEGRACION -->
+
+  <div
+    id="pre-pagina-aviso-integracion"
+    class="mb-6 hidden rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
+  >
+    El gasto definitivo, el saldo y el porcentaje de ejecución estarán
+    disponibles cuando se complete la integración de asesores, trabajos extras y
+    diseñadores externos. Los importes actualmente disponibles se muestran como
+    información económica conocida.
+  </div>
+
+  <!-- INDICADORES DOCENTES -->
+
+  <section class="mb-6">
+    <h3 class="mb-3 text-sm font-semibold text-slate-700">
+      Información económica docente
+    </h3>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {[
+        {
+          id: "materiales",
+          titulo: "Costo de materiales",
+          clase: "text-slate-800",
+        },
+        {
+          id: "docentes",
+          titulo: "Remuneraciones reconocidas",
+          clase: "text-slate-800",
+        },
+        {
+          id: "desembolsado",
+          titulo: "Desembolsado a docentes",
+          clase: "text-emerald-700",
+        },
+        {
+          id: "pendiente",
+          titulo: "Pendiente de pago docente",
+          clase: "text-amber-700",
+        },
+      ].map((indicador) => (
+        <article class="rounded-xl border border-slate-200 bg-white p-4">
+          <p class="text-xs text-slate-500">{indicador.titulo}</p>
+
+          <p
+            id={`pre-card-${indicador.id}`}
+            class={`mt-2 text-xl font-semibold ${indicador.clase}`}
+          >
+            —
+          </p>
+        </article>
+      ))}
+    </div>
+  </section>
+
+  <!-- COMPOSICION DEL GASTO -->
+
+  <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+    <h3 class="mb-4 text-sm font-semibold text-slate-700">
+      Composición del gasto del proyecto
+    </h3>
+
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[450px] text-sm">
+        <thead class="bg-slate-50 text-xs text-slate-600">
+          <tr>
+            <th class="px-4 py-3 text-left">Concepto</th>
+
+            <th class="px-4 py-3 text-right">Importe</th>
+
+            <th class="px-4 py-3 text-left">Origen</th>
+          </tr>
+        </thead>
+
+        <tbody class="divide-y divide-slate-100">
+          {[
+            {
+              id: "docentes",
+              nombre: "Pago docentes",
+              origen: "Remuneraciones",
+            },
+            {
+              id: "asesores",
+              nombre: "Pago asesores",
+              origen: "Asesores",
+            },
+            {
+              id: "extras",
+              nombre: "Trabajos extras",
+              origen: "Trabajos extras",
+            },
+            {
+              id: "disenadores",
+              nombre: "Diseñadores externos",
+              origen: "Diseñadores y recursos",
+            },
+          ].map((concepto) => (
+            <tr>
+              <td class="px-4 py-3 text-slate-700">{concepto.nombre}</td>
+
+              <td
+                id={`pre-gasto-${concepto.id}`}
+                class="px-4 py-3 text-right font-medium text-slate-800"
+              >
+                —
+              </td>
+
+              <td class="px-4 py-3 text-xs text-slate-500">
+                {concepto.origen}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+
+        <tfoot class="border-t border-slate-200 bg-slate-50">
+          <tr>
+            <td class="px-4 py-3 font-semibold text-slate-700">
+              Gasto conocido
+            </td>
+
+            <td
+              id="pre-gasto-conocido"
+              class="px-4 py-3 text-right font-semibold text-slate-800"
+            >
+              —
+            </td>
+
+            <td></td>
+          </tr>
+
+          <tr>
+            <td class="px-4 py-3 font-semibold text-slate-700">
+              Gasto total del proyecto
+            </td>
+
+            <td
+              id="pre-gasto-total"
+              class="px-4 py-3 text-right font-semibold text-slate-800"
+            >
+              —
+            </td>
+
+            <td></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <p class="mt-3 text-xs text-slate-500">
+      El pago docente representa la remuneración reconocida. Los desembolsos
+      efectivos se presentan por separado. El costo de materiales no se suma
+      nuevamente al gasto.
+    </p>
+  </section>
+
+  <!-- TABLA DE PRESUPUESTOS -->
+
+  <section class="rounded-xl border border-slate-200 bg-white">
+    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
+      <div>
+        <h3 class="text-sm font-semibold text-slate-700">
+          Presupuestos por semestre
+        </h3>
+
+        <p id="pre-cobertura" class="mt-1 text-xs text-slate-500"></p>
+      </div>
+
+      <span
+        id="pre-total-semestres"
+        class="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600"
+      >
+        0 semestres
+      </span>
+    </header>
+
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[1350px] text-left text-sm">
+        <thead class="bg-slate-50 text-xs text-slate-600">
+          <tr>
+            <th class="px-3 py-3">Semestre</th>
+
+            <th class="px-3 py-3 text-right">Presupuesto asignado</th>
+
+            <th class="px-3 py-3 text-right">Costo materiales</th>
+
+            <th class="px-3 py-3 text-right">Pago docentes</th>
+
+            <th class="px-3 py-3 text-right">Desembolsado docentes</th>
+
+            <th class="px-3 py-3 text-right">Gasto conocido</th>
+
+            <th class="px-3 py-3 text-right">Gasto total</th>
+
+            <th class="px-3 py-3 text-right">Saldo</th>
+
+            <th class="px-3 py-3 text-right">Ejecución</th>
+
+            <th class="px-3 py-3">Estado</th>
+
+            <th class="px-3 py-3 text-center">Acciones</th>
+          </tr>
+        </thead>
+
+        <tbody
+          id="pre-tabla-semestres"
+          class="divide-y divide-slate-100"
+        ></tbody>
+
+        <tfoot
+          id="pre-tabla-total"
+          class="border-t border-slate-200 bg-slate-50"
+        ></tfoot>
+      </table>
+    </div>
+  </section>
+
+  <!-- MODAL -->
+
+  <ModalPresupuesto />
+
+  <!-- DATOS INICIALES -->
+
+  <script
+    id="pre-datos-iniciales"
+    type="application/json"
+    set:html={datosIniciales}
+  ></script>
+</AdminLayout>
+
+<script>
+  import {
+    ETIQUETAS_ESTADO_PRESUPUESTO,
+    type EstadoPresupuesto,
+    type PresupuestoSemestral,
+    type PresupuestoAnual,
+  } from "../../../types/presupuesto";
+
+  import { calcularPresupuestoAnual } from "../../../utils/presupuestos";
+
+  import { formatearMoneda } from "../../../utils/moneda";
+
+  import { inicializarModalPresupuesto } from "../../../lib/modal-presupuesto";
+
+  // =========================================
+  // REFERENCIAS DOM
+  // =========================================
+
+  function elemento<T extends HTMLElement>(id: string): T {
+    const nodo = document.getElementById(id);
+
+    if (!nodo) {
+      throw new Error(`Elemento no encontrado: ${id}`);
+    }
+
+    return nodo as T;
+  }
+
+  function texto(id: string, valor: string | number): void {
+    elemento(id).textContent = String(valor);
+  }
+
+  const filtroAnio = elemento<HTMLSelectElement>("pre-filtro-anio");
+
+  const filtroVista = elemento<HTMLSelectElement>("pre-filtro-vista");
+
+  const filtroSemestre = elemento<HTMLSelectElement>("pre-filtro-semestre");
+
+  const tabla = elemento<HTMLTableSectionElement>("pre-tabla-semestres");
+
+  const tablaTotal = elemento<HTMLTableSectionElement>("pre-tabla-total");
+
+  // =========================================
+  // ESTADO INICIAL
+  // =========================================
+
+  const registros: PresupuestoSemestral[] = JSON.parse(
+    elemento("pre-datos-iniciales").textContent ?? "[]",
+  );
+
+  let requiereRecarga = false;
+
+  // =========================================
+  // FORMATEAR IMPORTES
+  // =========================================
+
+  function moneda(importe: string | null, textoAlternativo = "—"): string {
+    return importe === null ? textoAlternativo : formatearMoneda(importe);
+  }
+
+  function porcentaje(valor: string | null): string {
+    return valor === null ? "—" : `${valor} %`;
+  }
+
+  // =========================================
+  // MENSAJES DE PAGINA
+  // =========================================
+
+  function mostrarMensaje(mensaje: string, tipo: "exito" | "aviso"): void {
+    const destino = elemento("pre-pagina-mensaje");
+
+    destino.className = "mb-4 rounded-lg border px-4 py-3 text-sm";
+
+    if (tipo === "exito") {
+      destino.classList.add(
+        "border-emerald-200",
+        "bg-emerald-50",
+        "text-emerald-700",
+      );
+    } else {
+      destino.classList.add(
+        "border-amber-200",
+        "bg-amber-50",
+        "text-amber-800",
+      );
+    }
+
+    destino.textContent = mensaje;
+  }
+
+  // =========================================
+  // ESTADOS PRESUPUESTARIOS
+  // =========================================
+
+  function clasesEstado(estado: EstadoPresupuesto): string {
+    const clases: Record<EstadoPresupuesto, string> = {
+      sin_presupuesto: "bg-slate-100 text-slate-600",
+
+      pendiente_integracion: "bg-amber-50 text-amber-700",
+
+      disponible: "bg-emerald-50 text-emerald-700",
+
+      agotado: "bg-blue-50 text-blue-700",
+
+      deficit: "bg-red-50 text-red-700",
+    };
+
+    return clases[estado];
+  }
+
+  // =========================================
+  // CARGAR FILTROS
+  // =========================================
+
+  function agregarOpcion(
+    select: HTMLSelectElement,
+    valor: string,
+    etiqueta: string,
+  ): void {
+    const opcion = document.createElement("option");
+
+    opcion.value = valor;
+
+    opcion.textContent = etiqueta;
+
+    select.appendChild(opcion);
+  }
+
+  function cargarAnios(): void {
+    const anterior = filtroAnio.value;
+
+    const anios = [...new Set(registros.map((registro) => registro.anio))].sort(
+      (a, b) => b - a,
+    );
+
+    filtroAnio.replaceChildren();
+
+    for (const anio of anios) {
+      agregarOpcion(filtroAnio, String(anio), String(anio));
+    }
+
+    if (anios.includes(Number(anterior))) {
+      filtroAnio.value = anterior;
+    }
+
+    filtroAnio.disabled = anios.length === 0;
+  }
+
+  function cargarSemestres(): void {
+    const anterior = filtroSemestre.value;
+
+    const anio = Number(filtroAnio.value);
+
+    const semestres = registros
+      .filter((registro) => registro.anio === anio)
+      .sort((a, b) => b.semestre_codigo.localeCompare(a.semestre_codigo));
+
+    filtroSemestre.replaceChildren();
+
+    for (const semestre of semestres) {
+      agregarOpcion(
+        filtroSemestre,
+        semestre.semestre_id,
+        semestre.semestre_codigo,
+      );
+    }
+
+    if (semestres.some((registro) => registro.semestre_id === anterior)) {
+      filtroSemestre.value = anterior;
+    }
+
+    filtroSemestre.disabled =
+      filtroVista.value !== "semestral" || semestres.length === 0;
+  }
+
+  // =========================================
+  // INDICADORES
+  // =========================================
+
+  function renderizarIndicadores(
+    resumen: PresupuestoSemestral | PresupuestoAnual,
+  ): void {
+    const esAnual = "semestres" in resumen;
+
+    texto(
+      "pre-periodo-titulo",
+      esAnual
+        ? `Consolidado anual ${resumen.anio}`
+        : `Presupuesto ${resumen.semestre_codigo}`,
+    );
+
+    texto(
+      "pre-periodo-descripcion",
+      esAnual
+        ? `${resumen.total_semestres} semestres registrados`
+        : "Información económica del semestre seleccionado",
+    );
+
+    const estado = elemento("pre-periodo-estado");
+
+    estado.className = `rounded-full px-3 py-1 text-xs font-medium ${clasesEstado(
+      resumen.estado,
+    )}`;
+
+    estado.textContent = ETIQUETAS_ESTADO_PRESUPUESTO[resumen.estado];
+
+    // PRESUPUESTO ASIGNADO
+
+    texto(
+      "pre-card-asignado",
+      moneda(
+        resumen.monto_asignado,
+        esAnual && resumen.semestres_con_presupuesto > 0
+          ? "Incompleto"
+          : "Sin registrar",
+      ),
+    );
+
+    texto(
+      "pre-card-ayuda-asignado",
+      esAnual && !resumen.presupuesto_completo
+        ? `Importe registrado: ${moneda(resumen.presupuesto_registrado)}`
+        : "Importe presupuestario vigente",
+    );
+
+    // GASTO DEL PROYECTO
+
+    texto("pre-card-gasto", moneda(resumen.gasto_proyecto, "Por determinar"));
+
+    texto(
+      "pre-card-ayuda-gasto",
+      `Gasto conocido: ${moneda(resumen.gasto_conocido)}`,
+    );
+
+    // SALDO
+
+    texto(
+      "pre-card-saldo",
+      moneda(resumen.saldo_presupuestario, "Por determinar"),
+    );
+
+    const saldo = elemento("pre-card-saldo");
+
+    saldo.classList.toggle("text-red-600", resumen.estado === "deficit");
+
+    saldo.classList.toggle("text-emerald-700", resumen.estado !== "deficit");
+
+    texto("pre-card-ayuda-saldo", "Presupuesto menos gasto del proyecto");
+
+    // EJECUCION
+
+    texto("pre-card-ejecucion", porcentaje(resumen.porcentaje_ejecucion));
+
+    texto("pre-card-ayuda-ejecucion", "Gasto respecto al presupuesto asignado");
+
+    // INFORMACION DOCENTE
+
+    texto("pre-card-materiales", moneda(resumen.costo_materiales));
+
+    texto("pre-card-docentes", moneda(resumen.pago_docentes));
+
+    texto("pre-card-desembolsado", moneda(resumen.desembolsado_docentes));
+
+    texto("pre-card-pendiente", moneda(resumen.pendiente_docentes));
+
+    // COMPOSICION DEL GASTO
+
+    texto("pre-gasto-docentes", moneda(resumen.pago_docentes));
+
+    texto(
+      "pre-gasto-asesores",
+      moneda(resumen.pago_asesores, "Pendiente de integración"),
+    );
+
+    texto(
+      "pre-gasto-extras",
+      moneda(resumen.trabajos_extras, "Pendiente de integración"),
+    );
+
+    texto(
+      "pre-gasto-disenadores",
+      moneda(resumen.disenadores_externos, "Pendiente de integración"),
+    );
+
+    texto("pre-gasto-conocido", moneda(resumen.gasto_conocido));
+
+    texto("pre-gasto-total", moneda(resumen.gasto_proyecto, "Por determinar"));
+
+    elemento("pre-pagina-aviso-integracion").classList.toggle(
+      "hidden",
+      resumen.integracion_completa,
+    );
+  }
+
+  // =========================================
+  // CONSTRUIR TABLA
+  // =========================================
+
+  function agregarCelda(
+    fila: HTMLTableRowElement,
+    valor: string,
+    clase = "",
+  ): HTMLTableCellElement {
+    const celda = document.createElement("td");
+
+    celda.className = `px-3 py-3 align-middle ${clase}`;
+
+    celda.textContent = valor;
+
+    fila.appendChild(celda);
+
+    return celda;
+  }
+
+  function construirFila(registro: PresupuestoSemestral): HTMLTableRowElement {
+    const fila = document.createElement("tr");
+
+    fila.className = "hover:bg-slate-50";
+
+    const claseMoneda = "whitespace-nowrap text-right tabular-nums";
+
+    agregarCelda(fila, registro.semestre_codigo, "font-medium text-slate-800");
+
+    agregarCelda(
+      fila,
+      moneda(registro.monto_asignado, "Sin registrar"),
+      claseMoneda,
+    );
+
+    agregarCelda(fila, moneda(registro.costo_materiales), claseMoneda);
+
+    agregarCelda(fila, moneda(registro.pago_docentes), claseMoneda);
+
+    agregarCelda(fila, moneda(registro.desembolsado_docentes), claseMoneda);
+
+    agregarCelda(fila, moneda(registro.gasto_conocido), claseMoneda);
+
+    agregarCelda(fila, moneda(registro.gasto_proyecto), claseMoneda);
+
+    agregarCelda(
+      fila,
+      moneda(registro.saldo_presupuestario),
+      `${claseMoneda} ${registro.estado === "deficit" ? "text-red-600" : ""}`,
+    );
+
+    agregarCelda(
+      fila,
+      porcentaje(registro.porcentaje_ejecucion),
+      "text-right whitespace-nowrap",
+    );
+
+    // ESTADO
+
+    const celdaEstado = agregarCelda(fila, "");
+
+    const estado = document.createElement("span");
+
+    estado.className = `whitespace-nowrap rounded-full px-2 py-1 text-xs ${clasesEstado(
+      registro.estado,
+    )}`;
+
+    estado.textContent = ETIQUETAS_ESTADO_PRESUPUESTO[registro.estado];
+
+    celdaEstado.appendChild(estado);
+
+    // ACCIONES
+
+    const acciones = agregarCelda(fila, "", "text-center");
+
+    const boton = document.createElement("button");
+
+    boton.type = "button";
+
+    boton.className =
+      "rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50";
+
+    boton.textContent = registro.presupuesto_id ? "Gestionar" : "Registrar";
+
+    boton.disabled = requiereRecarga;
+
+    boton.addEventListener("click", () => {
+      if (requiereRecarga) {
+        return;
+      }
+
+      void controladorModal.abrir(registro.semestre_id);
+    });
+
+    acciones.appendChild(boton);
+
+    return fila;
+  }
+
+  // =========================================
+  // TOTAL ANUAL
+  // =========================================
+
+  function renderizarTotal(anual: PresupuestoAnual): void {
+    tablaTotal.replaceChildren();
+
+    const fila = document.createElement("tr");
+
+    const clase = "whitespace-nowrap text-right font-semibold tabular-nums";
+
+    agregarCelda(fila, `TOTAL ${anual.anio}`, "font-semibold");
+
+    agregarCelda(fila, moneda(anual.monto_asignado, "Incompleto"), clase);
+
+    agregarCelda(fila, moneda(anual.costo_materiales), clase);
+
+    agregarCelda(fila, moneda(anual.pago_docentes), clase);
+
+    agregarCelda(fila, moneda(anual.desembolsado_docentes), clase);
+
+    agregarCelda(fila, moneda(anual.gasto_conocido), clase);
+
+    agregarCelda(fila, moneda(anual.gasto_proyecto), clase);
+
+    agregarCelda(fila, moneda(anual.saldo_presupuestario), clase);
+
+    agregarCelda(fila, porcentaje(anual.porcentaje_ejecucion), clase);
+
+    agregarCelda(
+      fila,
+      ETIQUETAS_ESTADO_PRESUPUESTO[anual.estado],
+      "text-xs font-medium",
+    );
+
+    agregarCelda(fila, "");
+
+    tablaTotal.appendChild(fila);
+  }
+
+  // =========================================
+  // VISTA SIN DATOS
+  // =========================================
+
+  function renderizarVacio(): void {
+    tabla.replaceChildren();
+
+    tablaTotal.replaceChildren();
+
+    const fila = document.createElement("tr");
+
+    const celda = agregarCelda(
+      fila,
+      "No existen semestres registrados.",
+      "py-8 text-center text-slate-500",
+    );
+
+    celda.colSpan = 11;
+
+    tabla.appendChild(fila);
+
+    texto("pre-total-semestres", "0 semestres");
+
+    texto("pre-cobertura", "");
+
+    texto("pre-periodo-descripcion", "No existe información presupuestaria.");
+  }
+
+  // =========================================
+  // ACTUALIZAR VISTA
+  // =========================================
+
+  function actualizarVista(): void {
+    if (registros.length === 0) {
+      renderizarVacio();
+
+      return;
+    }
+
+    const anio = Number(filtroAnio.value);
+
+    const semestres = registros
+
+      .filter((registro) => registro.anio === anio)
+
+      .sort((a, b) => a.semestre_codigo.localeCompare(b.semestre_codigo));
+
+    if (semestres.length === 0) {
+      renderizarVacio();
+
+      return;
+    }
+
+    const anual = calcularPresupuestoAnual(anio, semestres);
+
+    const esSemestral = filtroVista.value === "semestral";
+
+    const seleccionado = semestres.find(
+      (registro) => registro.semestre_id === filtroSemestre.value,
+    );
+
+    const resumen = esSemestral && seleccionado ? seleccionado : anual;
+
+    renderizarIndicadores(resumen);
+
+    const visibles = esSemestral && seleccionado ? [seleccionado] : semestres;
+
+    tabla.replaceChildren();
+
+    tablaTotal.replaceChildren();
+
+    for (const registro of visibles) {
+      tabla.appendChild(construirFila(registro));
+    }
+
+    texto("pre-total-semestres", `${visibles.length} semestres`);
+
+    texto(
+      "pre-cobertura",
+      `${anual.semestres_con_presupuesto} de ${
+        anual.total_semestres
+      } semestres del año tienen presupuesto registrado`,
+    );
+
+    if (!esSemestral) {
+      renderizarTotal(anual);
+    }
+  }
+
+  // =========================================
+  // INTEGRACION DEL MODAL
+  // =========================================
+
+  const controladorModal = inicializarModalPresupuesto({
+    alActualizar: (registro) => {
+      const indice = registros.findIndex(
+        (actual) => actual.semestre_id === registro.semestre_id,
+      );
+
+      if (indice >= 0) {
+        registros[indice] = registro;
+      } else {
+        registros.push(registro);
+      }
+
+      cargarAnios();
+
+      cargarSemestres();
+
+      actualizarVista();
+    },
+
+    alConfirmar: (mensaje) => {
+      mostrarMensaje(mensaje, "exito");
+    },
+
+    alRequerirRecarga: () => {
+      requiereRecarga = true;
+
+      mostrarMensaje(
+        "Recargue la página para verificar la información antes de realizar otra operación.",
+        "aviso",
+      );
+
+      actualizarVista();
+    },
+  });
+
+  // =========================================
+  // EVENTOS
+  // =========================================
+
+  filtroAnio.addEventListener("change", () => {
+    cargarSemestres();
+
+    actualizarVista();
+  });
+
+  filtroVista.addEventListener("change", () => {
+    cargarSemestres();
+
+    actualizarVista();
+  });
+
+  filtroSemestre.addEventListener("change", actualizarVista);
+
+  // =========================================
+  // INICIALIZACION
+  // =========================================
+
+  cargarAnios();
+
+  cargarSemestres();
+
+  actualizarVista();
+</script>
