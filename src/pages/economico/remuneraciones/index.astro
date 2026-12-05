@@ -1,0 +1,1935 @@
+---
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+
+import ModalRemuneracion from "../../../components/economico/ModalRemuneracion.astro";
+
+import { listarRemuneraciones } from "../../../services/remuneraciones.server";
+
+import { calcularIndicadoresRemuneraciones } from "../../../utils/indicadores-remuneraciones";
+
+import { formatearMoneda } from "../../../utils/moneda";
+
+import type { RemuneracionResumen } from "../../../types/remuneracion";
+
+export const prerender = false;
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+let registros: RemuneracionResumen[] = [];
+
+let errorCarga = false;
+
+try {
+  registros = await listarRemuneraciones();
+} catch (error) {
+  console.error("[Remuneraciones]", error);
+
+  errorCarga = true;
+}
+
+const indicadores = calcularIndicadoresRemuneraciones(registros);
+
+const tarjetas = [
+  {
+    id: "base",
+    titulo: "Remuneración base",
+    valor: indicadores.monto_base_total,
+    clase: "text-slate-800",
+  },
+
+  {
+    id: "sin-registro",
+    titulo: "Base sin remunerar",
+    valor: indicadores.monto_base_sin_remuneracion,
+    clase: "text-slate-700",
+  },
+
+  {
+    id: "descuento",
+    titulo: "Descuentos aplicados",
+    valor: indicadores.monto_descuento_total,
+    clase: "text-amber-600",
+  },
+
+  {
+    id: "final",
+    titulo: "Remuneración final",
+    valor: indicadores.monto_remuneracion_total,
+    clase: "text-emerald-700",
+  },
+
+  {
+    id: "desembolsado",
+    titulo: "Total desembolsado",
+    valor: indicadores.monto_desembolsado_total,
+    clase: "text-blue-700",
+  },
+
+  {
+    id: "pendiente",
+    titulo: "Pendiente de pago",
+    valor: indicadores.saldo_pendiente_total,
+    clase: "text-slate-800",
+  },
+];
+
+const filtrosInstitucionales = [
+  { id: "semestre", titulo: "Semestre" },
+  { id: "facultad", titulo: "Facultad" },
+  { id: "escuela", titulo: "Escuela" },
+  { id: "curso", titulo: "Curso" },
+  { id: "ciclo", titulo: "Ciclo" },
+  { id: "docente", titulo: "Docente" },
+  { id: "responsabilidad", titulo: "Material académico" },
+];
+
+const datosIniciales = JSON.stringify({
+  registros,
+  errorCarga,
+}).replace(/</g, "\\u003c");
+---
+
+<AdminLayout
+  titulo="Remuneraciones"
+  seccion="Económico"
+  descripcion="Registro y control de remuneraciones docentes según los trabajos realizados."
+>
+  <div class="space-y-5">
+    <!-- ERROR DE CARGA -->
+
+    {errorCarga && (
+      <div class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+        No se pudo consultar la información de remuneraciones. Actualice la
+        página antes de continuar.
+      </div>
+    )}
+
+    <!-- INDICADORES ECONOMICOS -->
+
+    <section class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+      {tarjetas.map((tarjeta) => (
+        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">{tarjeta.titulo}</p>
+
+          <p
+            id={`rem-indicador-${tarjeta.id}`}
+            class={`mt-2 text-xl font-semibold ${tarjeta.clase}`}
+          >
+            {errorCarga ? "—" : formatearMoneda(tarjeta.valor)}
+          </p>
+        </div>
+      ))}
+    </section>
+
+    <!-- CONTADORES -->
+
+    <section class="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
+      {[
+        {
+          id: "trabajos",
+          titulo: "Trabajos",
+        },
+        {
+          id: "docentes",
+          titulo: "Docentes",
+        },
+        {
+          id: "cursos",
+          titulo: "Cursos",
+        },
+        {
+          id: "sin-remuneracion",
+          titulo: "Sin remuneración",
+        },
+        {
+          id: "registradas",
+          titulo: "Registradas",
+        },
+        {
+          id: "administrativo-pendiente",
+          titulo: "Pendientes",
+        },
+        {
+          id: "en-proceso",
+          titulo: "En proceso",
+        },
+        {
+          id: "aprobadas",
+          titulo: "Aprobadas",
+        },
+      ].map((contador) => (
+        <div class="rounded-lg border border-slate-200 bg-white p-3">
+          <p class="text-xs text-slate-500">{contador.titulo}</p>
+
+          <p
+            id={`rem-contador-${contador.id}`}
+            class="mt-1 text-lg font-semibold text-slate-800"
+          >
+            —
+          </p>
+        </div>
+      ))}
+    </section>
+
+    <!-- MENSAJES GENERALES -->
+
+    <div
+      id="rem-pagina-mensaje"
+      role="status"
+      aria-live="polite"
+      class="hidden rounded-lg border px-4 py-3 text-sm"
+    ></div>
+
+    <!-- FILTROS -->
+
+    <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-sm font-semibold text-slate-700">
+          Filtros de remuneraciones
+        </h2>
+
+        <button
+          id="rem-limpiar-filtros"
+          type="button"
+          class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Limpiar filtros
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
+        {filtrosInstitucionales.map((filtro) => (
+          <div>
+            <label
+              for={`rem-filtro-${filtro.id}`}
+              class="mb-1 block text-xs font-medium text-slate-600"
+            >
+              {filtro.titulo}
+            </label>
+
+            <select
+              id={`rem-filtro-${filtro.id}`}
+              class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Todos</option>
+            </select>
+          </div>
+        ))}
+
+        <!-- ESTADO DE REGISTRO -->
+
+        <div>
+          <label
+            for="rem-filtro-registro"
+            class="mb-1 block text-xs font-medium text-slate-600"
+          >
+            Estado de registro
+          </label>
+
+          <select
+            id="rem-filtro-registro"
+            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todos</option>
+
+            <option value="sin_remuneracion">Sin remuneración</option>
+
+            <option value="registrada">Registrada</option>
+          </select>
+        </div>
+
+        <!-- ESTADO ADMINISTRATIVO -->
+
+        <div>
+          <label
+            for="rem-filtro-administrativo"
+            class="mb-1 block text-xs font-medium text-slate-600"
+          >
+            Estado administrativo
+          </label>
+
+          <select
+            id="rem-filtro-administrativo"
+            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todos</option>
+            <option value="Pendiente">Pendiente</option>
+            <option value="En proceso">En proceso</option>
+            <option value="Aprobado">Aprobado</option>
+          </select>
+        </div>
+
+        <!-- ESTADO DE PAGO -->
+
+        <div>
+          <label
+            for="rem-filtro-pago"
+            class="mb-1 block text-xs font-medium text-slate-600"
+          >
+            Estado de pago
+          </label>
+
+          <select
+            id="rem-filtro-pago"
+            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todos</option>
+
+            <option value="sin_desembolso">Sin desembolso</option>
+
+            <option value="parcial">Pago parcial</option>
+
+            <option value="pagado">Pagado</option>
+
+            <option value="sin_importe">Sin importe por pagar</option>
+          </select>
+        </div>
+
+        <!-- MODALIDAD -->
+
+        <div>
+          <label
+            for="rem-filtro-modalidad"
+            class="mb-1 block text-xs font-medium text-slate-600"
+          >
+            Modalidad de cálculo
+          </label>
+
+          <select
+            id="rem-filtro-modalidad"
+            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Todas</option>
+
+            <option value="completo">Pago completo</option>
+
+            <option value="porcentual">Descuento porcentual</option>
+
+            <option value="personalizado">Monto personalizado</option>
+          </select>
+        </div>
+
+        <!-- BUSQUEDA -->
+
+        <div>
+          <label
+            for="rem-filtro-busqueda"
+            class="mb-1 block text-xs font-medium text-slate-600"
+          >
+            Buscar
+          </label>
+
+          <input
+            id="rem-filtro-busqueda"
+            type="search"
+            placeholder="Docente, curso, material..."
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- TABLA PRINCIPAL -->
+
+    <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-700">
+            Remuneraciones por trabajo realizado
+          </h2>
+
+          <p id="rem-total-registros" class="mt-1 text-xs text-slate-500">
+            Consultando registros...
+          </p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label for="rem-tamano-pagina" class="text-xs text-slate-500">
+            Mostrar
+          </label>
+
+          <select
+            id="rem-tamano-pagina"
+            class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="10">10</option>
+            <option value="20" selected>
+              20
+            </option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[1600px] text-left text-sm">
+          <thead class="border-b border-slate-200 bg-slate-100">
+            <tr class="text-xs text-slate-600">
+              <th class="px-3 py-3">Semestre</th>
+              <th class="px-3 py-3">Facultad / Escuela</th>
+              <th class="px-3 py-3">Curso</th>
+              <th class="px-3 py-3">Docente</th>
+              <th class="px-3 py-3">Material</th>
+              <th class="px-3 py-3 text-center">Cantidad</th>
+              <th class="px-3 py-3 text-right">Base</th>
+              <th class="px-3 py-3 text-right">Descuento</th>
+              <th class="px-3 py-3 text-right">Remuneración</th>
+              <th class="px-3 py-3 text-right">Desembolsado</th>
+              <th class="px-3 py-3 text-right">Pendiente</th>
+              <th class="px-3 py-3">Estado administrativo</th>
+              <th class="px-3 py-3">Estado de pago</th>
+              <th class="px-3 py-3 text-center">Acción</th>
+            </tr>
+          </thead>
+
+          <tbody
+            id="rem-tabla-registros"
+            class="divide-y divide-slate-200"
+          ></tbody>
+        </table>
+      </div>
+
+      <!-- PAGINACION -->
+
+      <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-3">
+        <p id="rem-rango-pagina" class="text-xs text-slate-500">
+          Mostrando 0 registros
+        </p>
+
+        <div class="flex items-center gap-2">
+          <button
+            id="rem-pagina-anterior"
+            type="button"
+            class="rounded-lg border border-slate-300 px-3 py-2 text-xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Anterior
+          </button>
+
+          <span
+            id="rem-pagina-actual"
+            class="px-2 text-xs font-medium text-slate-700"
+          >
+            1 / 1
+          </span>
+
+          <button
+            id="rem-pagina-siguiente"
+            type="button"
+            class="rounded-lg border border-slate-300 px-3 py-2 text-xs hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Siguiente
+          </button>
+        </div>
+      </footer>
+    </section>
+  </div>
+
+  <ModalRemuneracion />
+
+  <script
+    id="rem-datos-iniciales"
+    type="application/json"
+    set:html={datosIniciales}
+    is:inline
+  ></script>
+</AdminLayout>
+
+<script>
+  import type {
+    RemuneracionResumen,
+    RemuneracionDetalle,
+    FiltrosRemuneraciones,
+    DatosCalculoRemuneracion,
+    ResultadoCalculoRemuneracion,
+  } from "../../../types/remuneracion";
+
+  import {
+    ETIQUETAS_MODALIDAD,
+    ETIQUETAS_ESTADO_PAGO,
+  } from "../../../types/remuneracion";
+
+  import { obtenerResumenRemuneraciones } from "../../../utils/indicadores-remuneraciones";
+
+  import {
+    calcularRemuneracion,
+    validarModalidadCalculo,
+    validarEstadoAdministrativo,
+  } from "../../../utils/remuneraciones";
+
+  import { formatearMoneda } from "../../../utils/moneda";
+
+  import {
+    consultarDetalleRemuneracion,
+    ejecutarOperacionRemuneracion,
+    ErrorApiRemuneracion,
+    type OperacionRemuneracion,
+  } from "../../../lib/remuneraciones-api";
+
+  // =========================================
+  // REFERENCIAS DOM
+  // =========================================
+
+  function elemento<T extends HTMLElement>(id: string): T {
+    const referencia = document.getElementById(id);
+
+    if (!referencia) {
+      throw new Error(`Elemento no encontrado: ${id}`);
+    }
+
+    return referencia as T;
+  }
+
+  function texto(id: string, valor: string | number): void {
+    elemento(id).textContent = String(valor);
+  }
+
+  function visible(id: string, mostrar: boolean): void {
+    elemento(id).classList.toggle("hidden", !mostrar);
+  }
+
+  function moneda(valor: string | null): string {
+    return valor === null ? "—" : formatearMoneda(valor);
+  }
+
+  const modal = elemento<HTMLDialogElement>("modal-remuneracion");
+
+  const formulario = elemento<HTMLFormElement>("rem-formulario");
+
+  const modalidad = elemento<HTMLSelectElement>("rem-modalidad");
+
+  const porcentaje = elemento<HTMLInputElement>("rem-porcentaje");
+
+  const montoPersonalizado = elemento<HTMLInputElement>(
+    "rem-monto-personalizado",
+  );
+
+  const justificacion = elemento<HTMLTextAreaElement>("rem-justificacion");
+
+  const observacion = elemento<HTMLTextAreaElement>("rem-observacion");
+
+  const estadoAdministrativo = elemento<HTMLSelectElement>(
+    "rem-estado-administrativo",
+  );
+
+  const guardar = elemento<HTMLButtonElement>("rem-guardar");
+
+  const guardarEstado = elemento<HTMLButtonElement>("rem-guardar-estado");
+
+  const tabla = elemento<HTMLTableSectionElement>("rem-tabla-registros");
+
+  // =========================================
+  // ESTADO GENERAL
+  // =========================================
+
+  const iniciales = JSON.parse(
+    elemento("rem-datos-iniciales").textContent ?? "{}",
+  ) as {
+    registros: RemuneracionResumen[];
+
+    errorCarga: boolean;
+  };
+
+  let registros = iniciales.registros;
+
+  let paginaActual = 1;
+
+  let tamanoPagina = 20;
+
+  let detalleActual: RemuneracionDetalle | null = null;
+
+  let consultaActual: AbortController | null = null;
+
+  let operacionEnCurso = false;
+
+  let requiereRecarga = iniciales.errorCarga;
+
+  // =========================================
+  // MENSAJES
+  // =========================================
+
+  function mostrarMensaje(
+    id: string,
+
+    mensaje: string,
+
+    tipo: "error" | "exito" | "aviso",
+  ): void {
+    const destino = elemento(id);
+
+    destino.className = "rounded-lg border px-4 py-3 text-sm mb-4";
+
+    if (tipo === "error") {
+      destino.classList.add("border-red-200", "bg-red-50", "text-red-700");
+    } else if (tipo === "exito") {
+      destino.classList.add(
+        "border-emerald-200",
+        "bg-emerald-50",
+        "text-emerald-700",
+      );
+    } else {
+      destino.classList.add(
+        "border-amber-200",
+        "bg-amber-50",
+        "text-amber-700",
+      );
+    }
+
+    destino.textContent = mensaje;
+  }
+
+  function ocultarMensaje(id: string): void {
+    visible(id, false);
+
+    texto(id, "");
+  }
+
+  function mensajeError(error: unknown): string {
+    return error instanceof Error
+      ? error.message
+      : "No se pudo completar la operación.";
+  }
+
+  // =========================================
+  // FILTROS
+  // =========================================
+
+  const idsFiltros = [
+    "semestre",
+    "facultad",
+    "escuela",
+    "curso",
+    "ciclo",
+    "docente",
+    "responsabilidad",
+    "registro",
+    "administrativo",
+    "pago",
+    "modalidad",
+  ];
+
+  function valorFiltro(id: string): string {
+    return elemento<HTMLSelectElement>(`rem-filtro-${id}`).value;
+  }
+
+  function obtenerFiltros(): FiltrosRemuneraciones {
+    return {
+      semestre_id: valorFiltro("semestre"),
+
+      facultad_id: valorFiltro("facultad"),
+
+      escuela_id: valorFiltro("escuela"),
+
+      curso_id: valorFiltro("curso"),
+
+      ciclo: valorFiltro("ciclo"),
+
+      docente_id: valorFiltro("docente"),
+
+      responsabilidad_id: valorFiltro("responsabilidad"),
+
+      estado_registro: valorFiltro("registro"),
+
+      estado_administrativo: valorFiltro("administrativo"),
+
+      estado_pago: valorFiltro("pago"),
+
+      modalidad_calculo: valorFiltro("modalidad"),
+
+      busqueda: elemento<HTMLInputElement>("rem-filtro-busqueda").value,
+    };
+  }
+
+  function cargarOpciones(
+    id: string,
+
+    obtenerValor: (registro: RemuneracionResumen) => string,
+
+    obtenerEtiqueta: (registro: RemuneracionResumen) => string,
+
+    ordenNumerico = false,
+  ): void {
+    const select = elemento<HTMLSelectElement>(`rem-filtro-${id}`);
+
+    const valorAnterior = select.value;
+
+    const opciones = new Map<string, string>();
+
+    for (const registro of registros) {
+      opciones.set(
+        obtenerValor(registro),
+
+        obtenerEtiqueta(registro),
+      );
+    }
+
+    const ordenadas = [...opciones.entries()].sort((a, b) => {
+      if (ordenNumerico) {
+        return Number(a[0]) - Number(b[0]);
+      }
+
+      return a[1].localeCompare(b[1], "es");
+    });
+
+    select.replaceChildren(new Option("Todos", ""));
+
+    for (const [valor, etiqueta] of ordenadas) {
+      select.add(new Option(etiqueta, valor));
+    }
+
+    select.value = opciones.has(valorAnterior) ? valorAnterior : "";
+  }
+
+  function cargarFiltrosInstitucionales(): void {
+    cargarOpciones(
+      "semestre",
+      (r) => r.semestre_id,
+      (r) => r.semestre_codigo,
+    );
+
+    cargarOpciones(
+      "facultad",
+      (r) => r.facultad_id,
+      (r) => r.facultad_nombre,
+    );
+
+    cargarOpciones(
+      "escuela",
+      (r) => r.escuela_id,
+      (r) => r.escuela_nombre,
+    );
+
+    cargarOpciones(
+      "curso",
+      (r) => r.curso_id,
+      (r) => r.curso_nombre,
+    );
+
+    cargarOpciones(
+      "ciclo",
+      (r) => String(r.ciclo),
+      (r) => String(r.ciclo),
+      true,
+    );
+
+    cargarOpciones(
+      "docente",
+      (r) => r.docente_id,
+      (r) => r.docente_nombre,
+    );
+
+    cargarOpciones(
+      "responsabilidad",
+      (r) => r.responsabilidad_id,
+      (r) => r.responsabilidad_nombre,
+    );
+  }
+
+  // =========================================
+  // CONSTRUIR CELDAS
+  // =========================================
+
+  function celda(
+    fila: HTMLTableRowElement,
+
+    valor: string | number,
+
+    clase = "",
+  ): HTMLTableCellElement {
+    const td = document.createElement("td");
+
+    td.className = `px-3 py-3 align-top ${clase}`;
+
+    td.textContent = String(valor);
+
+    fila.appendChild(td);
+
+    return td;
+  }
+
+  function celdaEstado(
+    fila: HTMLTableRowElement,
+
+    valor: string,
+
+    clase: string,
+  ): void {
+    const td = celda(fila, "");
+
+    const etiqueta = document.createElement("span");
+
+    etiqueta.className = `inline-block whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ${clase}`;
+
+    etiqueta.textContent = valor;
+
+    td.appendChild(etiqueta);
+  }
+
+  function filaVacia(
+    destino: HTMLTableSectionElement,
+
+    columnas: number,
+
+    mensaje: string,
+  ): void {
+    const fila = document.createElement("tr");
+
+    const td = celda(fila, mensaje, "py-8 text-center text-slate-500");
+
+    td.colSpan = columnas;
+
+    destino.appendChild(fila);
+  }
+
+  // =========================================
+  // CONSTRUIR FILA DE REMUNERACION
+  // =========================================
+
+  function construirFila(registro: RemuneracionResumen): HTMLTableRowElement {
+    const fila = document.createElement("tr");
+
+    fila.className = "hover:bg-slate-50";
+
+    celda(fila, registro.semestre_codigo);
+
+    const institucional = celda(fila, registro.facultad_nombre, "min-w-40");
+
+    const escuela = document.createElement("p");
+
+    escuela.className = "mt-1 text-xs text-slate-500";
+
+    escuela.textContent = registro.escuela_nombre;
+
+    institucional.appendChild(escuela);
+
+    const curso = celda(fila, registro.curso_nombre, "min-w-44 font-medium");
+
+    const ciclo = document.createElement("p");
+
+    ciclo.className = "mt-1 text-xs font-normal text-slate-500";
+
+    ciclo.textContent = `Ciclo ${registro.ciclo}`;
+
+    curso.appendChild(ciclo);
+
+    celda(fila, registro.docente_nombre, "min-w-40");
+
+    celda(fila, registro.responsabilidad_nombre);
+
+    celda(fila, registro.cantidad_realizada, "text-center");
+
+    celda(fila, moneda(registro.monto_base), "whitespace-nowrap text-right");
+
+    celda(
+      fila,
+      moneda(registro.monto_descuento),
+      "whitespace-nowrap text-right text-amber-600",
+    );
+
+    celda(
+      fila,
+      moneda(registro.monto_final),
+      "whitespace-nowrap text-right font-medium text-emerald-700",
+    );
+
+    celda(
+      fila,
+      moneda(registro.monto_desembolsado),
+      "whitespace-nowrap text-right",
+    );
+
+    celda(
+      fila,
+      moneda(registro.saldo_pendiente),
+      "whitespace-nowrap text-right",
+    );
+
+    // ESTADO ADMINISTRATIVO
+
+    const estado = registro.estado_administrativo;
+
+    const claseEstado =
+      estado === "Aprobado"
+        ? "bg-emerald-50 text-emerald-700"
+        : estado === "En proceso"
+          ? "bg-blue-50 text-blue-700"
+          : estado === "Pendiente"
+            ? "bg-amber-50 text-amber-700"
+            : "bg-slate-100 text-slate-600";
+
+    celdaEstado(
+      fila,
+
+      estado ?? "Sin remuneración",
+
+      claseEstado,
+    );
+
+    // ESTADO DE PAGO
+
+    const estadoPago = registro.estado_pago;
+
+    const clasePago =
+      estadoPago === "pagado"
+        ? "bg-emerald-50 text-emerald-700"
+        : estadoPago === "parcial"
+          ? "bg-blue-50 text-blue-700"
+          : "bg-slate-100 text-slate-600";
+
+    celdaEstado(
+      fila,
+
+      estadoPago ? ETIQUETAS_ESTADO_PAGO[estadoPago] : "—",
+
+      clasePago,
+    );
+
+    // BOTON DE GESTION
+
+    const acciones = celda(fila, "", "text-center");
+
+    const boton = document.createElement("button");
+
+    boton.type = "button";
+
+    boton.className =
+      "rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-40";
+
+    boton.textContent = registro.remuneracion_id ? "Gestionar" : "Registrar";
+
+    boton.disabled = requiereRecarga || operacionEnCurso;
+
+    boton.addEventListener(
+      "click",
+
+      () => {
+        void abrirRemuneracion(registro.trabajo_id);
+      },
+    );
+
+    acciones.appendChild(boton);
+
+    return fila;
+  }
+
+  // =========================================
+  // RENDERIZAR INDICADORES Y TABLA
+  // =========================================
+
+  function actualizarVista(): void {
+    tabla.replaceChildren();
+
+    if (iniciales.errorCarga) {
+      filaVacia(tabla, 14, "Información no disponible.");
+
+      texto("rem-total-registros", "Error de consulta");
+
+      elemento<HTMLButtonElement>("rem-pagina-anterior").disabled = true;
+
+      elemento<HTMLButtonElement>("rem-pagina-siguiente").disabled = true;
+
+      return;
+    }
+
+    const resumen = obtenerResumenRemuneraciones(registros, obtenerFiltros());
+
+    const i = resumen.indicadores;
+
+    texto("rem-indicador-base", moneda(i.monto_base_total));
+
+    texto("rem-indicador-sin-registro", moneda(i.monto_base_sin_remuneracion));
+
+    texto("rem-indicador-descuento", moneda(i.monto_descuento_total));
+
+    texto("rem-indicador-final", moneda(i.monto_remuneracion_total));
+
+    texto("rem-indicador-desembolsado", moneda(i.monto_desembolsado_total));
+
+    texto("rem-indicador-pendiente", moneda(i.saldo_pendiente_total));
+
+    // CONTADORES
+
+    texto("rem-contador-trabajos", i.total_trabajos);
+
+    texto("rem-contador-docentes", i.total_docentes);
+
+    texto("rem-contador-cursos", i.total_cursos);
+
+    texto("rem-contador-sin-remuneracion", i.trabajos_sin_remuneracion);
+
+    texto("rem-contador-registradas", i.remuneraciones_registradas);
+
+    texto("rem-contador-administrativo-pendiente", i.remuneraciones_pendientes);
+
+    texto("rem-contador-en-proceso", i.remuneraciones_en_proceso);
+
+    texto("rem-contador-aprobadas", i.remuneraciones_aprobadas);
+
+    // PAGINACION
+
+    const total = resumen.registros.length;
+
+    const totalPaginas = Math.max(
+      1,
+
+      Math.ceil(total / tamanoPagina),
+    );
+
+    paginaActual = Math.min(
+      paginaActual,
+
+      totalPaginas,
+    );
+
+    const inicio = (paginaActual - 1) * tamanoPagina;
+
+    const fin = Math.min(
+      inicio + tamanoPagina,
+
+      total,
+    );
+
+    const visibles = resumen.registros.slice(inicio, fin);
+
+    // TABLA
+
+    if (visibles.length === 0) {
+      filaVacia(
+        tabla,
+        14,
+        "No se encontraron trabajos con los filtros seleccionados.",
+      );
+    } else {
+      for (const registro of visibles) {
+        tabla.appendChild(construirFila(registro));
+      }
+    }
+
+    // INFORMACION DE PAGINACION
+
+    texto(
+      "rem-total-registros",
+
+      `${total} de ${registros.length} trabajos`,
+    );
+
+    texto(
+      "rem-rango-pagina",
+
+      total === 0
+        ? "Mostrando 0 registros"
+        : `Mostrando ${inicio + 1}–${fin} de ${total}`,
+    );
+
+    texto(
+      "rem-pagina-actual",
+
+      `${paginaActual} / ${totalPaginas}`,
+    );
+
+    elemento<HTMLButtonElement>("rem-pagina-anterior").disabled =
+      paginaActual <= 1;
+
+    elemento<HTMLButtonElement>("rem-pagina-siguiente").disabled =
+      paginaActual >= totalPaginas;
+  }
+
+  // =========================================
+  // MOSTRAR HISTORIAL
+  // =========================================
+
+  function renderizarHistorial(detalle: RemuneracionDetalle): void {
+    const destino = elemento<HTMLTableSectionElement>("rem-tabla-historial");
+
+    destino.replaceChildren();
+
+    texto(
+      "rem-total-historial",
+
+      `${detalle.historial.length} registros`,
+    );
+
+    if (detalle.historial.length === 0) {
+      filaVacia(
+        destino,
+
+        7,
+
+        "No existen ajustes económicos registrados.",
+      );
+
+      return;
+    }
+
+    for (const historial of detalle.historial) {
+      const fila = document.createElement("tr");
+
+      const fecha = new Date(historial.created_at).toLocaleString("es-PE", {
+        timeZone: "America/Lima",
+
+        dateStyle: "short",
+
+        timeStyle: "short",
+      });
+
+      celda(fila, fecha);
+
+      celda(
+        fila,
+
+        historial.tipo_operacion === "creacion" ? "Registro inicial" : "Ajuste",
+      );
+
+      celda(
+        fila,
+
+        ETIQUETAS_MODALIDAD[historial.datos_nuevos.modalidad_calculo],
+      );
+
+      celda(
+        fila,
+
+        moneda(historial.datos_anteriores?.monto ?? null),
+
+        "text-right",
+      );
+
+      celda(
+        fila,
+
+        moneda(historial.datos_nuevos.monto_descuento),
+
+        "text-right text-amber-600",
+      );
+
+      celda(
+        fila,
+
+        moneda(historial.datos_nuevos.monto),
+
+        "text-right font-medium",
+      );
+
+      celda(
+        fila,
+
+        historial.datos_nuevos.justificacion_ajuste ?? "—",
+      );
+
+      destino.appendChild(fila);
+    }
+  }
+
+  // =========================================
+  // MOSTRAR CAMPOS SEGUN MODALIDAD
+  // =========================================
+
+  function actualizarCamposModalidad(): void {
+    const esPorcentual = modalidad.value === "porcentual";
+
+    const esPersonalizado = modalidad.value === "personalizado";
+
+    const admiteAjuste = esPorcentual || esPersonalizado;
+
+    visible("rem-campo-porcentaje", esPorcentual);
+
+    visible("rem-campo-personalizado", esPersonalizado);
+
+    visible("rem-campo-justificacion", admiteAjuste);
+
+    modalidad.disabled = operacionEnCurso || requiereRecarga;
+
+    porcentaje.disabled = !esPorcentual || operacionEnCurso || requiereRecarga;
+
+    montoPersonalizado.disabled =
+      !esPersonalizado || operacionEnCurso || requiereRecarga;
+
+    justificacion.disabled =
+      !admiteAjuste || operacionEnCurso || requiereRecarga;
+
+    observacion.disabled = operacionEnCurso || requiereRecarga;
+
+    porcentaje.required = esPorcentual;
+
+    montoPersonalizado.required = esPersonalizado;
+
+    const ayuda = esPorcentual
+      ? "Se descontará el porcentaje indicado del importe base."
+      : esPersonalizado
+        ? "Se reconocerá directamente el importe indicado."
+        : "Se reconocerá el importe base completo.";
+
+    texto("rem-ayuda-modalidad", ayuda);
+  }
+
+  // =========================================
+  // CALCULO DE PREVISUALIZACION
+  // =========================================
+
+  function obtenerDatosCalculo(): DatosCalculoRemuneracion {
+    if (!detalleActual) {
+      throw new Error("No hay un trabajo seleccionado.");
+    }
+
+    const modo = validarModalidadCalculo(modalidad.value);
+
+    return {
+      monto_base: detalleActual.monto_base,
+
+      monto_desembolsado: detalleActual.monto_desembolsado,
+
+      modalidad_calculo: modo,
+
+      porcentaje_descuento:
+        modo === "porcentual" && porcentaje.value !== ""
+          ? Number(porcentaje.value)
+          : null,
+
+      monto_personalizado:
+        modo === "personalizado" ? montoPersonalizado.value.trim() : null,
+
+      justificacion_ajuste:
+        modo === "completo" ? null : justificacion.value.trim() || null,
+    };
+  }
+
+  const mensajesCalculo: Record<string, string> = {
+    PORCENTAJE_DESCUENTO_INVALIDO:
+      "Ingrese un porcentaje entre 0.01 y 100, con un máximo de dos decimales.",
+
+    MONTO_REMUNERACION_INVALIDO:
+      "Ingrese un importe válido que no supere el monto base.",
+
+    JUSTIFICACION_AJUSTE_REQUERIDA:
+      "Ingrese la justificación del descuento para guardar.",
+
+    MONTO_INFERIOR_A_DESEMBOLSADO:
+      "El importe reconocido no puede ser inferior a lo desembolsado.",
+
+    MONTO_BASE_INVALIDO: "El importe base no es válido.",
+  };
+
+  function actualizarPrevisualizacion(): ResultadoCalculoRemuneracion | null {
+    guardar.disabled = true;
+
+    if (!detalleActual) {
+      return null;
+    }
+
+    texto(
+      "rem-preview-base",
+
+      moneda(detalleActual.monto_base),
+    );
+
+    try {
+      const resultado = calcularRemuneracion(obtenerDatosCalculo());
+
+      texto(
+        "rem-preview-descuento",
+
+        moneda(resultado.monto_descuento),
+      );
+
+      texto(
+        "rem-preview-final",
+
+        moneda(resultado.monto_final),
+      );
+
+      texto(
+        "rem-preview-pendiente",
+
+        moneda(resultado.saldo_pendiente),
+      );
+
+      visible("rem-preview-error", false);
+
+      guardar.disabled = operacionEnCurso || requiereRecarga;
+
+      return resultado;
+    } catch (error) {
+      const codigo = mensajeError(error);
+
+      texto("rem-preview-descuento", "—");
+      texto("rem-preview-final", "—");
+      texto("rem-preview-pendiente", "—");
+
+      // Mostrar cálculo preliminar incluso
+      // cuando falta completar la justificación.
+
+      if (codigo === "JUSTIFICACION_AJUSTE_REQUERIDA") {
+        try {
+          const preliminar = calcularRemuneracion({
+            ...obtenerDatosCalculo(),
+
+            justificacion_ajuste: "Previsualización temporal",
+          });
+
+          texto(
+            "rem-preview-descuento",
+
+            moneda(preliminar.monto_descuento),
+          );
+
+          texto(
+            "rem-preview-final",
+
+            moneda(preliminar.monto_final),
+          );
+
+          texto(
+            "rem-preview-pendiente",
+
+            moneda(preliminar.saldo_pendiente),
+          );
+        } catch {
+          // No presentar importes inválidos.
+        }
+      }
+
+      texto(
+        "rem-preview-error",
+
+        mensajesCalculo[codigo] ?? codigo,
+      );
+
+      visible("rem-preview-error", true);
+
+      return null;
+    }
+  }
+
+  // =========================================
+  // RESTABLECER FORMULARIO
+  // =========================================
+
+  function restablecerFormulario(): void {
+    if (!detalleActual) {
+      return;
+    }
+
+    const remuneracion = detalleActual.remuneracion;
+
+    modalidad.value = remuneracion?.modalidad_calculo ?? "completo";
+
+    porcentaje.value =
+      remuneracion?.porcentaje_descuento !== null &&
+      remuneracion?.porcentaje_descuento !== undefined
+        ? String(remuneracion.porcentaje_descuento)
+        : "";
+
+    montoPersonalizado.value = remuneracion?.monto ?? detalleActual.monto_base;
+
+    justificacion.value = remuneracion?.justificacion_ajuste ?? "";
+
+    observacion.value = remuneracion?.observacion ?? "";
+
+    estadoAdministrativo.value =
+      remuneracion?.estado_administrativo ?? "Pendiente";
+
+    actualizarCamposModalidad();
+
+    actualizarPrevisualizacion();
+  }
+
+  // =========================================
+  // RENDERIZAR DETALLE
+  // =========================================
+
+  function renderizarDetalle(detalle: RemuneracionDetalle): void {
+    detalleActual = detalle;
+
+    const remuneracion = detalle.remuneracion;
+
+    texto("rem-semestre", detalle.semestre_codigo);
+    texto("rem-facultad", detalle.facultad_nombre);
+    texto("rem-escuela", detalle.escuela_nombre);
+    texto("rem-ciclo", detalle.ciclo);
+    texto("rem-curso", detalle.curso_nombre);
+    texto("rem-docente", detalle.docente_nombre);
+
+    texto("rem-responsabilidad", detalle.responsabilidad_nombre);
+
+    texto("rem-cantidad", detalle.cantidad_realizada);
+
+    texto("rem-horas", detalle.horas_registradas);
+
+    texto("rem-tarifa", moneda(detalle.monto_unitario));
+
+    texto("rem-monto-base", moneda(detalle.monto_base));
+
+    texto("rem-monto-descuento", moneda(detalle.monto_descuento));
+
+    texto("rem-monto-final", moneda(detalle.monto_final));
+
+    texto("rem-monto-desembolsado", moneda(detalle.monto_desembolsado));
+
+    texto("rem-saldo-pendiente", moneda(detalle.saldo_pendiente));
+
+    // IDENTIFICADORES Y VERSIONES
+
+    elemento<HTMLInputElement>("rem-trabajo-id").value = detalle.trabajo_id;
+
+    elemento<HTMLInputElement>("rem-version-trabajo").value =
+      detalle.trabajo_updated_at;
+
+    elemento<HTMLInputElement>("rem-remuneracion-id").value =
+      remuneracion?.id ?? "";
+
+    elemento<HTMLInputElement>("rem-version-remuneracion").value =
+      remuneracion?.updated_at ?? "";
+
+    // ENCABEZADOS Y ESTADOS
+
+    texto(
+      "rem-titulo-modal",
+
+      remuneracion ? "Gestionar remuneración" : "Registrar remuneración",
+    );
+
+    texto(
+      "rem-titulo-formulario",
+
+      remuneracion ? "Ajuste económico" : "Registrar remuneración",
+    );
+
+    guardar.textContent = remuneracion
+      ? "Guardar ajuste"
+      : "Registrar remuneración";
+
+    visible(
+      "rem-seccion-estado",
+
+      remuneracion !== null,
+    );
+
+    texto(
+      "rem-estado-pago",
+
+      detalle.estado_pago ? ETIQUETAS_ESTADO_PAGO[detalle.estado_pago] : "—",
+    );
+
+    renderizarHistorial(detalle);
+
+    restablecerFormulario();
+
+    visible("rem-cargando", false);
+
+    visible("rem-contenido", true);
+
+    actualizarBloqueoModal();
+  }
+
+  // =========================================
+  // CONTROL DE OPERACIONES SIMULTANEAS
+  // =========================================
+
+  function actualizarBloqueoModal(): void {
+    const bloqueo = operacionEnCurso || requiereRecarga;
+
+    guardarEstado.disabled =
+      bloqueo ||
+      !detalleActual?.remuneracion ||
+      estadoAdministrativo.value ===
+        detalleActual.remuneracion.estado_administrativo;
+
+    estadoAdministrativo.disabled = bloqueo;
+
+    elemento<HTMLButtonElement>("rem-restablecer-formulario").disabled =
+      bloqueo;
+
+    elemento<HTMLButtonElement>("rem-cerrar-modal").disabled = operacionEnCurso;
+
+    elemento<HTMLButtonElement>("rem-cerrar-footer").disabled =
+      operacionEnCurso;
+
+    actualizarCamposModalidad();
+
+    actualizarPrevisualizacion();
+  }
+
+  // =========================================
+  // ABRIR MODAL
+  // =========================================
+
+  async function abrirRemuneracion(trabajoId: string): Promise<void> {
+    if (operacionEnCurso || requiereRecarga) {
+      return;
+    }
+
+    consultaActual?.abort();
+
+    const controlador = new AbortController();
+
+    consultaActual = controlador;
+
+    detalleActual = null;
+
+    ocultarMensaje("rem-mensaje");
+
+    visible("rem-contenido", false);
+
+    visible("rem-cargando", true);
+
+    if (!modal.open) {
+      modal.showModal();
+    }
+
+    try {
+      const detalle = await consultarDetalleRemuneracion(
+        trabajoId,
+
+        controlador.signal,
+      );
+
+      if (
+        controlador.signal.aborted ||
+        consultaActual !== controlador ||
+        !modal.open
+      ) {
+        return;
+      }
+
+      actualizarRegistroLocal(detalle);
+
+      renderizarDetalle(detalle);
+
+      actualizarVista();
+    } catch (error) {
+      if (controlador.signal.aborted) {
+        return;
+      }
+
+      visible("rem-cargando", false);
+
+      mostrarMensaje(
+        "rem-mensaje",
+
+        mensajeError(error),
+
+        "error",
+      );
+    }
+  }
+
+  // =========================================
+  // ACTUALIZAR REGISTRO LOCAL
+  // =========================================
+
+  function actualizarRegistroLocal(detalle: RemuneracionDetalle): void {
+    const {
+      remuneracion: _remuneracion,
+
+      historial: _historial,
+
+      ...resumen
+    } = detalle;
+
+    const indice = registros.findIndex(
+      (registro) => registro.trabajo_id === resumen.trabajo_id,
+    );
+
+    if (indice >= 0) {
+      registros[indice] = resumen;
+    } else {
+      registros.push(resumen);
+    }
+  }
+
+  // =========================================
+  // REFRESCAR DESPUES DE UNA OPERACION
+  // =========================================
+
+  async function refrescarDetalle(
+    trabajoId: string,
+
+    mensaje: string,
+  ): Promise<void> {
+    try {
+      const detalle = await consultarDetalleRemuneracion(trabajoId);
+
+      actualizarRegistroLocal(detalle);
+
+      renderizarDetalle(detalle);
+
+      actualizarVista();
+
+      mostrarMensaje(
+        "rem-mensaje",
+
+        mensaje,
+
+        "exito",
+      );
+
+      mostrarMensaje(
+        "rem-pagina-mensaje",
+
+        mensaje,
+
+        "exito",
+      );
+    } catch {
+      requiereRecarga = true;
+
+      visible("rem-contenido", false);
+
+      mostrarMensaje(
+        "rem-mensaje",
+
+        "La operación fue guardada, pero no se pudo actualizar la información. Cierre el modal y recargue la página.",
+
+        "aviso",
+      );
+
+      mostrarMensaje(
+        "rem-pagina-mensaje",
+
+        "Recargue la página antes de realizar otra operación económica.",
+
+        "aviso",
+      );
+
+      actualizarVista();
+    }
+  }
+
+  // =========================================
+  // EJECUTAR OPERACION ECONOMICA
+  // =========================================
+
+  async function ejecutarOperacion(
+    operacion: OperacionRemuneracion,
+
+    mensaje: string,
+  ): Promise<void> {
+    if (!detalleActual || operacionEnCurso || requiereRecarga) {
+      return;
+    }
+
+    const trabajoId = detalleActual.trabajo_id;
+
+    operacionEnCurso = true;
+
+    ocultarMensaje("rem-mensaje");
+
+    actualizarBloqueoModal();
+
+    try {
+      await ejecutarOperacionRemuneracion(operacion);
+
+      await refrescarDetalle(trabajoId, mensaje);
+    } catch (error) {
+      if (error instanceof ErrorApiRemuneracion && error.status === 400) {
+        mostrarMensaje(
+          "rem-mensaje",
+
+          error.message,
+
+          "error",
+        );
+      } else {
+        // Evitar repetir una operacion cuyo
+        // resultado pueda ser desconocido.
+
+        requiereRecarga = true;
+
+        visible("rem-contenido", false);
+
+        mostrarMensaje(
+          "rem-mensaje",
+
+          `${mensajeError(error)} Recargue la página y verifique el registro antes de repetir la operación.`,
+
+          "aviso",
+        );
+
+        mostrarMensaje(
+          "rem-pagina-mensaje",
+
+          "Es necesario recargar la página antes de continuar.",
+
+          "aviso",
+        );
+      }
+    } finally {
+      operacionEnCurso = false;
+
+      actualizarBloqueoModal();
+
+      actualizarVista();
+    }
+  }
+
+  // =========================================
+  // REGISTRAR O ACTUALIZAR REMUNERACION
+  // =========================================
+
+  formulario.addEventListener(
+    "submit",
+
+    async (evento) => {
+      evento.preventDefault();
+
+      if (!detalleActual || operacionEnCurso || requiereRecarga) {
+        return;
+      }
+
+      const resultado = actualizarPrevisualizacion();
+
+      if (!resultado) {
+        return;
+      }
+
+      const ajuste = {
+        modalidad_calculo: resultado.modalidad_calculo,
+
+        porcentaje_descuento: resultado.porcentaje_descuento,
+
+        monto_personalizado:
+          resultado.modalidad_calculo === "personalizado"
+            ? resultado.monto_final
+            : null,
+
+        justificacion_ajuste: resultado.justificacion_ajuste,
+
+        observacion: observacion.value.trim() || null,
+      };
+
+      const remuneracion = detalleActual.remuneracion;
+
+      if (remuneracion) {
+        await ejecutarOperacion(
+          {
+            accion: "actualizar",
+
+            id: remuneracion.id,
+
+            updated_at_esperado: remuneracion.updated_at,
+
+            ...ajuste,
+          },
+
+          "Ajuste económico guardado correctamente.",
+        );
+      } else {
+        await ejecutarOperacion(
+          {
+            accion: "crear",
+
+            trabajo_id: detalleActual.trabajo_id,
+
+            trabajo_updated_at_esperado: detalleActual.trabajo_updated_at,
+
+            ...ajuste,
+          },
+
+          "Remuneración registrada correctamente.",
+        );
+      }
+    },
+  );
+
+  // =========================================
+  // ACTUALIZAR ESTADO ADMINISTRATIVO
+  // =========================================
+
+  guardarEstado.addEventListener(
+    "click",
+
+    async () => {
+      const remuneracion = detalleActual?.remuneracion;
+
+      if (!remuneracion || operacionEnCurso || requiereRecarga) {
+        return;
+      }
+
+      const estado = validarEstadoAdministrativo(estadoAdministrativo.value);
+
+      if (estado === remuneracion.estado_administrativo) {
+        return;
+      }
+
+      await ejecutarOperacion(
+        {
+          accion: "actualizar_estado",
+
+          id: remuneracion.id,
+
+          updated_at_esperado: remuneracion.updated_at,
+
+          estado_administrativo: estado,
+        },
+
+        "Estado administrativo actualizado correctamente.",
+      );
+    },
+  );
+
+  // =========================================
+  // EVENTOS DEL FORMULARIO
+  // =========================================
+
+  modalidad.addEventListener(
+    "change",
+
+    () => {
+      actualizarCamposModalidad();
+
+      actualizarPrevisualizacion();
+    },
+  );
+
+  for (const campo of [porcentaje, montoPersonalizado, justificacion]) {
+    campo.addEventListener(
+      "input",
+
+      actualizarPrevisualizacion,
+    );
+  }
+
+  estadoAdministrativo.addEventListener(
+    "change",
+
+    actualizarBloqueoModal,
+  );
+
+  elemento("rem-restablecer-formulario").addEventListener(
+    "click",
+
+    () => {
+      ocultarMensaje("rem-mensaje");
+
+      restablecerFormulario();
+
+      actualizarBloqueoModal();
+    },
+  );
+
+  // =========================================
+  // CERRAR MODAL
+  // =========================================
+
+  function cerrarModal(): void {
+    if (operacionEnCurso) {
+      return;
+    }
+
+    consultaActual?.abort();
+
+    consultaActual = null;
+
+    detalleActual = null;
+
+    modal.close();
+  }
+
+  elemento("rem-cerrar-modal").addEventListener("click", cerrarModal);
+
+  elemento("rem-cerrar-footer").addEventListener("click", cerrarModal);
+
+  modal.addEventListener(
+    "cancel",
+
+    (evento) => {
+      evento.preventDefault();
+
+      cerrarModal();
+    },
+  );
+
+  // =========================================
+  // EVENTOS DE FILTROS
+  // =========================================
+
+  for (const id of idsFiltros) {
+    elemento(`rem-filtro-${id}`).addEventListener(
+      "change",
+
+      () => {
+        paginaActual = 1;
+
+        actualizarVista();
+      },
+    );
+  }
+
+  elemento("rem-filtro-busqueda").addEventListener(
+    "input",
+
+    () => {
+      paginaActual = 1;
+
+      actualizarVista();
+    },
+  );
+
+  elemento("rem-limpiar-filtros").addEventListener(
+    "click",
+
+    () => {
+      for (const id of idsFiltros) {
+        elemento<HTMLSelectElement>(`rem-filtro-${id}`).value = "";
+      }
+
+      elemento<HTMLInputElement>("rem-filtro-busqueda").value = "";
+
+      paginaActual = 1;
+
+      actualizarVista();
+    },
+  );
+
+  // =========================================
+  // EVENTOS DE PAGINACION
+  // =========================================
+
+  elemento("rem-tamano-pagina").addEventListener(
+    "change",
+
+    () => {
+      tamanoPagina = Number(
+        elemento<HTMLSelectElement>("rem-tamano-pagina").value,
+      );
+
+      paginaActual = 1;
+
+      actualizarVista();
+    },
+  );
+
+  elemento("rem-pagina-anterior").addEventListener(
+    "click",
+
+    () => {
+      paginaActual = Math.max(1, paginaActual - 1);
+
+      actualizarVista();
+    },
+  );
+
+  elemento("rem-pagina-siguiente").addEventListener(
+    "click",
+
+    () => {
+      paginaActual++;
+
+      actualizarVista();
+    },
+  );
+
+  // =========================================
+  // INICIALIZACION
+  // =========================================
+
+  cargarFiltrosInstitucionales();
+
+  actualizarVista();
+</script>
