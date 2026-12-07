@@ -153,9 +153,9 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
     class="mb-6 hidden rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
   >
     El gasto definitivo, el saldo y el porcentaje de ejecución estarán
-    disponibles cuando se complete la integración de asesores, trabajos extras y
-    diseñadores externos. Los importes actualmente disponibles se muestran como
-    información económica conocida.
+    disponibles cuando se complete la integración de trabajos extras y
+    diseñadores externos. Los importes de docentes y asesores ya están
+    integrados y se muestran como información económica conocida.
   </div>
 
   <!-- INDICADORES DOCENTES -->
@@ -191,6 +191,44 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
         <article class="rounded-xl border border-slate-200 bg-white p-4">
           <p class="text-xs text-slate-500">{indicador.titulo}</p>
 
+          <p
+            id={`pre-card-${indicador.id}`}
+            class={`mt-2 text-xl font-semibold ${indicador.clase}`}
+          >
+            —
+          </p>
+        </article>
+      ))}
+    </div>
+  </section>
+
+  <!-- INDICADORES ASESORES -->
+
+  <section class="mb-6">
+    <h3 class="mb-3 text-sm font-semibold text-slate-700">
+      Información económica de asesores
+    </h3>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {[
+        {
+          id: "asesores-reconocido",
+          titulo: "Asesorías reconocidas",
+          clase: "text-slate-800",
+        },
+        {
+          id: "asesores-desembolsado",
+          titulo: "Desembolsado a asesores",
+          clase: "text-emerald-700",
+        },
+        {
+          id: "asesores-pendiente",
+          titulo: "Pendiente de pago a asesores",
+          clase: "text-amber-700",
+        },
+      ].map((indicador) => (
+        <article class="rounded-xl border border-slate-200 bg-white p-4">
+          <p class="text-xs text-slate-500">{indicador.titulo}</p>
           <p
             id={`pre-card-${indicador.id}`}
             class={`mt-2 text-xl font-semibold ${indicador.clase}`}
@@ -296,9 +334,9 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
     </div>
 
     <p class="mt-3 text-xs text-slate-500">
-      El pago docente representa la remuneración reconocida. Los desembolsos
-      efectivos se presentan por separado. El costo de materiales no se suma
-      nuevamente al gasto.
+      Los pagos a docentes y asesores representan los importes reconocidos. Los
+      desembolsos efectivos se presentan por separado y no se suman nuevamente
+      al gasto. El costo de materiales es información económica referencial.
     </p>
   </section>
 
@@ -323,7 +361,7 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
     </header>
 
     <div class="overflow-x-auto">
-      <table class="w-full min-w-[1350px] text-left text-sm">
+      <table class="w-full min-w-[1800px] text-left text-sm">
         <thead class="bg-slate-50 text-xs text-slate-600">
           <tr>
             <th class="px-3 py-3">Semestre</th>
@@ -335,6 +373,12 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
             <th class="px-3 py-3 text-right">Pago docentes</th>
 
             <th class="px-3 py-3 text-right">Desembolsado docentes</th>
+
+            <th class="px-3 py-3 text-right">Pago asesores</th>
+
+            <th class="px-3 py-3 text-right">Desembolsado asesores</th>
+
+            <th class="px-3 py-3 text-right">Pendiente asesores</th>
 
             <th class="px-3 py-3 text-right">Gasto conocido</th>
 
@@ -641,6 +685,17 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
 
     texto("pre-card-pendiente", moneda(resumen.pendiente_docentes));
 
+    // INFORMACION DE ASESORES
+
+    texto("pre-card-asesores-reconocido", moneda(resumen.pago_asesores));
+
+    texto(
+      "pre-card-asesores-desembolsado",
+      moneda(resumen.desembolsado_asesores),
+    );
+
+    texto("pre-card-asesores-pendiente", moneda(resumen.pendiente_asesores));
+
     // COMPOSICION DEL GASTO
 
     texto("pre-gasto-docentes", moneda(resumen.pago_docentes));
@@ -710,6 +765,12 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
     agregarCelda(fila, moneda(registro.pago_docentes), claseMoneda);
 
     agregarCelda(fila, moneda(registro.desembolsado_docentes), claseMoneda);
+
+    agregarCelda(fila, moneda(registro.pago_asesores), claseMoneda);
+
+    agregarCelda(fila, moneda(registro.desembolsado_asesores), claseMoneda);
+
+    agregarCelda(fila, moneda(registro.pendiente_asesores), claseMoneda);
 
     agregarCelda(fila, moneda(registro.gasto_conocido), claseMoneda);
 
@@ -790,6 +851,12 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
 
     agregarCelda(fila, moneda(anual.desembolsado_docentes), clase);
 
+    agregarCelda(fila, moneda(anual.pago_asesores), clase);
+
+    agregarCelda(fila, moneda(anual.desembolsado_asesores), clase);
+
+    agregarCelda(fila, moneda(anual.pendiente_asesores), clase);
+
     agregarCelda(fila, moneda(anual.gasto_conocido), clase);
 
     agregarCelda(fila, moneda(anual.gasto_proyecto), clase);
@@ -826,7 +893,7 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
       "py-8 text-center text-slate-500",
     );
 
-    celda.colSpan = 11;
+    celda.colSpan = 14;
 
     tabla.appendChild(fila);
 

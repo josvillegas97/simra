@@ -93,10 +93,19 @@ interface RemuneracionBD {
   monto_desembolsado: string | number;
 }
 
+interface PagoAsesorBD {
+  id: string;
+  semestre_id: string;
+  monto_total: string | number;
+  monto_desembolsado: string | number;
+}
+
 interface AcumuladoEconomico {
   costo_materiales: bigint;
   pago_docentes: bigint;
   desembolsado_docentes: bigint;
+  pago_asesores: bigint;
+  desembolsado_asesores: bigint;
 }
 
 // =============================================
@@ -345,16 +354,12 @@ export async function listarPresupuestosSemestrales(): Promise<
 
   const [
     semestres,
-
     presupuestosBD,
-
     cursosSemestre,
-
     componentes,
-
     trabajos,
-
     remuneraciones,
+    pagosAsesores,
   ] = await Promise.all([
     consultarTabla<SemestreBD>("semestres", "id,codigo,inicio,fin"),
 
@@ -375,6 +380,11 @@ export async function listarPresupuestosSemestrales(): Promise<
     consultarTabla<RemuneracionBD>(
       "remuneraciones",
       "id,trabajo_id,monto,monto_desembolsado",
+    ),
+
+    consultarTabla<PagoAsesorBD>(
+      "pagos_asesores",
+      "id,semestre_id,monto_total,monto_desembolsado",
     ),
   ]);
 
@@ -407,10 +417,10 @@ export async function listarPresupuestosSemestrales(): Promise<
   for (const semestre of semestres) {
     acumulados.set(semestre.id, {
       costo_materiales: 0n,
-
       pago_docentes: 0n,
-
       desembolsado_docentes: 0n,
+      pago_asesores: 0n,
+      desembolsado_asesores: 0n,
     });
   }
 
@@ -489,6 +499,30 @@ export async function listarPresupuestosSemestrales(): Promise<
   }
 
   // =========================================
+  // SERVICIOS Y DESEMBOLSOS DE ASESORES
+  // =========================================
+
+  for (const pago of pagosAsesores) {
+    const acumulado = acumulados.get(pago.semestre_id);
+
+    if (!acumulado) {
+      throw new Error("SEMESTRE_PAGO_ASESOR_INCONSISTENTE");
+    }
+
+    const reconocido = validarImportePresupuestario(pago.monto_total);
+
+    const desembolsado = validarImportePresupuestario(pago.monto_desembolsado);
+
+    if (desembolsado > reconocido) {
+      throw new Error("SALDO_ASESOR_INCONSISTENTE");
+    }
+
+    acumulado.pago_asesores += reconocido;
+
+    acumulado.desembolsado_asesores += desembolsado;
+  }
+
+  // =========================================
   // CONSTRUIR RESUMEN SEMESTRAL
   // =========================================
 
@@ -499,16 +533,23 @@ export async function listarPresupuestosSemestrales(): Promise<
 
     const pagoDocentes = centimosASolesTexto(acumulado.pago_docentes);
 
+    const pagoAsesores = centimosASolesTexto(acumulado.pago_asesores);
+
+    const desembolsadoAsesores = centimosASolesTexto(
+      acumulado.desembolsado_asesores,
+    );
+
+    const pendienteAsesores = centimosASolesTexto(
+      acumulado.pago_asesores - acumulado.desembolsado_asesores,
+    );
+
     // Modulos pendientes de implementacion.
     // Null indica gasto desconocido.
 
     const componentesGasto = {
       pago_docentes: pagoDocentes,
-
-      pago_asesores: null,
-
+      pago_asesores: pagoAsesores,
       trabajos_extras: null,
-
       disenadores_externos: null,
     };
 
@@ -548,6 +589,10 @@ export async function listarPresupuestosSemestrales(): Promise<
       pendiente_docentes: centimosASolesTexto(
         acumulado.pago_docentes - acumulado.desembolsado_docentes,
       ),
+
+      desembolsado_asesores: desembolsadoAsesores,
+
+      pendiente_asesores: pendienteAsesores,
     };
   });
 

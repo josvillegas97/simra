@@ -1,0 +1,1519 @@
+---
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+
+import ModalAsesor from "../../../components/economico/ModalAsesor.astro";
+import ModalServiciosAsesor from "../../../components/economico/ModalServiciosAsesor.astro";
+import ModalGestionAsesoria from "../../../components/economico/ModalGestionAsesoria.astro";
+import ModalDesembolsoAsesor from "../../../components/economico/ModalDesembolsoAsesor.astro";
+import ModalDesembolsoAgrupadoAsesor from "../../../components/economico/ModalDesembolsoAgrupadoAsesor.astro";
+
+import {
+  listarCatalogosAsesores,
+  listarServiciosAsesores,
+} from "../../../services/asesores.server";
+
+export const prerender = false;
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+const [catalogos, servicios] = await Promise.all([
+  listarCatalogosAsesores(),
+  listarServiciosAsesores(),
+]);
+
+const datosIniciales = JSON.stringify({
+  catalogos,
+  servicios,
+}).replace(/</g, "\\u003c");
+
+const indicadoresMonetarios = [
+  {
+    id: "total",
+    titulo: "Importe reconocido",
+    clase: "text-blue-700",
+  },
+  {
+    id: "desembolsado",
+    titulo: "Total desembolsado",
+    clase: "text-emerald-700",
+  },
+  {
+    id: "pendiente",
+    titulo: "Saldo pendiente",
+    clase: "text-amber-700",
+  },
+];
+
+const indicadoresGenerales = [
+  { id: "asesores", titulo: "Asesores" },
+  { id: "facultades", titulo: "Facultades atendidas" },
+  { id: "escuelas", titulo: "Escuelas atendidas" },
+  { id: "servicios", titulo: "Servicios registrados" },
+  { id: "cursos", titulo: "Cantidad de cursos" },
+  { id: "sesiones", titulo: "Cantidad de sesiones" },
+];
+
+const filtros = [
+  { id: "semestre", titulo: "Semestre" },
+  { id: "facultad", titulo: "Facultad" },
+  { id: "escuela", titulo: "Escuela profesional" },
+  { id: "asesor", titulo: "Asesor" },
+  { id: "tipo", titulo: "Tipo de asesor" },
+  { id: "modalidad", titulo: "Modalidad" },
+  { id: "administrativo", titulo: "Estado administrativo" },
+  { id: "pago", titulo: "Estado de pago" },
+];
+---
+
+<AdminLayout
+  titulo="Asesores"
+  seccion="Económico"
+  descripcion="Gestión de asesorías académicas, valorización económica y control de desembolsos."
+>
+  <!-- MENSAJES -->
+
+  <div
+    id="ase-page-mensaje"
+    role="status"
+    aria-live="polite"
+    class="mb-4 hidden rounded-lg border px-4 py-3 text-sm"
+  ></div>
+
+  <!-- RECUPERACION DE OPERACIONES -->
+
+  <section
+    id="ase-page-recuperacion"
+    class="mb-6 hidden rounded-xl border border-amber-200 bg-amber-50 p-4"
+  >
+    <h3 class="text-sm font-semibold text-amber-800">
+      Operación pendiente de confirmación
+    </h3>
+
+    <p
+      id="ase-page-recuperacion-detalle"
+      class="mt-2 text-sm text-amber-800"
+    ></p>
+
+    <div class="mt-3 flex flex-wrap gap-2">
+      <button
+        id="ase-page-recuperar"
+        type="button"
+        class="rounded-lg bg-amber-700 px-4 py-2 text-sm font-medium text-white hover:bg-amber-800 disabled:opacity-50"
+      >
+        Recuperar operación
+      </button>
+
+      <button
+        id="ase-page-cancelar-operacion"
+        type="button"
+        class="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+      >
+        Cancelar operación pendiente
+      </button>
+    </div>
+  </section>
+
+  <!-- ACCIONES PRINCIPALES -->
+
+  <section class="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <p class="text-sm font-medium text-slate-700">
+        Gestión de asesorías académicas
+      </p>
+
+      <p class="mt-1 text-xs text-slate-500">
+        Docentes registrados, personas externas y empresas.
+      </p>
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+      <button
+        id="ase-page-catalogo"
+        type="button"
+        class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+      >
+        Catálogo de asesores
+      </button>
+
+      <button
+        id="ase-page-nuevo-servicio"
+        type="button"
+        class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+      >
+        + Registrar asesorías
+      </button>
+
+      <button
+        id="ase-page-pago-agrupado"
+        type="button"
+        class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+      >
+        Desembolso agrupado
+      </button>
+    </div>
+  </section>
+
+  <!-- FILTROS -->
+
+  <section class="mb-6 rounded-xl border border-slate-200 bg-white p-4">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {filtros.map((filtro) => (
+        <div>
+          <label
+            for={`ase-page-filtro-${filtro.id}`}
+            class="mb-1 block text-xs font-medium text-slate-700"
+          >
+            {filtro.titulo}
+          </label>
+
+          <select
+            id={`ase-page-filtro-${filtro.id}`}
+            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            <option value="todos">Todos</option>
+          </select>
+        </div>
+      ))}
+    </div>
+
+    <div class="mt-4 flex flex-wrap items-end gap-3">
+      <div class="min-w-62.5 flex-1">
+        <label
+          for="ase-page-busqueda"
+          class="mb-1 block text-xs font-medium text-slate-700"
+        >
+          Búsqueda general
+        </label>
+
+        <input
+          id="ase-page-busqueda"
+          type="search"
+          placeholder="Buscar asesor, escuela, facultad o descripción..."
+          class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+        />
+      </div>
+
+      <button
+        id="ase-page-limpiar"
+        type="button"
+        class="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+      >
+        Limpiar filtros
+      </button>
+    </div>
+  </section>
+
+  <!-- INDICADORES MONETARIOS -->
+
+  <section class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+    {indicadoresMonetarios.map((indicador) => (
+      <article class="rounded-xl border border-slate-200 bg-white p-5">
+        <p class="text-sm text-slate-500">{indicador.titulo}</p>
+
+        <p
+          id={`ase-page-monto-${indicador.id}`}
+          class={`mt-3 text-2xl font-semibold ${indicador.clase}`}
+        >
+          S/ 0.00
+        </p>
+      </article>
+    ))}
+  </section>
+
+  <!-- INDICADORES GENERALES -->
+
+  <section class="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+    {indicadoresGenerales.map((indicador) => (
+      <article class="rounded-xl border border-slate-200 bg-white p-4">
+        <p class="text-xs text-slate-500">{indicador.titulo}</p>
+
+        <p
+          id={`ase-page-total-${indicador.id}`}
+          class="mt-2 text-xl font-semibold text-slate-800"
+        >
+          0
+        </p>
+      </article>
+    ))}
+  </section>
+
+  <!-- ESTADOS DE PAGO -->
+
+  <section class="mb-6 rounded-xl border border-slate-200 bg-white p-4">
+    <h3 class="mb-3 text-sm font-semibold text-slate-700">
+      Situación de pagos
+    </h3>
+
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
+      {[
+        { id: "sin-desembolso", titulo: "Sin desembolso" },
+        { id: "parcial", titulo: "Pago parcial" },
+        { id: "pagado", titulo: "Pagado" },
+        { id: "sin-importe", titulo: "Sin importe" },
+      ].map((estado) => (
+        <div class="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <p class="text-xs text-slate-500">{estado.titulo}</p>
+
+          <p
+            id={`ase-page-pago-${estado.id}`}
+            class="mt-1 text-lg font-semibold text-slate-800"
+          >
+            0
+          </p>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <!-- CONSOLIDADO POR ASESOR -->
+
+  <section class="mb-6 rounded-xl border border-slate-200 bg-white">
+    <header class="border-b border-slate-200 p-5">
+      <h3 class="text-sm font-semibold text-slate-700">
+        Consolidado económico por asesor
+      </h3>
+
+      <p class="mt-1 text-xs text-slate-500">
+        Importes acumulados según los filtros seleccionados.
+      </p>
+    </header>
+
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-237.5 text-left text-sm">
+        <thead class="bg-slate-50 text-xs text-slate-600">
+          <tr>
+            <th class="px-3 py-3">Asesor</th>
+            <th class="px-3 py-3">Tipo</th>
+            <th class="px-3 py-3 text-center">Servicios</th>
+            <th class="px-3 py-3 text-center">Cursos</th>
+            <th class="px-3 py-3 text-center">Sesiones</th>
+            <th class="px-3 py-3 text-right">Importe total</th>
+            <th class="px-3 py-3 text-right">Desembolsado</th>
+            <th class="px-3 py-3 text-right">Pendiente</th>
+          </tr>
+        </thead>
+
+        <tbody
+          id="ase-page-tabla-consolidado"
+          class="divide-y divide-slate-100"
+        ></tbody>
+
+        <tfoot
+          id="ase-page-total-consolidado"
+          class="border-t border-slate-200 bg-slate-50"
+        ></tfoot>
+      </table>
+    </div>
+  </section>
+
+  <!-- DETALLE DE SERVICIOS -->
+
+  <section class="rounded-xl border border-slate-200 bg-white">
+    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
+      <div>
+        <h3 class="text-sm font-semibold text-slate-700">
+          Detalle de servicios de asesoría
+        </h3>
+
+        <p id="ase-page-resultados" class="mt-1 text-xs text-slate-500">
+          0 servicios encontrados
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <label for="ase-page-tamano" class="text-xs text-slate-500">
+          Mostrar
+        </label>
+
+        <select
+          id="ase-page-tamano"
+          class="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm"
+        >
+          <option value="10">10</option>
+          <option value="20" selected>
+            20
+          </option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+        </select>
+      </div>
+    </header>
+
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[1600px] text-left text-sm">
+        <thead class="bg-slate-50 text-xs text-slate-600">
+          <tr>
+            <th class="px-3 py-3">Semestre</th>
+            <th class="px-3 py-3">Asesor</th>
+            <th class="px-3 py-3">Facultad</th>
+            <th class="px-3 py-3">Escuela profesional</th>
+            <th class="px-3 py-3">Modalidad</th>
+            <th class="px-3 py-3 text-center">Cantidad</th>
+            <th class="px-3 py-3 text-right">Tarifa unitaria</th>
+            <th class="px-3 py-3 text-right">Importe total</th>
+            <th class="px-3 py-3 text-right">Desembolsado</th>
+            <th class="px-3 py-3 text-right">Pendiente</th>
+            <th class="px-3 py-3">Estado administrativo</th>
+            <th class="px-3 py-3">Estado de pago</th>
+            <th class="px-3 py-3">Descripción</th>
+            <th class="px-3 py-3 text-center">Acciones</th>
+          </tr>
+        </thead>
+
+        <tbody
+          id="ase-page-tabla-servicios"
+          class="divide-y divide-slate-100"
+        ></tbody>
+      </table>
+    </div>
+
+    <!-- PAGINACION -->
+
+    <footer class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-4">
+      <p id="ase-page-rango" class="text-xs text-slate-500">
+        Mostrando 0 registros
+      </p>
+
+      <div class="flex items-center gap-3">
+        <button
+          id="ase-page-anterior"
+          type="button"
+          class="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+        >
+          Anterior
+        </button>
+
+        <span id="ase-page-pagina" class="text-xs text-slate-600">
+          Página 1 de 1
+        </span>
+
+        <button
+          id="ase-page-siguiente"
+          type="button"
+          class="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+        >
+          Siguiente
+        </button>
+      </div>
+    </footer>
+  </section>
+
+  <!-- MODALES -->
+
+  <ModalAsesor />
+
+  <ModalServiciosAsesor />
+
+  <ModalGestionAsesoria />
+
+  <ModalDesembolsoAsesor />
+
+  <ModalDesembolsoAgrupadoAsesor />
+
+  <!-- DATOS INICIALES -->
+
+  <script
+    id="ase-page-datos"
+    type="application/json"
+    set:html={datosIniciales}
+  ></script>
+</AdminLayout>
+
+<script>
+  import {
+    ETIQUETAS_TIPO_ASESOR,
+    ETIQUETAS_MODALIDAD_ASESORIA,
+    type ServicioAsesorResumen,
+    type FiltrosAsesores,
+    type IndicadoresAsesores,
+    type ConsolidadoAsesor,
+  } from "../../../types/asesor";
+
+  import { ETIQUETAS_ESTADO_PAGO } from "../../../types/remuneracion";
+
+  import { obtenerResumenAsesores } from "../../../utils/indicadores-asesores";
+
+  import { formatearMoneda } from "../../../utils/moneda";
+
+  import {
+    consultarServiciosAsesores,
+    cancelarOperacionPendienteAsesor,
+    type CatalogosAsesores,
+  } from "../../../lib/asesores-api";
+
+  import {
+    obtenerOperacionPendienteAsesor,
+    recuperarOperacionPendienteAsesor,
+    limpiarOperacionPendienteAsesor,
+  } from "../../../lib/operaciones-pendientes-asesores";
+
+  import { inicializarModalAsesor } from "../../../lib/modal-asesor";
+
+  import { inicializarModalServiciosAsesor } from "../../../lib/modal-servicios-asesor";
+
+  import { inicializarModalGestionAsesoria } from "../../../lib/modal-gestion-asesoria";
+
+  import { inicializarModalDesembolsoAsesor } from "../../../lib/modal-desembolso-asesor";
+
+  import { inicializarModalDesembolsoAgrupadoAsesor } from "../../../lib/modal-desembolso-agrupado-asesor";
+
+  // =========================================
+  // REFERENCIAS DOM
+  // =========================================
+
+  function elemento<T extends HTMLElement>(id: string): T {
+    const nodo = document.getElementById(id);
+
+    if (!nodo) {
+      throw new Error(`Elemento no encontrado: ${id}`);
+    }
+
+    return nodo as T;
+  }
+
+  function texto(id: string, valor: string | number): void {
+    elemento(id).textContent = String(valor);
+  }
+
+  function selector(nombre: string): HTMLSelectElement {
+    return elemento<HTMLSelectElement>(`ase-page-filtro-${nombre}`);
+  }
+
+  const busqueda = elemento<HTMLInputElement>("ase-page-busqueda");
+
+  const tablaConsolidado = elemento<HTMLTableSectionElement>(
+    "ase-page-tabla-consolidado",
+  );
+
+  const totalConsolidado = elemento<HTMLTableSectionElement>(
+    "ase-page-total-consolidado",
+  );
+
+  const tablaServicios = elemento<HTMLTableSectionElement>(
+    "ase-page-tabla-servicios",
+  );
+
+  const tamanoPagina = elemento<HTMLSelectElement>("ase-page-tamano");
+
+  const anterior = elemento<HTMLButtonElement>("ase-page-anterior");
+
+  const siguiente = elemento<HTMLButtonElement>("ase-page-siguiente");
+
+  // =========================================
+  // ESTADO INICIAL
+  // =========================================
+
+  interface DatosIniciales {
+    catalogos: CatalogosAsesores;
+    servicios: ServicioAsesorResumen[];
+  }
+
+  const datos: DatosIniciales = JSON.parse(
+    elemento("ase-page-datos").textContent ?? "{}",
+  );
+
+  let catalogos = datos.catalogos;
+
+  let servicios = datos.servicios;
+
+  let paginaActual = 1;
+
+  let requiereRecarga = false;
+
+  // =========================================
+  // MENSAJES
+  // =========================================
+
+  function mostrarMensaje(
+    mensaje: string,
+    tipo: "exito" | "aviso" = "exito",
+  ): void {
+    const destino = elemento("ase-page-mensaje");
+
+    destino.className = "mb-4 rounded-lg border px-4 py-3 text-sm";
+
+    if (tipo === "exito") {
+      destino.classList.add(
+        "border-emerald-200",
+        "bg-emerald-50",
+        "text-emerald-700",
+      );
+    } else {
+      destino.classList.add(
+        "border-amber-200",
+        "bg-amber-50",
+        "text-amber-800",
+      );
+    }
+
+    destino.textContent = mensaje;
+  }
+
+  function bloquearOperaciones(): void {
+    requiereRecarga = true;
+
+    elemento<HTMLButtonElement>("ase-page-catalogo").disabled = true;
+
+    elemento<HTMLButtonElement>("ase-page-nuevo-servicio").disabled = true;
+
+    elemento<HTMLButtonElement>("ase-page-pago-agrupado").disabled = true;
+
+    mostrarMensaje(
+      "Verifique los registros antes de realizar otra operación.",
+      "aviso",
+    );
+
+    actualizarVista();
+
+    try {
+      const pendiente = obtenerOperacionPendienteAsesor();
+
+      if (pendiente) {
+        elemento("ase-page-recuperacion").classList.remove("hidden");
+
+        texto(
+          "ase-page-recuperacion-detalle",
+          `Existe una operación pendiente de confirmación. Identificador: ${pendiente.operacion.datos.operacion_id}`,
+        );
+      }
+    } catch (error) {
+      console.error("[Operación pendiente]", error);
+    }
+  }
+
+  // =========================================
+  // CARGAR FILTROS
+  // =========================================
+
+  function cargarOpciones(
+    destino: HTMLSelectElement,
+    opciones: readonly {
+      valor: string;
+      etiqueta: string;
+    }[],
+    conservar = true,
+  ): void {
+    const valorAnterior = conservar ? destino.value : "todos";
+
+    destino.replaceChildren();
+
+    const todos = document.createElement("option");
+
+    todos.value = "todos";
+
+    todos.textContent = "Todos";
+
+    destino.appendChild(todos);
+
+    for (const opcion of opciones) {
+      const nodo = document.createElement("option");
+
+      nodo.value = opcion.valor;
+
+      nodo.textContent = opcion.etiqueta;
+
+      destino.appendChild(nodo);
+    }
+
+    destino.value = opciones.some((opcion) => opcion.valor === valorAnterior)
+      ? valorAnterior
+      : "todos";
+  }
+
+  function cargarEscuelas(): void {
+    const facultad = selector("facultad").value;
+
+    const escuelas = catalogos.escuelas.filter(
+      (escuela) => facultad === "todos" || escuela.facultad_id === facultad,
+    );
+
+    cargarOpciones(
+      selector("escuela"),
+      escuelas.map((escuela) => ({
+        valor: escuela.id,
+        etiqueta: escuela.nombre,
+      })),
+    );
+  }
+
+  function cargarFiltros(): void {
+    cargarOpciones(
+      selector("semestre"),
+      catalogos.semestres.map((semestre) => ({
+        valor: semestre.id,
+        etiqueta: semestre.codigo,
+      })),
+    );
+
+    cargarOpciones(
+      selector("facultad"),
+      catalogos.facultades.map((facultad) => ({
+        valor: facultad.id,
+        etiqueta: facultad.nombre,
+      })),
+    );
+
+    cargarEscuelas();
+
+    cargarOpciones(
+      selector("asesor"),
+      catalogos.asesores.map((asesor) => ({
+        valor: asesor.id,
+        etiqueta: asesor.nombre_completo + (asesor.activo ? "" : " (Inactivo)"),
+      })),
+    );
+
+    cargarOpciones(
+      selector("tipo"),
+      Object.entries(ETIQUETAS_TIPO_ASESOR).map(([valor, etiqueta]) => ({
+        valor,
+        etiqueta,
+      })),
+    );
+
+    cargarOpciones(
+      selector("modalidad"),
+      Object.entries(ETIQUETAS_MODALIDAD_ASESORIA).map(([valor, etiqueta]) => ({
+        valor,
+        etiqueta,
+      })),
+    );
+
+    cargarOpciones(
+      selector("administrativo"),
+      ["Pendiente", "En proceso", "Aprobado"].map((valor) => ({
+        valor,
+        etiqueta: valor,
+      })),
+    );
+
+    cargarOpciones(
+      selector("pago"),
+      Object.entries(ETIQUETAS_ESTADO_PAGO).map(([valor, etiqueta]) => ({
+        valor,
+        etiqueta,
+      })),
+    );
+  }
+
+  function obtenerFiltros(): FiltrosAsesores {
+    return {
+      semestre_id: selector("semestre").value,
+
+      facultad_id: selector("facultad").value,
+
+      escuela_id: selector("escuela").value,
+
+      asesor_id: selector("asesor").value,
+
+      tipo_asesor: selector("tipo").value as FiltrosAsesores["tipo_asesor"],
+
+      modalidad: selector("modalidad").value as FiltrosAsesores["modalidad"],
+
+      estado_administrativo: selector("administrativo")
+        .value as FiltrosAsesores["estado_administrativo"],
+
+      estado_pago: selector("pago").value as FiltrosAsesores["estado_pago"],
+
+      busqueda: busqueda.value,
+    };
+  }
+
+  // =========================================
+  // INDICADORES
+  // =========================================
+
+  function renderizarIndicadores(indicadores: IndicadoresAsesores): void {
+    texto("ase-page-monto-total", formatearMoneda(indicadores.monto_total));
+
+    texto(
+      "ase-page-monto-desembolsado",
+      formatearMoneda(indicadores.monto_desembolsado),
+    );
+
+    texto(
+      "ase-page-monto-pendiente",
+      formatearMoneda(indicadores.saldo_pendiente),
+    );
+
+    texto("ase-page-total-asesores", indicadores.total_asesores);
+
+    texto("ase-page-total-facultades", indicadores.total_facultades);
+
+    texto("ase-page-total-escuelas", indicadores.total_escuelas);
+
+    texto("ase-page-total-servicios", indicadores.total_servicios);
+
+    texto("ase-page-total-cursos", indicadores.cantidad_cursos);
+
+    texto("ase-page-total-sesiones", indicadores.cantidad_sesiones);
+
+    texto("ase-page-pago-sin-desembolso", indicadores.servicios_sin_desembolso);
+
+    texto("ase-page-pago-parcial", indicadores.servicios_pago_parcial);
+
+    texto("ase-page-pago-pagado", indicadores.servicios_pagados);
+
+    texto("ase-page-pago-sin-importe", indicadores.servicios_sin_importe);
+  }
+
+  // =========================================
+  // FUNCIONES DE TABLAS
+  // =========================================
+
+  const CLASE_MONEDA = "whitespace-nowrap text-right tabular-nums";
+
+  function agregarCelda(
+    fila: HTMLTableRowElement,
+    valor: string | number,
+    clase = "",
+  ): HTMLTableCellElement {
+    const celda = document.createElement("td");
+
+    celda.className = `px-3 py-3 align-middle ${clase}`;
+
+    celda.textContent = String(valor);
+
+    fila.appendChild(celda);
+
+    return celda;
+  }
+
+  function agregarMoneda(
+    fila: HTMLTableRowElement,
+    valor: string,
+    clase = "",
+  ): void {
+    agregarCelda(fila, formatearMoneda(valor), `${CLASE_MONEDA} ${clase}`);
+  }
+
+  function mostrarTablaVacia(
+    tabla: HTMLTableSectionElement,
+    columnas: number,
+    mensaje: string,
+  ): void {
+    const fila = document.createElement("tr");
+
+    const celda = agregarCelda(
+      fila,
+      mensaje,
+      "py-8 text-center text-slate-500",
+    );
+
+    celda.colSpan = columnas;
+
+    tabla.appendChild(fila);
+  }
+
+  // =========================================
+  // CONSOLIDADO POR ASESOR
+  // =========================================
+
+  function renderizarConsolidado(
+    registros: ConsolidadoAsesor[],
+    indicadores: IndicadoresAsesores,
+  ): void {
+    tablaConsolidado.replaceChildren();
+
+    totalConsolidado.replaceChildren();
+
+    if (registros.length === 0) {
+      mostrarTablaVacia(
+        tablaConsolidado,
+        8,
+        "No existen asesorías para los filtros seleccionados.",
+      );
+
+      return;
+    }
+
+    for (const asesor of registros) {
+      const fila = document.createElement("tr");
+
+      fila.className = "hover:bg-slate-50";
+
+      agregarCelda(fila, asesor.asesor_nombre, "font-medium text-slate-800");
+
+      agregarCelda(fila, ETIQUETAS_TIPO_ASESOR[asesor.tipo_asesor]);
+
+      agregarCelda(fila, asesor.total_servicios, "text-center");
+
+      agregarCelda(fila, asesor.cantidad_cursos, "text-center");
+
+      agregarCelda(fila, asesor.cantidad_sesiones, "text-center");
+
+      agregarMoneda(fila, asesor.monto_total, "font-medium");
+
+      agregarMoneda(fila, asesor.monto_desembolsado, "text-emerald-700");
+
+      agregarMoneda(fila, asesor.saldo_pendiente, "text-amber-700");
+
+      tablaConsolidado.appendChild(fila);
+    }
+
+    const total = document.createElement("tr");
+
+    total.className = "font-semibold";
+
+    agregarCelda(total, "TOTAL");
+
+    agregarCelda(total, "");
+
+    agregarCelda(total, indicadores.total_servicios, "text-center");
+
+    agregarCelda(total, indicadores.cantidad_cursos, "text-center");
+
+    agregarCelda(total, indicadores.cantidad_sesiones, "text-center");
+
+    agregarMoneda(total, indicadores.monto_total);
+
+    agregarMoneda(total, indicadores.monto_desembolsado, "text-emerald-700");
+
+    agregarMoneda(total, indicadores.saldo_pendiente, "text-amber-700");
+
+    totalConsolidado.appendChild(total);
+  }
+
+  // =========================================
+  // ESTADOS ADMINISTRATIVOS Y FINANCIEROS
+  // =========================================
+
+  function agregarEstado(
+    fila: HTMLTableRowElement,
+    etiqueta: string,
+    color: string,
+  ): void {
+    const celda = agregarCelda(fila, "");
+
+    const estado = document.createElement("span");
+
+    estado.className = `whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium ${color}`;
+
+    estado.textContent = etiqueta;
+
+    celda.appendChild(estado);
+  }
+
+  // =========================================
+  // FILA DE SERVICIO
+  // =========================================
+
+  function construirFilaServicio(
+    servicio: ServicioAsesorResumen,
+  ): HTMLTableRowElement {
+    const fila = document.createElement("tr");
+
+    fila.className = "hover:bg-slate-50";
+
+    agregarCelda(fila, servicio.semestre_codigo);
+
+    const celdaAsesor = agregarCelda(
+      fila,
+      servicio.asesor_nombre,
+      "font-medium text-slate-800",
+    );
+
+    const tipoAsesor = document.createElement("p");
+
+    tipoAsesor.className = "mt-1 text-xs font-normal text-slate-500";
+
+    tipoAsesor.textContent =
+      ETIQUETAS_TIPO_ASESOR[servicio.tipo_asesor] +
+      (servicio.asesor_activo ? "" : " · Inactivo");
+
+    celdaAsesor.appendChild(tipoAsesor);
+
+    agregarCelda(fila, servicio.facultad_nombre);
+
+    agregarCelda(fila, servicio.escuela_nombre);
+
+    agregarCelda(fila, ETIQUETAS_MODALIDAD_ASESORIA[servicio.modalidad]);
+
+    agregarCelda(fila, servicio.cantidad, "text-center");
+
+    agregarMoneda(fila, servicio.monto_unitario);
+
+    agregarMoneda(fila, servicio.monto_total, "font-semibold");
+
+    agregarMoneda(fila, servicio.monto_desembolsado, "text-emerald-700");
+
+    agregarMoneda(fila, servicio.saldo_pendiente, "text-amber-700");
+
+    const clasesAdministrativas = {
+      Pendiente: "bg-slate-100 text-slate-600",
+      "En proceso": "bg-amber-50 text-amber-700",
+      Aprobado: "bg-emerald-50 text-emerald-700",
+    };
+
+    agregarEstado(
+      fila,
+      servicio.estado_administrativo,
+      clasesAdministrativas[servicio.estado_administrativo],
+    );
+
+    const clasesPago = {
+      sin_desembolso: "bg-slate-100 text-slate-600",
+      parcial: "bg-amber-50 text-amber-700",
+      pagado: "bg-emerald-50 text-emerald-700",
+      sin_importe: "bg-slate-100 text-slate-500",
+    };
+
+    agregarEstado(
+      fila,
+      ETIQUETAS_ESTADO_PAGO[servicio.estado_pago],
+      clasesPago[servicio.estado_pago],
+    );
+
+    agregarCelda(fila, servicio.descripcion ?? "—", "text-xs text-slate-500");
+
+    // ACCIONES
+
+    const acciones = agregarCelda(fila, "", "text-center");
+
+    const contenedor = document.createElement("div");
+
+    contenedor.className = "flex justify-center gap-2 whitespace-nowrap";
+
+    const gestionar = document.createElement("button");
+
+    gestionar.type = "button";
+
+    gestionar.textContent = "Gestionar";
+
+    gestionar.className =
+      "rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-40";
+
+    gestionar.disabled = requiereRecarga;
+
+    gestionar.addEventListener("click", () => {
+      if (!requiereRecarga) {
+        void modalGestion.abrir(servicio.id);
+      }
+    });
+
+    const pagos = document.createElement("button");
+
+    pagos.type = "button";
+
+    pagos.textContent = "Pagos";
+
+    pagos.className =
+      "rounded-lg border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-40";
+
+    pagos.disabled = requiereRecarga;
+
+    pagos.addEventListener("click", () => {
+      if (!requiereRecarga) {
+        void modalDesembolso.abrir(servicio.id);
+      }
+    });
+
+    contenedor.append(gestionar, pagos);
+
+    acciones.appendChild(contenedor);
+
+    return fila;
+  }
+
+  // =========================================
+  // PAGINACION
+  // =========================================
+
+  function renderizarServicios(registros: ServicioAsesorResumen[]): void {
+    const cantidadPorPagina = Number(tamanoPagina.value);
+
+    const totalPaginas = Math.max(
+      1,
+      Math.ceil(registros.length / cantidadPorPagina),
+    );
+
+    paginaActual = Math.min(Math.max(1, paginaActual), totalPaginas);
+
+    const inicio = (paginaActual - 1) * cantidadPorPagina;
+
+    const fin = Math.min(inicio + cantidadPorPagina, registros.length);
+
+    tablaServicios.replaceChildren();
+
+    if (registros.length === 0) {
+      mostrarTablaVacia(
+        tablaServicios,
+        14,
+        "No existen servicios de asesoría registrados.",
+      );
+    } else {
+      for (const registro of registros.slice(inicio, fin)) {
+        tablaServicios.appendChild(construirFilaServicio(registro));
+      }
+    }
+
+    texto("ase-page-resultados", `${registros.length} servicios encontrados`);
+
+    texto(
+      "ase-page-rango",
+      registros.length === 0
+        ? "Mostrando 0 registros"
+        : `Mostrando ${inicio + 1} a ${fin} de ${registros.length} registros`,
+    );
+
+    texto("ase-page-pagina", `Página ${paginaActual} de ${totalPaginas}`);
+
+    anterior.disabled = paginaActual <= 1;
+
+    siguiente.disabled = paginaActual >= totalPaginas;
+  }
+
+  // =========================================
+  // ACTUALIZAR VISTA GENERAL
+  // =========================================
+
+  function actualizarVista(): void {
+    const resumen = obtenerResumenAsesores(servicios, obtenerFiltros());
+
+    renderizarIndicadores(resumen.indicadores);
+
+    renderizarConsolidado(resumen.consolidado_asesores, resumen.indicadores);
+
+    renderizarServicios(resumen.servicios);
+  }
+
+  // =========================================
+  // ACTUALIZAR CATALOGOS
+  // =========================================
+
+  function actualizarCatalogos(nuevosCatalogos: CatalogosAsesores): void {
+    catalogos = nuevosCatalogos;
+
+    const mapaAsesores = new Map(
+      catalogos.asesores.map((asesor) => [asesor.id, asesor]),
+    );
+
+    // Actualizar nombres y estado activo
+    // de los servicios previamente cargados.
+
+    servicios = servicios.map((servicio) => {
+      const asesor = mapaAsesores.get(servicio.asesor_id);
+
+      if (!asesor) {
+        return servicio;
+      }
+
+      return {
+        ...servicio,
+
+        asesor_nombre: asesor.nombre_completo,
+
+        asesor_activo: asesor.activo,
+
+        tipo_asesor: asesor.tipo_asesor,
+      };
+    });
+
+    cargarFiltros();
+
+    actualizarVista();
+  }
+
+  // =========================================
+  // ACTUALIZAR SERVICIO INDIVIDUAL
+  // =========================================
+
+  function actualizarServicio(servicio: ServicioAsesorResumen): void {
+    const indice = servicios.findIndex(
+      (registro) => registro.id === servicio.id,
+    );
+
+    if (indice >= 0) {
+      servicios[indice] = servicio;
+    } else {
+      servicios.push(servicio);
+    }
+
+    actualizarVista();
+  }
+
+  // =========================================
+  // INTEGRACION DE MODALES
+  // =========================================
+
+  const modalCatalogo = inicializarModalAsesor({
+    alActualizar: actualizarCatalogos,
+
+    alConfirmar: (mensaje) => mostrarMensaje(mensaje),
+
+    alRequerirRecarga: bloquearOperaciones,
+  });
+
+  const modalServicios = inicializarModalServiciosAsesor({
+    alActualizar: (registros) => {
+      servicios = registros;
+
+      actualizarVista();
+    },
+
+    alConfirmar: (mensaje) => mostrarMensaje(mensaje),
+
+    alRequerirRecarga: bloquearOperaciones,
+  });
+
+  const modalGestion = inicializarModalGestionAsesoria({
+    alActualizar: actualizarServicio,
+
+    alConfirmar: (mensaje) => mostrarMensaje(mensaje),
+
+    alRequerirRecarga: bloquearOperaciones,
+  });
+
+  const modalDesembolso = inicializarModalDesembolsoAsesor({
+    alActualizar: actualizarServicio,
+
+    alConfirmar: (mensaje) => mostrarMensaje(mensaje),
+
+    alRequerirRecarga: bloquearOperaciones,
+  });
+
+  const modalDesembolsoAgrupado = inicializarModalDesembolsoAgrupadoAsesor({
+    alActualizar: (registros) => {
+      servicios = registros;
+      actualizarVista();
+    },
+
+    alConfirmar: (mensaje) => mostrarMensaje(mensaje),
+
+    alRequerirRecarga: bloquearOperaciones,
+  });
+
+  // =========================================
+  // ACCIONES PRINCIPALES
+  // =========================================
+
+  elemento("ase-page-catalogo").addEventListener("click", () => {
+    if (!requiereRecarga) {
+      void modalCatalogo.abrir();
+    }
+  });
+
+  elemento("ase-page-nuevo-servicio").addEventListener("click", () => {
+    if (requiereRecarga) {
+      return;
+    }
+
+    const semestre = selector("semestre").value;
+
+    void modalServicios.abrir(semestre === "todos" ? undefined : semestre);
+  });
+
+  elemento("ase-page-pago-agrupado").addEventListener("click", () => {
+    if (requiereRecarga) {
+      return;
+    }
+
+    const semestre = selector("semestre").value;
+
+    const asesor = selector("asesor").value;
+
+    void modalDesembolsoAgrupado.abrir(
+      semestre === "todos" ? undefined : semestre,
+
+      asesor === "todos" ? undefined : asesor,
+    );
+  });
+
+  // =========================================
+  // EVENTOS DE FILTROS
+  // =========================================
+
+  for (const nombre of [
+    "semestre",
+    "facultad",
+    "escuela",
+    "asesor",
+    "tipo",
+    "modalidad",
+    "administrativo",
+    "pago",
+  ]) {
+    selector(nombre).addEventListener("change", () => {
+      if (nombre === "facultad") {
+        cargarEscuelas();
+      }
+
+      paginaActual = 1;
+
+      actualizarVista();
+    });
+  }
+
+  busqueda.addEventListener("input", () => {
+    paginaActual = 1;
+
+    actualizarVista();
+  });
+
+  elemento("ase-page-limpiar").addEventListener("click", () => {
+    for (const nombre of [
+      "semestre",
+      "facultad",
+      "escuela",
+      "asesor",
+      "tipo",
+      "modalidad",
+      "administrativo",
+      "pago",
+    ]) {
+      selector(nombre).value = "todos";
+    }
+
+    busqueda.value = "";
+
+    cargarEscuelas();
+
+    paginaActual = 1;
+
+    actualizarVista();
+  });
+
+  // =========================================
+  // EVENTOS DE PAGINACION
+  // =========================================
+
+  tamanoPagina.addEventListener("change", () => {
+    paginaActual = 1;
+
+    actualizarVista();
+  });
+
+  anterior.addEventListener("click", () => {
+    paginaActual--;
+
+    actualizarVista();
+  });
+
+  siguiente.addEventListener("click", () => {
+    paginaActual++;
+
+    actualizarVista();
+  });
+
+  // =========================================
+  // RECUPERACION DE OPERACIONES PENDIENTES
+  // =========================================
+
+  function verificarOperacionPendiente(): void {
+    const seccion = elemento("ase-page-recuperacion");
+
+    const boton = elemento<HTMLButtonElement>("ase-page-recuperar");
+
+    try {
+      const registro = obtenerOperacionPendienteAsesor();
+
+      seccion.classList.toggle("hidden", registro === null);
+
+      if (!registro) {
+        return;
+      }
+
+      bloquearOperaciones();
+
+      const etiquetas = {
+        crear_servicios_masivo: "Registro múltiple de asesorías",
+
+        registrar_desembolso: "Desembolso individual",
+
+        registrar_desembolso_agrupado: "Desembolso agrupado",
+      };
+
+      const fechaRegistro = new Date(registro.fecha_registro).toLocaleString(
+        "es-PE",
+        {
+          timeZone: "America/Lima",
+        },
+      );
+
+      texto(
+        "ase-page-recuperacion-detalle",
+        `${etiquetas[registro.operacion.accion]} pendiente desde ${fechaRegistro}. Recupere la operación original antes de realizar nuevos registros.`,
+      );
+    } catch (error) {
+      bloquearOperaciones();
+
+      seccion.classList.remove("hidden");
+
+      boton.disabled = true;
+
+      elemento<HTMLButtonElement>("ase-page-cancelar-operacion").disabled =
+        true;
+
+      texto(
+        "ase-page-recuperacion-detalle",
+        "No se pudo interpretar la operación pendiente. Verifique los registros antes de continuar.",
+      );
+
+      console.error("[Recuperación de asesores]", error);
+    }
+  }
+
+  elemento<HTMLButtonElement>("ase-page-recuperar").addEventListener(
+    "click",
+    async () => {
+      const boton = elemento<HTMLButtonElement>("ase-page-recuperar");
+
+      const botonCancelar = elemento<HTMLButtonElement>(
+        "ase-page-cancelar-operacion",
+      );
+
+      if (boton.disabled || botonCancelar.disabled) {
+        return;
+      }
+
+      boton.disabled = true;
+      botonCancelar.disabled = true;
+
+      boton.textContent = "Verificando operación...";
+
+      try {
+        const registro = obtenerOperacionPendienteAsesor();
+
+        if (!registro) {
+          window.location.reload();
+          return;
+        }
+
+        const resultado = await recuperarOperacionPendienteAsesor();
+
+        if (!resultado?.ok) {
+          throw new Error("No se pudo confirmar la operación.");
+        }
+
+        const registros = await consultarServiciosAsesores();
+
+        servicios = registros;
+
+        actualizarVista();
+
+        limpiarOperacionPendienteAsesor(registro.operacion.datos.operacion_id);
+
+        window.location.reload();
+      } catch (error) {
+        const mensaje =
+          error instanceof Error
+            ? error.message
+            : "No se pudo recuperar la operación.";
+
+        texto(
+          "ase-page-recuperacion-detalle",
+          `${mensaje} La operación original permanece almacenada.`,
+        );
+      } finally {
+        boton.disabled = false;
+        botonCancelar.disabled = false;
+
+        boton.textContent = "Recuperar operación";
+      }
+    },
+  );
+
+  // =========================================
+  // CANCELACION DE OPERACIONES PENDIENTES
+  // =========================================
+
+  elemento<HTMLButtonElement>("ase-page-cancelar-operacion").addEventListener(
+    "click",
+    async () => {
+      const botonCancelar = elemento<HTMLButtonElement>(
+        "ase-page-cancelar-operacion",
+      );
+
+      const botonRecuperar = elemento<HTMLButtonElement>("ase-page-recuperar");
+
+      if (botonCancelar.disabled || botonRecuperar.disabled) {
+        return;
+      }
+
+      const confirmado = window.confirm(
+        "Se verificará si la operación fue registrada. " +
+          "Si todavía no existe, será cancelada definitivamente. " +
+          "Los desembolsos y asesorías registrados no serán eliminados. " +
+          "¿Desea continuar?",
+      );
+
+      if (!confirmado) {
+        return;
+      }
+
+      botonCancelar.disabled = true;
+      botonRecuperar.disabled = true;
+
+      botonCancelar.textContent = "Verificando cancelación...";
+
+      try {
+        const registro = obtenerOperacionPendienteAsesor();
+
+        if (!registro) {
+          window.location.reload();
+          return;
+        }
+
+        const operacionId = registro.operacion.datos.operacion_id;
+
+        const resolucion = await cancelarOperacionPendienteAsesor(operacionId);
+
+        if (resolucion.estado === "registrada") {
+          texto(
+            "ase-page-recuperacion-detalle",
+            "La operación ya fue registrada. No puede cancelarse. " +
+              "Utilice Recuperar operación para confirmar los datos.",
+          );
+
+          return;
+        }
+
+        if (resolucion.estado !== "cancelada") {
+          throw new Error("No se pudo confirmar la cancelación.");
+        }
+
+        limpiarOperacionPendienteAsesor(operacionId);
+
+        window.alert(
+          "La operación fue cancelada definitivamente. " +
+            "Puede realizar un nuevo registro.",
+        );
+
+        window.location.reload();
+      } catch (error) {
+        const mensaje =
+          error instanceof Error
+            ? error.message
+            : "No se pudo cancelar la operación.";
+
+        texto(
+          "ase-page-recuperacion-detalle",
+          `${mensaje} La operación pendiente no ha sido liberada.`,
+        );
+      } finally {
+        botonCancelar.disabled = false;
+        botonRecuperar.disabled = false;
+
+        botonCancelar.textContent = "Cancelar operación pendiente";
+      }
+    },
+  );
+
+  // =========================================
+  // INICIALIZACION
+  // =========================================
+
+  cargarFiltros();
+
+  if (catalogos.semestres.length > 0) {
+    selector("semestre").value = catalogos.semestres[0].id;
+  }
+
+  actualizarVista();
+
+  verificarOperacionPendiente();
+</script>

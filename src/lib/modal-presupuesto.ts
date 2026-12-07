@@ -411,6 +411,17 @@ export function inicializarModalPresupuesto(
 
     texto("pre-monto-desembolsado", moneda(detalle.desembolsado_docentes));
 
+    // INFORMACION ECONOMICA DE ASESORES
+
+    texto("pre-monto-asesores-reconocido", moneda(detalle.pago_asesores));
+
+    texto(
+      "pre-monto-asesores-desembolsado",
+      moneda(detalle.desembolsado_asesores),
+    );
+
+    texto("pre-monto-asesores-pendiente", moneda(detalle.pendiente_asesores));
+
     texto("pre-monto-gasto", moneda(detalle.gasto_proyecto));
 
     texto("pre-monto-saldo", moneda(detalle.saldo_presupuestario));

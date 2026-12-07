@@ -419,6 +419,14 @@ export function calcularPresupuestoAnual(
       semestres.map((semestre) => semestre.pendiente_docentes),
     ),
 
+    desembolsado_asesores: sumarImportesPresupuestarios(
+      semestres.map((semestre) => semestre.desembolsado_asesores),
+    ),
+
+    pendiente_asesores: sumarImportesPresupuestarios(
+      semestres.map((semestre) => semestre.pendiente_asesores),
+    ),
+
     semestres,
   };
 }

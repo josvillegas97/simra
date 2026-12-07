@@ -1,0 +1,352 @@
+<dialog
+  id="modal-gestion-asesoria"
+  aria-labelledby="asg-titulo"
+  class="m-auto w-[95%] max-w-6xl rounded-xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/50"
+>
+  <div class="flex max-h-[90vh] flex-col">
+    <header class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+      <div>
+        <h2 id="asg-titulo" class="text-lg font-semibold text-slate-800">
+          Gestión económica de asesoría
+        </h2>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Modificación de condiciones económicas e historial del servicio.
+        </p>
+      </div>
+
+      <button
+        id="asg-cerrar"
+        type="button"
+        aria-label="Cerrar"
+        class="rounded-lg px-3 py-2 text-xl text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+      >
+        &times;
+      </button>
+    </header>
+
+    <div class="overflow-y-auto p-6">
+      <div
+        id="asg-mensaje"
+        role="status"
+        aria-live="polite"
+        class="mb-4 hidden rounded-lg border px-4 py-3 text-sm"
+      ></div>
+
+      <div
+        id="asg-cargando"
+        class="hidden py-10 text-center text-sm text-slate-500"
+      >
+        Consultando información de la asesoría...
+      </div>
+
+      <div id="asg-contenido" class="hidden space-y-6">
+        <!-- INFORMACION INSTITUCIONAL -->
+
+        <section class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <div class="grid grid-cols-2 gap-4 md:grid-cols-3">
+            {[
+              { id: "asesor", titulo: "Asesor" },
+              { id: "tipo", titulo: "Tipo de asesor" },
+              { id: "semestre", titulo: "Semestre" },
+              { id: "facultad", titulo: "Facultad" },
+              { id: "escuela", titulo: "Escuela profesional" },
+              { id: "estado-pago", titulo: "Estado de pago" },
+            ].map((campo) => (
+              <div>
+                <p class="text-xs text-slate-500">{campo.titulo}</p>
+
+                <p
+                  id={`asg-info-${campo.id}`}
+                  class="mt-1 text-sm font-medium text-slate-800"
+                >
+                  —
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <!-- INDICADORES ECONOMICOS -->
+
+        <section class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[
+            {
+              id: "total",
+              titulo: "Importe reconocido",
+              clase: "text-blue-700",
+            },
+            {
+              id: "desembolsado",
+              titulo: "Total desembolsado",
+              clase: "text-emerald-700",
+            },
+            {
+              id: "pendiente",
+              titulo: "Saldo pendiente",
+              clase: "text-amber-700",
+            },
+          ].map((indicador) => (
+            <article class="rounded-lg border border-slate-200 p-4">
+              <p class="text-xs text-slate-500">{indicador.titulo}</p>
+
+              <p
+                id={`asg-monto-${indicador.id}`}
+                class={`mt-2 text-xl font-semibold ${indicador.clase}`}
+              >
+                —
+              </p>
+            </article>
+          ))}
+        </section>
+
+        <!-- FORMULARIO -->
+
+        <section class="rounded-lg border border-slate-200 p-4">
+          <h3 class="mb-4 text-sm font-semibold text-slate-700">
+            Condiciones del servicio
+          </h3>
+
+          <form id="asg-formulario" class="space-y-4">
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label
+                  for="asg-modalidad"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Modalidad
+                </label>
+
+                <select
+                  id="asg-modalidad"
+                  required
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                >
+                  <option value="curso">Curso</option>
+                  <option value="sesion">Sesión</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  for="asg-cantidad"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Cantidad
+                </label>
+
+                <input
+                  id="asg-cantidad"
+                  type="number"
+                  min="1"
+                  max="2147483647"
+                  step="1"
+                  required
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  for="asg-tarifa"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Tarifa unitaria (S/)
+                </label>
+
+                <input
+                  id="asg-tarifa"
+                  type="text"
+                  inputmode="decimal"
+                  required
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  for="asg-estado"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Estado administrativo
+                </label>
+
+                <select
+                  id="asg-estado"
+                  required
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="Pendiente">Pendiente</option>
+                  <option value="En proceso">En proceso</option>
+                  <option value="Aprobado">Aprobado</option>
+                </select>
+              </div>
+            </div>
+
+            <p id="asg-aviso-modalidad" class="hidden text-xs text-amber-700">
+              La modalidad no puede modificarse porque este servicio ya tiene
+              desembolsos.
+            </p>
+
+            <div>
+              <label
+                for="asg-descripcion"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Descripción del servicio
+              </label>
+
+              <textarea
+                id="asg-descripcion"
+                rows="2"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              ></textarea>
+            </div>
+
+            <div>
+              <label
+                for="asg-observacion"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Observación vigente
+              </label>
+
+              <textarea
+                id="asg-observacion"
+                rows="2"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              ></textarea>
+            </div>
+
+            <div id="asg-campo-justificacion" class="hidden">
+              <label
+                for="asg-justificacion"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Justificación del nuevo ajuste
+              </label>
+
+              <textarea
+                id="asg-justificacion"
+                rows="3"
+                placeholder="Explique el motivo de la modificación económica."
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              ></textarea>
+
+              <p class="mt-1 text-xs text-slate-500">
+                Obligatoria cuando cambia la cantidad, modalidad o tarifa. La
+                observación anterior se conservará en el historial económico.
+              </p>
+            </div>
+
+            <!-- PREVISUALIZACION -->
+
+            <section class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <h4 class="mb-3 text-sm font-semibold text-slate-700">
+                Previsualización del ajuste
+              </h4>
+
+              <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {[
+                  { id: "anterior", titulo: "Importe anterior" },
+                  { id: "nuevo", titulo: "Nuevo importe" },
+                  { id: "variacion", titulo: "Variación" },
+                  { id: "pendiente", titulo: "Nuevo saldo pendiente" },
+                ].map((campo) => (
+                  <div>
+                    <p class="text-xs text-slate-500">{campo.titulo}</p>
+
+                    <p
+                      id={`asg-preview-${campo.id}`}
+                      class="mt-1 font-semibold text-slate-800"
+                    >
+                      —
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <p
+                id="asg-preview-error"
+                role="status"
+                class="mt-3 hidden text-xs text-red-600"
+              ></p>
+            </section>
+
+            <div class="flex flex-wrap justify-end gap-2">
+              <button
+                id="asg-restablecer"
+                type="button"
+                class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Restablecer
+              </button>
+
+              <button
+                id="asg-guardar"
+                type="submit"
+                disabled
+                class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Guardar cambios
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- HISTORIAL ECONOMICO -->
+
+        <section class="rounded-lg border border-slate-200 p-4">
+          <div class="mb-4 flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-slate-700">
+              Historial de modificaciones económicas
+            </h3>
+
+            <span
+              id="asg-total-historial"
+              class="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600"
+            >
+              0 registros
+            </span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-300 text-left text-sm">
+              <thead class="bg-slate-100 text-xs text-slate-600">
+                <tr>
+                  <th class="px-3 py-3">Fecha</th>
+                  <th class="px-3 py-3">Operación</th>
+                  <th class="px-3 py-3">Condiciones anteriores</th>
+                  <th class="px-3 py-3">Nuevas condiciones</th>
+                  <th class="px-3 py-3 text-right">Monto anterior</th>
+                  <th class="px-3 py-3 text-right">Monto nuevo</th>
+                  <th class="px-3 py-3 text-right">Variación</th>
+                  <th class="px-3 py-3">Justificación</th>
+                </tr>
+              </thead>
+
+              <tbody
+                id="asg-tabla-historial"
+                class="divide-y divide-slate-100"
+              ></tbody>
+            </table>
+          </div>
+
+          <p class="mt-3 text-xs text-slate-500">
+            El historial económico es permanente y de solo lectura.
+          </p>
+        </section>
+      </div>
+    </div>
+
+    <footer class="flex justify-end border-t border-slate-200 px-6 py-4">
+      <button
+        id="asg-cerrar-footer"
+        type="button"
+        class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+      >
+        Cerrar
+      </button>
+    </footer>
+  </div>
+</dialog>

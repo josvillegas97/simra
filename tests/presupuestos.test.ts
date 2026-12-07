@@ -329,6 +329,10 @@ function crearSemestre(
 
     pendiente_docentes: docentes,
 
+    desembolsado_asesores: "0.00",
+
+    pendiente_asesores: asesores ?? "0.00",
+
     observacion: null,
   };
 }
@@ -507,4 +511,104 @@ test("40. Rechaza estructuras de entrada invalidas", () => {
       /DATOS_PRESUPUESTO_INVALIDOS/,
     );
   }
+});
+
+// =============================================
+// INTEGRACION PRESUPUESTARIA DE ASESORES
+// =============================================
+
+test("41. Consolida importes reconocidos de asesores", () => {
+  const primero = crearSemestre(
+    "semestre-1",
+    "2090-1",
+    "10000.00",
+    "500.00",
+    "3200.00",
+  );
+
+  const segundo = crearSemestre(
+    "semestre-2",
+    "2090-2",
+    "10000.00",
+    "240.00",
+    "4800.00",
+  );
+
+  const resultado = calcularPresupuestoAnual(2090, [primero, segundo]);
+
+  assert.equal(resultado.pago_asesores, "8000.00");
+  assert.equal(resultado.gasto_proyecto, "8740.00");
+  assert.equal(resultado.saldo_presupuestario, "11260.00");
+});
+
+test("42. Consolida desembolsos y pendientes de asesores", () => {
+  const primero = {
+    ...crearSemestre("semestre-1", "2090-1", "10000.00", "500.00", "3200.00"),
+    desembolsado_asesores: "2000.00",
+    pendiente_asesores: "1200.00",
+  };
+
+  const segundo = {
+    ...crearSemestre("semestre-2", "2090-2", "10000.00", "240.00", "4800.00"),
+    desembolsado_asesores: "3000.00",
+    pendiente_asesores: "1800.00",
+  };
+
+  const resultado = calcularPresupuestoAnual(2090, [primero, segundo]);
+
+  assert.equal(resultado.pago_asesores, "8000.00");
+  assert.equal(resultado.desembolsado_asesores, "5000.00");
+  assert.equal(resultado.pendiente_asesores, "3000.00");
+});
+
+test("43. No duplica desembolsos en el gasto del proyecto", () => {
+  const semestre = {
+    ...crearSemestre("semestre-1", "2090-1", "10000.00", "500.00", "3200.00"),
+    desembolsado_asesores: "2000.00",
+    pendiente_asesores: "1200.00",
+  };
+
+  const resultado = calcularPresupuestoAnual(2090, [semestre]);
+
+  assert.equal(resultado.gasto_proyecto, "3700.00");
+  assert.equal(resultado.saldo_presupuestario, "6300.00");
+});
+
+test("44. Excluye asesorias de otros anios", () => {
+  const primero = crearSemestre(
+    "semestre-1",
+    "2090-1",
+    "10000.00",
+    "500.00",
+    "3200.00",
+  );
+
+  const otro = crearSemestre(
+    "otro-semestre",
+    "2091-1",
+    "10000.00",
+    "500.00",
+    "4800.00",
+  );
+
+  const resultado = calcularPresupuestoAnual(2090, [primero, otro]);
+
+  assert.equal(resultado.pago_asesores, "3200.00");
+  assert.equal(resultado.pendiente_asesores, "3200.00");
+});
+
+test("45. Integra asesores sin determinar gastos desconocidos", () => {
+  const resultado = calcularPresupuesto({
+    monto_asignado: "10000.00",
+    pago_docentes: "500.00",
+    pago_asesores: "3200.00",
+    trabajos_extras: null,
+    disenadores_externos: null,
+  });
+
+  assert.equal(resultado.gasto_conocido, "3700.00");
+  assert.equal(resultado.gasto_proyecto, null);
+  assert.equal(resultado.saldo_presupuestario, null);
+  assert.equal(resultado.integracion_completa, false);
+  assert.equal(resultado.estado, "pendiente_integracion");
 });

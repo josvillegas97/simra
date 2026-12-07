@@ -125,6 +125,9 @@ export interface PresupuestoSemestral
 
   pendiente_docentes: string;
 
+  desembolsado_asesores: string;
+  pendiente_asesores: string;
+
   observacion: string | null;
 }
 
@@ -151,6 +154,9 @@ export interface PresupuestoAnual
   desembolsado_docentes: string;
 
   pendiente_docentes: string;
+
+  desembolsado_asesores: string;
+  pendiente_asesores: string;
 
   semestres: PresupuestoSemestral[];
 }

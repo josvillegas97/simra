@@ -1,0 +1,308 @@
+<dialog
+  id="modal-desembolso-agrupado-asesor"
+  aria-labelledby="apa-titulo"
+  class="m-auto w-[95%] max-w-7xl rounded-xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/50"
+>
+  <div class="flex max-h-[90vh] flex-col">
+    <header class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+      <div>
+        <h2 id="apa-titulo" class="text-lg font-semibold text-slate-800">
+          Desembolso agrupado de asesorías
+        </h2>
+        <p class="mt-1 text-sm text-slate-500">
+          Distribución de un comprobante entre varios servicios del mismo
+          asesor.
+        </p>
+      </div>
+      <button
+        id="apa-cerrar"
+        type="button"
+        aria-label="Cerrar"
+        class="rounded-lg px-3 py-2 text-xl text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+      >
+        &times;
+      </button>
+    </header>
+
+    <div class="overflow-y-auto p-6">
+      <div
+        id="apa-mensaje"
+        role="status"
+        aria-live="polite"
+        class="mb-4 hidden rounded-lg border px-4 py-3 text-sm"
+      ></div>
+
+      <div
+        id="apa-cargando"
+        class="hidden py-10 text-center text-sm text-slate-500"
+      >
+        Consultando servicios pendientes...
+      </div>
+
+      <form id="apa-formulario" class="hidden space-y-6">
+        <!-- INFORMACION GENERAL -->
+
+        <section class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h3 class="mb-4 text-sm font-semibold text-slate-700">
+            Información del asesor
+          </h3>
+
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div>
+              <label
+                for="apa-semestre"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Semestre académico
+              </label>
+              <select
+                id="apa-semestre"
+                required
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              ></select>
+            </div>
+            <div>
+              <label
+                for="apa-asesor"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Asesor
+              </label>
+              <select
+                id="apa-asesor"
+                required
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              ></select>
+            </div>
+          </div>
+        </section>
+
+        <!-- INDICADORES ECONOMICOS -->
+
+        <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            {
+              id: "reconocido",
+              titulo: "Importe reconocido",
+              clase: "text-blue-700",
+            },
+            {
+              id: "desembolsado",
+              titulo: "Desembolsado",
+              clase: "text-emerald-700",
+            },
+            {
+              id: "pendiente",
+              titulo: "Saldo pendiente",
+              clase: "text-amber-700",
+            },
+            {
+              id: "servicios",
+              titulo: "Servicios pendientes",
+              clase: "text-slate-800",
+            },
+          ].map((indicador) => (
+            <article class="rounded-lg border border-slate-200 p-4">
+              <p class="text-xs text-slate-500">{indicador.titulo}</p>
+              <p
+                id={`apa-total-${indicador.id}`}
+                class={`mt-2 text-xl font-semibold ${indicador.clase}`}
+              >
+                —
+              </p>
+            </article>
+          ))}
+        </section>
+
+        <!-- DATOS DEL COMPROBANTE -->
+
+        <section class="rounded-lg border border-slate-200 p-4">
+          <h3 class="mb-4 text-sm font-semibold text-slate-700">
+            Datos del desembolso
+          </h3>
+
+          <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div>
+              <label
+                for="apa-fecha"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Fecha del desembolso
+              </label>
+              <input
+                id="apa-fecha"
+                type="date"
+                required
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label
+                for="apa-monto"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Importe del comprobante (S/)
+              </label>
+              <input
+                id="apa-monto"
+                type="text"
+                inputmode="decimal"
+                required
+                placeholder="0.00"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label
+                for="apa-referencia"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Referencia del comprobante
+              </label>
+              <input
+                id="apa-referencia"
+                type="text"
+                placeholder="Número de operación"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div class="mt-4">
+            <label
+              for="apa-observacion"
+              class="mb-1 block text-sm font-medium text-slate-700"
+            >
+              Observación
+            </label>
+            <textarea
+              id="apa-observacion"
+              rows="2"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            ></textarea>
+          </div>
+        </section>
+
+        <!-- DISTRIBUCION DEL PAGO -->
+
+        <section class="rounded-lg border border-slate-200 p-4">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-semibold text-slate-700">
+                Distribución del desembolso
+              </h3>
+              <p class="mt-1 text-xs text-slate-500">
+                Seleccione los servicios e indique cuánto corresponde a cada
+                uno.
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button
+                id="apa-pagar-todo"
+                type="button"
+                class="rounded-lg border border-emerald-200 px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+              >
+                Pagar todos los saldos
+              </button>
+              <button
+                id="apa-limpiar"
+                type="button"
+                class="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Limpiar distribución
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-275 text-left text-sm">
+              <thead class="bg-slate-100 text-xs text-slate-600">
+                <tr>
+                  <th class="px-3 py-3">Seleccionar</th>
+                  <th class="px-3 py-3">Facultad</th>
+                  <th class="px-3 py-3">Escuela profesional</th>
+                  <th class="px-3 py-3">Modalidad</th>
+                  <th class="px-3 py-3 text-center">Cantidad</th>
+                  <th class="px-3 py-3 text-right">Importe total</th>
+                  <th class="px-3 py-3 text-right">Saldo pendiente</th>
+                  <th class="px-3 py-3">Desembolso (S/)</th>
+                  <th class="px-3 py-3 text-right">Saldo resultante</th>
+                </tr>
+              </thead>
+              <tbody
+                id="apa-tabla-servicios"
+                class="divide-y divide-slate-100"
+              ></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- PREVISUALIZACION -->
+
+        <section class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <h3 class="mb-4 text-sm font-semibold text-slate-700">
+            Resumen de la distribución
+          </h3>
+
+          <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {[
+              { id: "comprobante", titulo: "Importe del comprobante" },
+              { id: "distribuido", titulo: "Importe distribuido" },
+              { id: "diferencia", titulo: "Por distribuir" },
+              { id: "saldo", titulo: "Saldo pendiente resultante" },
+            ].map((campo) => (
+              <div>
+                <p class="text-xs text-slate-500">{campo.titulo}</p>
+                <p
+                  id={`apa-preview-${campo.id}`}
+                  class="mt-1 text-lg font-semibold text-slate-800"
+                >
+                  —
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <p
+            id="apa-preview-error"
+            role="status"
+            class="mt-3 hidden text-sm text-red-600"
+          ></p>
+        </section>
+
+        <!-- CONFIRMACION -->
+
+        <section class="rounded-lg border border-slate-200 p-4">
+          <label class="flex items-start gap-3">
+            <input id="apa-confirmar" type="checkbox" class="mt-1 h-4 w-4" />
+            <span class="text-sm text-slate-700">
+              Confirmo que el desembolso fue efectivamente realizado y que la
+              distribución corresponde a los servicios seleccionados.
+            </span>
+          </label>
+        </section>
+
+        <div class="flex justify-end">
+          <button
+            id="apa-guardar"
+            type="submit"
+            disabled
+            class="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Registrar desembolso agrupado
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <footer class="flex justify-end border-t border-slate-200 px-6 py-4">
+      <button
+        id="apa-cerrar-footer"
+        type="button"
+        class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+      >
+        Cerrar
+      </button>
+    </footer>
+  </div>
+</dialog>

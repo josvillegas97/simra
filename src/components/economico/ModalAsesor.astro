@@ -1,0 +1,361 @@
+<dialog
+  id="modal-asesor"
+  aria-labelledby="ase-titulo-modal"
+  class="m-auto w-[95%] max-w-5xl rounded-xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/50"
+>
+  <div class="flex max-h-[90vh] flex-col">
+    <!-- ENCABEZADO -->
+
+    <header class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+      <div>
+        <h2 id="ase-titulo-modal" class="text-lg font-semibold text-slate-800">
+          Catálogo de asesores
+        </h2>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Gestión de docentes asesores, personas y empresas externas.
+        </p>
+      </div>
+
+      <button
+        id="ase-cerrar"
+        type="button"
+        aria-label="Cerrar"
+        class="rounded-lg px-3 py-2 text-xl text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+      >
+        &times;
+      </button>
+    </header>
+
+    <div class="overflow-y-auto p-6">
+      <!-- MENSAJES -->
+
+      <div
+        id="ase-mensaje"
+        role="status"
+        aria-live="polite"
+        class="mb-4 hidden rounded-lg border px-4 py-3 text-sm"
+      ></div>
+
+      <div
+        id="ase-cargando"
+        class="hidden py-8 text-center text-sm text-slate-500"
+      >
+        Consultando información de asesores...
+      </div>
+
+      <div id="ase-contenido" class="space-y-6">
+        <!-- INDICADORES DEL CATALOGO -->
+
+        <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            {
+              id: "total",
+              titulo: "Total asesores",
+            },
+            {
+              id: "docentes",
+              titulo: "Docentes registrados",
+            },
+            {
+              id: "externos",
+              titulo: "Personas externas",
+            },
+            {
+              id: "empresas",
+              titulo: "Empresas externas",
+            },
+          ].map((indicador) => (
+            <article class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs text-slate-500">{indicador.titulo}</p>
+
+              <p
+                id={`ase-total-${indicador.id}`}
+                class="mt-2 text-xl font-semibold text-slate-800"
+              >
+                0
+              </p>
+            </article>
+          ))}
+        </section>
+
+        <!-- FORMULARIO -->
+
+        <section class="rounded-lg border border-slate-200 p-4">
+          <h3
+            id="ase-titulo-formulario"
+            class="mb-4 text-sm font-semibold text-slate-700"
+          >
+            Registrar nuevo asesor
+          </h3>
+
+          <form id="ase-formulario" class="space-y-4">
+            <!-- IDENTIFICADORES -->
+
+            <input id="ase-id" type="hidden" />
+
+            <input id="ase-version" type="hidden" />
+
+            <!-- TIPO DE ASESOR -->
+
+            <div>
+              <label
+                for="ase-tipo"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Tipo de asesor
+              </label>
+
+              <select
+                id="ase-tipo"
+                required
+                class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+              >
+                <option value="docente">Docente registrado</option>
+
+                <option value="persona_externa">Persona externa</option>
+
+                <option value="empresa_externa">Empresa externa</option>
+              </select>
+            </div>
+
+            <!-- DOCENTE REGISTRADO -->
+
+            <section id="ase-campo-docente" class="space-y-3">
+              <div>
+                <label
+                  for="ase-buscar-docente"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Buscar docente
+                </label>
+
+                <input
+                  id="ase-buscar-docente"
+                  type="search"
+                  placeholder="Buscar por nombres o apellidos..."
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  for="ase-docente-id"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Seleccionar docente
+                </label>
+
+                <select
+                  id="ase-docente-id"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                >
+                  <option value="">Seleccione un docente</option>
+                </select>
+
+                <p
+                  id="ase-docentes-disponibles"
+                  class="mt-1 text-xs text-slate-500"
+                ></p>
+              </div>
+
+              <p class="rounded-lg bg-blue-50 p-3 text-xs text-blue-700">
+                Los datos personales se obtendrán del catálogo institucional de
+                docentes. No será necesario volver a registrarlos.
+              </p>
+            </section>
+
+            <!-- PERSONA EXTERNA -->
+
+            <section
+              id="ase-campo-persona"
+              class="hidden grid-cols-1 gap-4 md:grid-cols-2"
+            >
+              <div>
+                <label
+                  for="ase-nombres"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Nombres
+                </label>
+
+                <input
+                  id="ase-nombres"
+                  type="text"
+                  placeholder="Nombres del asesor"
+                  disabled
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  for="ase-apellidos"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Apellidos
+                </label>
+
+                <input
+                  id="ase-apellidos"
+                  type="text"
+                  placeholder="Apellidos del asesor"
+                  disabled
+                  class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+            </section>
+
+            <!-- EMPRESA EXTERNA -->
+
+            <section id="ase-campo-empresa" class="hidden">
+              <label
+                for="ase-razon-social"
+                class="mb-1 block text-sm font-medium text-slate-700"
+              >
+                Razón social o nombre empresarial
+              </label>
+
+              <input
+                id="ase-razon-social"
+                type="text"
+                placeholder="Nombre de la empresa"
+                disabled
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </section>
+
+            <!-- ESTADO -->
+
+            <section
+              id="ase-campo-estado"
+              class="hidden rounded-lg border border-slate-200 bg-slate-50 p-3"
+            >
+              <label class="flex items-start gap-3">
+                <input
+                  id="ase-activo"
+                  type="checkbox"
+                  checked
+                  class="mt-1 h-4 w-4"
+                />
+
+                <span>
+                  <span class="block text-sm font-medium text-slate-700">
+                    Asesor activo
+                  </span>
+
+                  <span class="mt-1 block text-xs text-slate-500">
+                    Los asesores inactivos conservarán su historial, pero no
+                    podrán recibir nuevas asignaciones.
+                  </span>
+                </span>
+              </label>
+            </section>
+
+            <!-- ACCIONES -->
+
+            <div class="flex flex-wrap justify-end gap-2">
+              <button
+                id="ase-restablecer"
+                type="button"
+                class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Nuevo asesor
+              </button>
+
+              <button
+                id="ase-guardar"
+                type="submit"
+                disabled
+                class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Registrar asesor
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- LISTADO DE ASESORES -->
+
+        <section class="rounded-lg border border-slate-200 p-4">
+          <h3 class="mb-4 text-sm font-semibold text-slate-700">
+            Asesores registrados
+          </h3>
+
+          <!-- FILTROS -->
+
+          <div class="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <input
+              id="ase-filtro-busqueda"
+              type="search"
+              placeholder="Buscar asesor..."
+              aria-label="Buscar asesor"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+
+            <select
+              id="ase-filtro-tipo"
+              aria-label="Filtrar tipo de asesor"
+              class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="todos">Todos los tipos</option>
+
+              <option value="docente">Docentes registrados</option>
+
+              <option value="persona_externa">Personas externas</option>
+
+              <option value="empresa_externa">Empresas externas</option>
+            </select>
+
+            <select
+              id="ase-filtro-estado"
+              aria-label="Filtrar estado del asesor"
+              class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="todos">Todos los estados</option>
+
+              <option value="activo">Activos</option>
+
+              <option value="inactivo">Inactivos</option>
+            </select>
+          </div>
+
+          <div class="mb-3 text-xs text-slate-500">
+            <span id="ase-total-resultados">0</span>
+            asesores encontrados
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-162.5 text-left text-sm">
+              <thead class="bg-slate-100 text-xs text-slate-600">
+                <tr>
+                  <th class="px-3 py-3">Asesor</th>
+
+                  <th class="px-3 py-3">Tipo</th>
+
+                  <th class="px-3 py-3">Estado</th>
+
+                  <th class="px-3 py-3 text-center">Acciones</th>
+                </tr>
+              </thead>
+
+              <tbody id="ase-tabla" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- PIE DEL MODAL -->
+
+    <footer class="flex justify-end border-t border-slate-200 px-6 py-4">
+      <button
+        id="ase-cerrar-footer"
+        type="button"
+        class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+      >
+        Cerrar
+      </button>
+    </footer>
+  </div>
+</dialog>

@@ -1,0 +1,237 @@
+<dialog
+  id="modal-servicios-asesor"
+  aria-labelledby="asa-titulo-modal"
+  class="m-auto w-[95%] max-w-7xl rounded-xl border border-slate-200 bg-white p-0 shadow-xl backdrop:bg-slate-900/50"
+>
+  <div class="flex max-h-[90vh] flex-col">
+    <header class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+      <div>
+        <h2 id="asa-titulo-modal" class="text-lg font-semibold text-slate-800">
+          Registrar servicios de asesoría
+        </h2>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Asignación de asesorías por semestre, facultad y escuela profesional.
+        </p>
+      </div>
+
+      <button
+        id="asa-cerrar"
+        type="button"
+        aria-label="Cerrar"
+        class="rounded-lg px-3 py-2 text-xl text-slate-500 hover:bg-slate-100 disabled:opacity-50"
+      >
+        &times;
+      </button>
+    </header>
+
+    <div class="overflow-y-auto p-6">
+      <div
+        id="asa-mensaje"
+        role="status"
+        aria-live="polite"
+        class="mb-4 hidden rounded-lg border px-4 py-3 text-sm"
+      ></div>
+
+      <div
+        id="asa-cargando"
+        class="hidden py-10 text-center text-sm text-slate-500"
+      >
+        Consultando catálogos institucionales...
+      </div>
+
+      <div id="asa-contenido" class="hidden space-y-6">
+        <form id="asa-formulario" class="space-y-6">
+          <!-- INFORMACION GENERAL -->
+
+          <section class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <h3 class="mb-4 text-sm font-semibold text-slate-700">
+              Información general
+            </h3>
+
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label
+                  for="asa-semestre"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Semestre académico
+                </label>
+
+                <select
+                  id="asa-semestre"
+                  required
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                ></select>
+              </div>
+
+              <div>
+                <label
+                  for="asa-asesor"
+                  class="mb-1 block text-sm font-medium text-slate-700"
+                >
+                  Asesor
+                </label>
+
+                <select
+                  id="asa-asesor"
+                  required
+                  class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                ></select>
+
+                <p id="asa-tipo-asesor" class="mt-1 text-xs text-slate-500"></p>
+              </div>
+            </div>
+          </section>
+
+          <!-- DETALLE DE SERVICIOS -->
+
+          <section class="rounded-lg border border-slate-200 p-4">
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-700">
+                  Servicios de asesoría
+                </h3>
+
+                <p class="mt-1 text-xs text-slate-500">
+                  Agregue las escuelas profesionales y las cantidades
+                  correspondientes.
+                </p>
+              </div>
+
+              <button
+                id="asa-agregar-fila"
+                type="button"
+                class="rounded-lg border border-blue-200 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+              >
+                + Agregar servicio
+              </button>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full min-w-312.5 text-left text-sm">
+                <thead class="bg-slate-100 text-xs text-slate-600">
+                  <tr>
+                    <th class="px-2 py-3">N°</th>
+                    <th class="px-2 py-3">Facultad</th>
+                    <th class="px-2 py-3">Escuela profesional</th>
+                    <th class="px-2 py-3">Modalidad</th>
+                    <th class="px-2 py-3">Cantidad</th>
+                    <th class="px-2 py-3">Tarifa unitaria (S/)</th>
+                    <th class="px-2 py-3">Descripción</th>
+                    <th class="px-2 py-3">Observación</th>
+                    <th class="px-2 py-3 text-right">Subtotal</th>
+                    <th class="px-2 py-3 text-center">Acción</th>
+                  </tr>
+                </thead>
+
+                <tbody
+                  id="asa-tabla-servicios"
+                  class="divide-y divide-slate-100"
+                ></tbody>
+              </table>
+            </div>
+
+            <p
+              id="asa-error-servicios"
+              role="status"
+              class="mt-3 hidden text-sm text-red-600"
+            ></p>
+
+            <p class="mt-3 text-xs text-slate-500">
+              La tarifa referencial por curso es S/ 800.00. Puede modificarla
+              según las condiciones del servicio. Para las sesiones deberá
+              ingresar la tarifa correspondiente.
+            </p>
+          </section>
+
+          <!-- RESUMEN ECONOMICO -->
+
+          <section class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              {
+                id: "servicios",
+                titulo: "Servicios",
+                valor: "0",
+                clase: "text-slate-800",
+              },
+              {
+                id: "cursos",
+                titulo: "Cantidad de cursos",
+                valor: "0",
+                clase: "text-slate-800",
+              },
+              {
+                id: "sesiones",
+                titulo: "Cantidad de sesiones",
+                valor: "0",
+                clase: "text-slate-800",
+              },
+              {
+                id: "monto",
+                titulo: "Importe total",
+                valor: "S/ 0.00",
+                clase: "text-blue-700",
+              },
+            ].map((indicador) => (
+              <article class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <p class="text-xs text-slate-500">{indicador.titulo}</p>
+
+                <p
+                  id={`asa-total-${indicador.id}`}
+                  class={`mt-2 text-xl font-semibold ${indicador.clase}`}
+                >
+                  {indicador.valor}
+                </p>
+              </article>
+            ))}
+          </section>
+
+          <!-- CONFIRMACION -->
+
+          <section class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <label class="flex items-start gap-3">
+              <input id="asa-confirmar" type="checkbox" class="mt-1 h-4 w-4" />
+
+              <span class="text-sm text-slate-700">
+                Confirmo que las escuelas, modalidades, cantidades e importes
+                corresponden a los servicios de asesoría que deseo registrar.
+              </span>
+            </label>
+          </section>
+
+          <!-- ACCIONES -->
+
+          <div class="flex flex-wrap justify-end gap-3">
+            <button
+              id="asa-restablecer"
+              type="button"
+              class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Restablecer
+            </button>
+
+            <button
+              id="asa-guardar"
+              type="submit"
+              disabled
+              class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Guardar servicios
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <footer class="flex justify-end border-t border-slate-200 px-6 py-4">
+      <button
+        id="asa-cerrar-footer"
+        type="button"
+        class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+      >
+        Cerrar
+      </button>
+    </footer>
+  </div>
+</dialog>
