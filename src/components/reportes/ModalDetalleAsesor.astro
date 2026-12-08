@@ -1,0 +1,156 @@
+<dialog
+  id="rpa-modal-detalle"
+  aria-labelledby="rpa-modal-titulo"
+  class="m-auto w-[95%] max-w-6xl rounded-xl
+         bg-white p-0 shadow-xl backdrop:bg-black/50"
+>
+  <div class="flex max-h-[90vh] flex-col">
+    <!-- ENCABEZADO -->
+
+    <header
+      class="flex items-center justify-between
+                   border-b border-slate-200 p-5"
+    >
+      <div>
+        <h2 id="rpa-modal-titulo" class="text-lg font-semibold text-slate-800">
+          Detalle del asesor
+        </h2>
+
+        <p id="rpa-modal-subtitulo" class="mt-1 text-xs text-slate-500"></p>
+      </div>
+
+      <button
+        id="rpa-modal-cerrar"
+        type="button"
+        aria-label="Cerrar modal"
+        class="rounded-lg px-3 py-2 text-xl
+               text-slate-500 hover:bg-slate-100"
+      >
+        &times;
+      </button>
+    </header>
+
+    <!-- CONTENIDO -->
+
+    <div class="space-y-5 overflow-y-auto p-5">
+      <p
+        id="rpa-modal-mensaje"
+        role="status"
+        aria-live="polite"
+        class="text-sm text-slate-500"
+      ></p>
+
+      <div id="rpa-modal-contenido" class="hidden space-y-5">
+        <!-- INDICADORES -->
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {[
+            {
+              id: "reconocido",
+              etiqueta: "Total reconocido",
+              color: "text-blue-700",
+            },
+            {
+              id: "desembolsado",
+              etiqueta: "Total desembolsado",
+              color: "text-emerald-700",
+            },
+            {
+              id: "pendiente",
+              etiqueta: "Pendiente de pago",
+              color: "text-amber-700",
+            },
+          ].map((indicador) => (
+            <div class="rounded-lg border border-slate-200 p-3">
+              <p class="text-xs text-slate-500">{indicador.etiqueta}</p>
+
+              <p
+                id={`rpa-modal-${indicador.id}`}
+                class={`mt-1 text-lg font-semibold ${indicador.color}`}
+              >
+                —
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <!-- SERVICIOS -->
+
+        <section>
+          <h3 class="mb-3 text-sm font-semibold text-slate-700">
+            Servicios de asesoría
+          </h3>
+
+          <div class="overflow-x-auto rounded-lg border border-slate-200">
+            <table class="w-full whitespace-nowrap text-xs">
+              <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                  <th class="p-3 text-left">Semestre</th>
+                  <th class="p-3 text-left">Escuela profesional</th>
+                  <th class="p-3 text-left">Modalidad</th>
+                  <th class="p-3 text-center">Cantidad</th>
+                  <th class="p-3 text-right">Tarifa</th>
+                  <th class="p-3 text-right">Reconocido</th>
+                  <th class="p-3 text-right">Desembolsado</th>
+                  <th class="p-3 text-right">Pendiente</th>
+                </tr>
+              </thead>
+
+              <tbody
+                id="rpa-modal-servicios"
+                class="divide-y divide-slate-100"
+              ></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- DESEMBOLSOS -->
+
+        <section>
+          <h3 class="mb-3 text-sm font-semibold text-slate-700">
+            Historial de desembolsos
+          </h3>
+
+          <div class="overflow-x-auto rounded-lg border border-slate-200">
+            <table class="w-full whitespace-nowrap text-xs">
+              <thead class="bg-slate-50 text-slate-600">
+                <tr>
+                  <th class="p-3 text-left">Fecha</th>
+                  <th class="p-3 text-left">Semestre</th>
+                  <th class="p-3 text-left">Escuela profesional</th>
+                  <th class="p-3 text-left">Tipo de pago</th>
+                  <th class="p-3 text-left">Referencia</th>
+                  <th class="p-3 text-right">Importe</th>
+                </tr>
+              </thead>
+
+              <tbody
+                id="rpa-modal-desembolsos"
+                class="divide-y divide-slate-100"
+              ></tbody>
+            </table>
+          </div>
+
+          <p class="mt-2 text-xs text-slate-500">
+            Los desembolsos agrupados muestran únicamente el importe distribuido
+            a cada servicio.
+          </p>
+        </section>
+      </div>
+    </div>
+
+    <!-- PIE DEL MODAL -->
+
+    <footer class="flex justify-end border-t border-slate-200 p-4">
+      <button
+        id="rpa-modal-cerrar-inferior"
+        type="button"
+        class="rounded-lg border border-slate-300
+               px-4 py-2 text-sm text-slate-700
+               hover:bg-slate-50"
+      >
+        Cerrar
+      </button>
+    </footer>
+  </div>
+</dialog>
