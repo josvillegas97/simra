@@ -1,0 +1,752 @@
+---
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+
+export const prerender = false;
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+// =============================================
+// FILTROS ACADEMICOS
+// =============================================
+
+const filtros = [
+  {
+    id: "anio",
+    titulo: "Año académico",
+    inicial: "Todos los años",
+  },
+  {
+    id: "semestre",
+    titulo: "Semestre académico",
+    inicial: "Consolidado",
+  },
+  {
+    id: "facultad",
+    titulo: "Facultad",
+    inicial: "Todas las facultades",
+  },
+  {
+    id: "escuela",
+    titulo: "Escuela profesional",
+    inicial: "Todas las escuelas",
+  },
+  {
+    id: "ciclo",
+    titulo: "Ciclo académico",
+    inicial: "Todos los ciclos",
+  },
+];
+
+// =============================================
+// INDICADORES ACADEMICOS
+// =============================================
+
+const indicadoresAcademicos = [
+  {
+    id: "cursos",
+    titulo: "Cursos registrados",
+    clase: "text-blue-700",
+  },
+  {
+    id: "valorizados",
+    titulo: "Cursos valorizados",
+    clase: "text-emerald-700",
+  },
+  {
+    id: "sin-valorizar",
+    titulo: "Cursos sin valorizar",
+    clase: "text-amber-700",
+  },
+  {
+    id: "semestres",
+    titulo: "Semestres académicos",
+    clase: "text-slate-800",
+  },
+];
+
+// =============================================
+// INDICADORES ECONOMICOS
+// =============================================
+
+const indicadoresEconomicos = [
+  {
+    id: "materiales-conocido",
+    titulo: "Costo de materiales conocido",
+    clase: "text-slate-800",
+  },
+  {
+    id: "materiales",
+    titulo: "Costo de materiales completo",
+    clase: "text-slate-800",
+  },
+  {
+    id: "docentes",
+    titulo: "Remuneraciones docentes",
+    clase: "text-slate-800",
+  },
+  {
+    id: "saldo-favor",
+    titulo: "Saldo a favor",
+    clase: "text-slate-800",
+  },
+  {
+    id: "desembolsado-docentes",
+    titulo: "Desembolsado a docentes",
+    clase: "text-emerald-700",
+  },
+  {
+    id: "pendiente-docentes",
+    titulo: "Pendiente de pago docente",
+    clase: "text-amber-700",
+  },
+  {
+    id: "asesores",
+    titulo: "Asesorías reconocidas",
+    clase: "text-slate-800",
+  },
+  {
+    id: "desembolsado-asesores",
+    titulo: "Desembolsado a asesores",
+    clase: "text-emerald-700",
+  },
+  {
+    id: "pendiente-asesores",
+    titulo: "Pendiente de pago a asesores",
+    clase: "text-amber-700",
+  },
+];
+
+// =============================================
+// INDICADORES DE PROYECCION
+// =============================================
+
+const indicadoresProyeccion = [
+  {
+    id: "equipo-extras",
+    titulo: "Equipo extras",
+    clase: "text-blue-700",
+  },
+  {
+    id: "disenadores-externos",
+    titulo: "Diseñadores externos",
+    clase: "text-blue-700",
+  },
+  {
+    id: "total-diseno",
+    titulo: "Total asignado a diseño",
+    clase: "text-blue-700",
+  },
+  {
+    id: "gasto-conocido",
+    titulo: "Gasto conocido",
+    clase: "text-slate-800",
+  },
+  {
+    id: "gasto-proyectado",
+    titulo: "Gasto proyectado",
+    clase: "text-slate-800",
+  },
+  {
+    id: "saldo-final",
+    titulo: "Saldo final proyectado de materiales",
+    clase: "text-slate-800",
+  },
+  {
+    id: "presupuesto",
+    titulo: "Presupuesto asignado",
+    clase: "text-blue-700",
+  },
+  {
+    id: "saldo-presupuestario",
+    titulo: "Saldo presupuestario proyectado",
+    clase: "text-slate-800",
+  },
+];
+
+// =============================================
+// COLUMNAS DE LA TABLA POR CICLO
+// =============================================
+
+const columnasCiclo = [
+  "Ciclo",
+  "Cursos",
+  "Valorizados",
+  "Sin valorizar",
+  "Costo materiales conocido",
+  "Costo materiales completo",
+  "Pago docentes",
+  "Saldo a favor",
+  "Pago asesores",
+  "Equipo extras",
+  "Diseñadores externos",
+  "Total diseño",
+  "Gasto proyectado",
+  "Saldo final proyectado",
+];
+
+// =============================================
+// COLUMNAS DEL RESUMEN SEMESTRAL
+// =============================================
+
+const columnasSemestre = [
+  "Semestre",
+  "Cursos",
+  "Costo materiales conocido",
+  "Costo materiales completo",
+  "Pago docentes",
+  "Pago asesores",
+  "Equipo extras",
+  "Diseñadores externos",
+  "Total diseño",
+  "Gasto conocido",
+  "Gasto proyectado",
+  "Presupuesto asignado",
+  "Saldo presupuestario proyectado",
+];
+---
+
+<AdminLayout
+  titulo="Reporte de costos por ciclo"
+  seccion="Reportes"
+  descripcion="Consulta y consolidación económica de la producción de materiales académicos."
+>
+  <!-- MENSAJES DE PAGINA -->
+
+  <div
+    id="rcc-mensaje"
+    role="status"
+    aria-live="polite"
+    class="mb-4 hidden rounded-lg border px-4 py-3 text-sm"
+  ></div>
+
+  <!-- INFORMACION DEL REPORTE -->
+
+  <section class="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4">
+    <h3 class="text-sm font-semibold text-blue-800">
+      Reporte económico de consulta
+    </h3>
+
+    <p class="mt-2 text-sm text-blue-700">
+      La información se obtiene de los registros académicos y económicos
+      existentes en SIMRA.
+    </p>
+
+    <p class="mt-2 text-xs text-blue-600">
+      Los importes de diseño por ciclo corresponden a una distribución
+      referencial. Las asesorías se consolidan por escuela profesional y
+      semestre.
+    </p>
+  </section>
+
+  <!-- FILTROS ACADEMICOS -->
+
+  <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+    <header class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h3 class="text-sm font-semibold text-slate-700">Filtros académicos</h3>
+
+        <p class="mt-1 text-xs text-slate-500">
+          Seleccione el ámbito de consulta del reporte.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button
+          id="rcc-limpiar"
+          type="button"
+          disabled
+          class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          Limpiar filtros
+        </button>
+
+        <button
+          id="rcc-actualizar"
+          type="button"
+          disabled
+          class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+        >
+          Actualizar datos
+        </button>
+      </div>
+    </header>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      {filtros.map((filtro) => (
+        <div>
+          <label
+            for={`rcc-filtro-${filtro.id}`}
+            class="mb-1 block text-sm font-medium text-slate-700"
+          >
+            {filtro.titulo}
+          </label>
+
+          <select
+            id={`rcc-filtro-${filtro.id}`}
+            disabled
+            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+          >
+            <option value="">{filtro.inicial}</option>
+          </select>
+        </div>
+      ))}
+    </div>
+  </section>
+
+  <!-- INFORMACION DEL PERIODO -->
+
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 id="rcc-periodo-titulo" class="text-lg font-semibold text-slate-800">
+        Resumen económico
+      </h2>
+
+      <p id="rcc-periodo-descripcion" class="mt-1 text-sm text-slate-500">
+        Pendiente de conexión con el cliente API.
+      </p>
+    </div>
+
+    <span
+      id="rcc-periodo-estado"
+      class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700"
+    >
+      Pendiente de consulta
+    </span>
+  </div>
+
+  <!-- CONTENEDOR DE RESULTADOS -->
+
+  <div id="rcc-resultados" aria-busy="false">
+    <!-- INDICADORES ACADEMICOS -->
+
+    <section class="mb-6">
+      <h3 class="mb-3 text-sm font-semibold text-slate-700">
+        Información académica
+      </h3>
+
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {indicadoresAcademicos.map((indicador) => (
+          <article class="rounded-xl border border-slate-200 bg-white p-5">
+            <p class="text-sm text-slate-500">{indicador.titulo}</p>
+
+            <p
+              id={`rcc-card-${indicador.id}`}
+              class={`mt-3 text-2xl font-semibold ${indicador.clase}`}
+            >
+              —
+            </p>
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <!-- COBERTURA DE VALORIZACION -->
+
+    <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold text-slate-700">
+          Cobertura de valorización económica
+        </h3>
+
+        <span
+          id="rcc-cobertura-porcentaje"
+          class="text-sm font-semibold text-slate-700"
+        >
+          —
+        </span>
+      </div>
+
+      <div class="h-3 overflow-hidden rounded-full bg-slate-100">
+        <div
+          id="rcc-cobertura-barra"
+          class="h-full rounded-full bg-emerald-600 transition-all duration-300"
+          style="width: 0%"
+        ></div>
+      </div>
+
+      <p id="rcc-cobertura-detalle" class="mt-2 text-xs text-slate-500">
+        Pendiente de consulta.
+      </p>
+    </section>
+
+    <!-- INDICADORES ECONOMICOS -->
+
+    <section class="mb-6">
+      <h3 class="mb-3 text-sm font-semibold text-slate-700">
+        Información económica
+      </h3>
+
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {indicadoresEconomicos.map((indicador) => (
+          <article class="rounded-xl border border-slate-200 bg-white p-4">
+            <p class="text-xs text-slate-500">{indicador.titulo}</p>
+
+            <p
+              id={`rcc-card-${indicador.id}`}
+              class={`mt-2 text-xl font-semibold ${indicador.clase}`}
+            >
+              —
+            </p>
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <!-- INDICADORES PROYECTADOS -->
+
+    <section class="mb-6">
+      <h3 class="mb-1 text-sm font-semibold text-slate-700">
+        Proyección económica
+      </h3>
+
+      <p class="mb-4 text-xs text-slate-500">
+        Los montos asignados a diseño no representan remuneraciones reconocidas
+        ni desembolsos efectivos.
+      </p>
+
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {indicadoresProyeccion.map((indicador) => (
+          <article class="rounded-xl border border-slate-200 bg-white p-4">
+            <p class="text-xs text-slate-500">{indicador.titulo}</p>
+
+            <p
+              id={`rcc-card-${indicador.id}`}
+              class={`mt-2 text-xl font-semibold ${indicador.clase}`}
+            >
+              —
+            </p>
+          </article>
+        ))}
+      </div>
+    </section>
+
+    <!-- COMPOSICION ECONOMICA -->
+
+    <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+      <h3 class="mb-1 text-sm font-semibold text-slate-700">
+        Composición del gasto proyectado
+      </h3>
+
+      <p class="mb-4 text-xs text-slate-500">
+        Distribución de los importes económicos de la selección actual.
+      </p>
+
+      <div id="rcc-grafico-composicion">
+        <p class="py-6 text-center text-sm text-slate-500">
+          Pendiente de integración de indicadores gráficos.
+        </p>
+      </div>
+    </section>
+
+    <!-- GRAFICO COMPARATIVO POR CICLO -->
+
+    <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+      <h3 class="mb-1 text-sm font-semibold text-slate-700">
+        Comparación económica por ciclo académico
+      </h3>
+
+      <p class="mb-4 text-xs text-slate-500">
+        Comparación de costos de materiales, remuneraciones docentes y montos
+        referenciales de diseño.
+      </p>
+
+      <div id="rcc-grafico-costos-ciclo">
+        <p class="py-6 text-center text-sm text-slate-500">
+          Pendiente de consulta del reporte.
+        </p>
+      </div>
+    </section>
+
+    <!-- GRAFICO DE SITUACION DE PAGOS -->
+
+    <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+      <h3 class="mb-1 text-sm font-semibold text-slate-700">
+        Situación de pagos a docentes y asesores
+      </h3>
+
+      <p class="mb-4 text-xs text-slate-500">
+        Comparación de importes reconocidos, desembolsados y pendientes de pago
+        para la selección actual.
+      </p>
+
+      <div id="rcc-grafico-situacion-pagos">
+        <p class="py-6 text-center text-sm text-slate-500">
+          Pendiente de consulta del reporte.
+        </p>
+      </div>
+    </section>
+
+    <!-- GRAFICO DE COMPARACION PRESUPUESTARIA -->
+
+    <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
+      <h3 class="mb-1 text-sm font-semibold text-slate-700">
+        Comparación presupuestaria por semestre
+      </h3>
+
+      <p class="mb-4 text-xs text-slate-500">
+        Comparación del presupuesto asignado, gasto proyectado y saldo
+        presupuestario de los periodos seleccionados.
+      </p>
+
+      <div id="rcc-grafico-presupuesto">
+        <p class="py-6 text-center text-sm text-slate-500">
+          Pendiente de consulta del reporte.
+        </p>
+      </div>
+    </section>
+
+    <!-- TABLA PRINCIPAL POR CICLO -->
+
+    <section class="mb-6 rounded-xl border border-slate-200 bg-white">
+      <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-700">
+            Costos por ciclo académico
+          </h3>
+
+          <p class="mt-1 text-xs text-slate-500">
+            Consolidación de cursos e importes económicos. Todos los importes se
+            expresan en soles.
+          </p>
+        </div>
+
+        <span
+          id="rcc-total-ciclos"
+          class="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600"
+        >
+          — ciclos
+        </span>
+      </header>
+
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[2300px] text-left text-sm">
+          <thead class="bg-slate-50 text-xs text-slate-600">
+            <tr>
+              {columnasCiclo.map((columna, indice) => (
+                <th
+                  scope="col"
+                  class:list={[
+                    "whitespace-nowrap px-3 py-3",
+                    indice === 0 ? "text-left" : "text-right",
+                  ]}
+                >
+                  {columna}
+                </th>
+              ))}
+            </tr>
+          </thead>
+
+          <tbody id="rcc-tabla-ciclos" class="divide-y divide-slate-100">
+            <tr>
+              <td
+                colspan={columnasCiclo.length}
+                class="px-4 py-8 text-center text-slate-500"
+              >
+                Pendiente de consulta del reporte.
+              </td>
+            </tr>
+          </tbody>
+
+          <tfoot
+            id="rcc-tabla-ciclos-total"
+            class="border-t border-slate-200 bg-slate-50"
+          ></tfoot>
+        </table>
+      </div>
+
+      <p class="border-t border-slate-100 p-4 text-xs text-slate-500">
+        Las asesorías no se distribuyen automáticamente por ciclo. El
+        consolidado puede contener importes que no aparecen en las filas
+        individuales.
+      </p>
+    </section>
+
+    <!-- RESUMEN SEMESTRAL -->
+
+    <section class="mb-6 rounded-xl border border-slate-200 bg-white">
+      <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-5">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-700">
+            Resumen económico por semestre
+          </h3>
+
+          <p class="mt-1 text-xs text-slate-500">
+            Importes correspondientes al ámbito seleccionado.
+          </p>
+        </div>
+
+        <span
+          id="rcc-total-semestres"
+          class="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600"
+        >
+          — semestres
+        </span>
+      </header>
+
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[2200px] text-left text-sm">
+          <thead class="bg-slate-50 text-xs text-slate-600">
+            <tr>
+              {columnasSemestre.map((columna, indice) => (
+                <th
+                  scope="col"
+                  class:list={[
+                    "whitespace-nowrap px-3 py-3",
+                    indice === 0 ? "text-left" : "text-right",
+                  ]}
+                >
+                  {columna}
+                </th>
+              ))}
+            </tr>
+          </thead>
+
+          <tbody id="rcc-tabla-semestres" class="divide-y divide-slate-100">
+            <tr>
+              <td
+                colspan={columnasSemestre.length}
+                class="px-4 py-8 text-center text-slate-500"
+              >
+                Pendiente de consulta del reporte.
+              </td>
+            </tr>
+          </tbody>
+
+          <tfoot
+            id="rcc-tabla-semestres-total"
+            class="border-t border-slate-200 bg-slate-50"
+          ></tfoot>
+        </table>
+      </div>
+
+      <p class="border-t border-slate-100 p-4 text-xs text-slate-500">
+        El presupuesto general únicamente se presenta cuando la consulta
+        corresponde a un ámbito global semestral o anual.
+      </p>
+    </section>
+
+    <!-- IMPORTES NO DISTRIBUIDOS -->
+
+    <section class="mb-6 rounded-xl border border-slate-200 bg-white">
+      <header class="border-b border-slate-200 p-5">
+        <h3 class="text-sm font-semibold text-slate-700">
+          Importes no distribuidos
+        </h3>
+
+        <p class="mt-1 text-xs text-slate-500">
+          Conceptos económicos que no pueden atribuirse directamente a los
+          ciclos académicos.
+        </p>
+      </header>
+
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-212.5 text-left text-sm">
+          <thead class="bg-slate-50 text-xs text-slate-600">
+            <tr>
+              <th scope="col" class="px-4 py-3">
+                Semestre
+              </th>
+
+              <th scope="col" class="px-4 py-3">
+                Escuela profesional
+              </th>
+
+              <th scope="col" class="px-4 py-3">
+                Concepto
+              </th>
+
+              <th scope="col" class="px-4 py-3 text-right">
+                Importe
+              </th>
+
+              <th scope="col" class="px-4 py-3">
+                Motivo
+              </th>
+            </tr>
+          </thead>
+
+          <tbody
+            id="rcc-tabla-no-distribuidos"
+            class="divide-y divide-slate-100"
+          >
+            <tr>
+              <td colspan="5" class="px-4 py-8 text-center text-slate-500">
+                Pendiente de consulta del reporte.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="border-t border-slate-100 p-4 text-xs text-slate-500">
+        Estos importes son informativos. No deben sumarse nuevamente a los
+        totales económicos.
+      </p>
+    </section>
+
+    <!-- ADVERTENCIAS -->
+
+    <section
+      id="rcc-seccion-advertencias"
+      class="mb-6 rounded-xl border border-slate-200 bg-white p-5"
+    >
+      <h3 class="mb-3 text-sm font-semibold text-slate-700">
+        Consideraciones y advertencias
+      </h3>
+
+      <div id="rcc-advertencias" class="space-y-3">
+        <p class="text-sm text-slate-500">
+          Las advertencias se mostrarán después de generar el reporte.
+        </p>
+      </div>
+    </section>
+
+    <!-- INFORMACION DE ACTUALIZACION -->
+
+    <footer class="flex flex-wrap items-center justify-between gap-3 pb-4 text-xs text-slate-500">
+      <span>SIMRA · Reporte económico de solo lectura</span>
+
+      <span id="rcc-generado-en">Última actualización: —</span>
+    </footer>
+  </div>
+</AdminLayout>
+
+<script>
+  import { inicializarReporteCostosCiclo } from "../../../lib/reporte-costos-ciclo-ui";
+
+  import { renderizarReporteCostosCiclo } from "../../../lib/reporte-costos-ciclo-render";
+
+  import { renderizarGraficosReporteCostos } from "../../../lib/reporte-costos-ciclo-graficos";
+
+  const controlador = inicializarReporteCostosCiclo({
+    alRecibirReporte: (reporte) => {
+      // Indicadores y tablas economicas.
+
+      renderizarReporteCostosCiclo(reporte);
+
+      // Graficos economicos dinamicos.
+
+      renderizarGraficosReporteCostos(reporte);
+    },
+  });
+
+  // Primera consulta del reporte.
+
+  void controlador.actualizar();
+
+  // Liberar recursos al abandonar la pagina.
+
+  window.addEventListener(
+    "pagehide",
+
+    (evento) => {
+      if (!evento.persisted) {
+        controlador.destruir();
+      }
+    },
+  );
+</script>

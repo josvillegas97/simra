@@ -2,8 +2,6 @@
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import ModalPresupuesto from "../../../components/economico/ModalPresupuesto.astro";
 
-import { listarPresupuestosSemestrales } from "../../../services/presupuestos.server";
-
 export const prerender = false;
 
 if (!import.meta.env.DEV) {
@@ -11,7 +9,8 @@ if (!import.meta.env.DEV) {
     status: 403,
   });
 }
-
+const { listarPresupuestosSemestrales } =
+  await import("../../../services/presupuestos.server");
 const registros = await listarPresupuestosSemestrales();
 
 const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");

@@ -3,8 +3,6 @@ import AdminLayout from "../../../layouts/AdminLayout.astro";
 
 import ModalMontoEquipoDiseno from "../../../components/economico/ModalMontoEquipoDiseno.astro";
 
-import { listarEquiposDisenoSemestrales } from "../../../services/montos-equipos-diseno.server";
-
 export const prerender = false;
 
 if (!import.meta.env.DEV) {
@@ -12,6 +10,9 @@ if (!import.meta.env.DEV) {
     status: 403,
   });
 }
+
+const { listarEquiposDisenoSemestrales } =
+  await import("../../../services/montos-equipos-diseno.server");
 
 const semestres = await listarEquiposDisenoSemestrales();
 

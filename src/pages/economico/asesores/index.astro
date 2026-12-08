@@ -7,11 +7,6 @@ import ModalGestionAsesoria from "../../../components/economico/ModalGestionAses
 import ModalDesembolsoAsesor from "../../../components/economico/ModalDesembolsoAsesor.astro";
 import ModalDesembolsoAgrupadoAsesor from "../../../components/economico/ModalDesembolsoAgrupadoAsesor.astro";
 
-import {
-  listarCatalogosAsesores,
-  listarServiciosAsesores,
-} from "../../../services/asesores.server";
-
 export const prerender = false;
 
 if (!import.meta.env.DEV) {
@@ -19,6 +14,9 @@ if (!import.meta.env.DEV) {
     status: 403,
   });
 }
+
+const { listarCatalogosAsesores, listarServiciosAsesores } =
+  await import("../../../services/asesores.server");
 
 const [catalogos, servicios] = await Promise.all([
   listarCatalogosAsesores(),
