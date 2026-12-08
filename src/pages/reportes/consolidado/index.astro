@@ -1,0 +1,349 @@
+---
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import ModalDetalleConsolidado from "../../../components/reportes/ModalDetalleConsolidado.astro";
+
+export const prerender = false;
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+const indicadores = [
+  {
+    id: "presupuesto",
+    etiqueta: "Presupuesto asignado",
+    color: "text-blue-700",
+  },
+  {
+    id: "gasto",
+    etiqueta: "Gasto proyectado",
+    color: "text-slate-800",
+  },
+  {
+    id: "saldo",
+    etiqueta: "Saldo presupuestario",
+    color: "text-slate-800",
+  },
+  {
+    id: "compromiso",
+    etiqueta: "Compromiso presupuestario",
+    color: "text-slate-800",
+  },
+];
+
+const filtros = [
+  {
+    id: "anio",
+    etiqueta: "Año académico",
+  },
+  {
+    id: "semestre_id",
+    etiqueta: "Semestre",
+  },
+];
+---
+
+<AdminLayout
+  titulo="Consolidado Financiero"
+  seccion="Reportes"
+  descripcion="Consulta y consolidación económica global"
+>
+  <div id="rcf-contenedor" class="space-y-5">
+    <!-- ENCABEZADO -->
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-semibold text-slate-800">
+          Consolidado financiero
+        </h1>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Resumen económico y presupuestario del proyecto académico.
+        </p>
+      </div>
+
+      <button
+        id="rcf-exportar"
+        type="button"
+        disabled
+        class="rounded-lg bg-emerald-600 px-4 py-2
+               text-sm font-medium text-white
+               hover:bg-emerald-700
+               disabled:cursor-not-allowed
+               disabled:opacity-50"
+      >
+        Exportar Excel
+      </button>
+    </div>
+
+    <!-- MENSAJES -->
+
+    <div
+      id="rcf-mensaje"
+      role="status"
+      aria-live="polite"
+      class="hidden rounded-lg border p-3 text-sm"
+    ></div>
+
+    <!-- FILTROS -->
+
+    <section class="rounded-xl border border-slate-200 bg-white p-4">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {filtros.map((filtro) => (
+          <div>
+            <label
+              for={`rcf-${filtro.id}`}
+              class="mb-1 block text-xs font-medium text-slate-600"
+            >
+              {filtro.etiqueta}
+            </label>
+
+            <select
+              id={`rcf-${filtro.id}`}
+              class="w-full rounded-lg border border-slate-300
+                       bg-white px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="">Todos</option>
+            </select>
+          </div>
+        ))}
+      </div>
+
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <button
+          id="rcf-limpiar"
+          type="button"
+          class="rounded-lg border border-slate-300
+                 px-4 py-2 text-sm text-slate-600
+                 hover:bg-slate-50"
+        >
+          Limpiar filtros
+        </button>
+
+        <button
+          id="rcf-consultar"
+          type="button"
+          class="rounded-lg bg-blue-600 px-4 py-2
+                 text-sm font-medium text-white
+                 hover:bg-blue-700"
+        >
+          Consultar
+        </button>
+      </div>
+    </section>
+
+    <!-- INDICADORES PRINCIPALES -->
+
+    <section class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {indicadores.map((indicador) => (
+        <article class="rounded-xl border border-slate-200 bg-white p-4">
+          <p class="text-xs text-slate-500">{indicador.etiqueta}</p>
+
+          <p
+            id={`rcf-indicador-${indicador.id}`}
+            class={`mt-2 text-xl font-semibold ${indicador.color}`}
+          >
+            —
+          </p>
+        </article>
+      ))}
+    </section>
+
+    <!-- ADVERTENCIAS -->
+
+    <div
+      id="rcf-advertencia"
+      role="status"
+      aria-live="polite"
+      class="hidden rounded-lg border border-amber-200
+             bg-amber-50 p-3 text-sm text-amber-800"
+    ></div>
+
+    <!-- COMPARACION PRESUPUESTARIA -->
+
+    <section class="rounded-xl border border-slate-200 bg-white p-4">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-slate-700">
+          Comparación presupuestaria
+        </h2>
+
+        <span
+          id="rcf-estado-presupuestario"
+          class="rounded-full bg-slate-100 px-3 py-1
+                 text-xs font-medium text-slate-600"
+        >
+          —
+        </span>
+      </div>
+
+      <div class="space-y-4">
+        <!-- PRESUPUESTO -->
+
+        <div>
+          <div class="mb-1 flex justify-between gap-2 text-xs">
+            <span class="text-slate-600">Presupuesto asignado</span>
+
+            <strong id="rcf-grafico-presupuesto" class="text-blue-700">
+              —
+            </strong>
+          </div>
+
+          <div
+            id="rcf-pista-presupuesto"
+            role="img"
+            aria-label="Presupuesto no disponible"
+            class="h-4 overflow-hidden rounded-full bg-slate-100"
+          >
+            <div
+              id="rcf-barra-presupuesto"
+              class="h-full rounded-full bg-blue-600
+                     transition-all duration-300"
+              style="width: 0%"
+            ></div>
+          </div>
+        </div>
+
+        <!-- GASTO PROYECTADO -->
+
+        <div>
+          <div class="mb-1 flex justify-between gap-2 text-xs">
+            <span class="text-slate-600">Gasto proyectado</span>
+
+            <strong id="rcf-grafico-gasto" class="text-slate-700">
+              —
+            </strong>
+          </div>
+
+          <div
+            id="rcf-pista-gasto"
+            role="img"
+            aria-label="Gasto proyectado no disponible"
+            class="h-4 overflow-hidden rounded-full bg-slate-100"
+          >
+            <div
+              id="rcf-barra-gasto"
+              class="h-full rounded-full bg-teal-600
+                     transition-all duration-300"
+              style="width: 0%"
+            ></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RESUMEN FINANCIERO -->
+
+    <section class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div
+        class="flex flex-wrap items-center justify-between
+                  gap-2 border-b border-slate-200 p-4"
+      >
+        <h2 class="text-sm font-semibold text-slate-700">Resumen financiero</h2>
+
+        <span id="rcf-periodo" class="text-xs text-slate-500">
+          —
+        </span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full whitespace-nowrap text-sm">
+          <thead class="bg-slate-50 text-xs text-slate-600">
+            <tr>
+              <th class="px-4 py-3 text-left">Concepto</th>
+
+              <th class="px-4 py-3 text-right">Reconocido / asignado</th>
+
+              <th class="px-4 py-3 text-right">Desembolsado</th>
+
+              <th class="px-4 py-3 text-right">Pendiente</th>
+
+              <th class="px-4 py-3 text-center">Acción</th>
+            </tr>
+          </thead>
+
+          <tbody id="rcf-tabla" class="divide-y divide-slate-100">
+            <tr>
+              <td colspan="5" class="px-4 py-8 text-center text-slate-500">
+                Pendiente de consulta.
+              </td>
+            </tr>
+          </tbody>
+
+          <tfoot
+            id="rcf-totales"
+            class="bg-slate-50 font-semibold text-slate-700"
+          ></tfoot>
+        </table>
+      </div>
+
+      <div class="border-t border-slate-100 px-4 py-3">
+        <p class="text-xs text-slate-500">
+          Los montos asignados a diseño forman parte del gasto proyectado, pero
+          no representan desembolsos registrados.
+        </p>
+      </div>
+    </section>
+
+    <!-- CONSULTAS COMPLEMENTARIAS -->
+
+    <section class="rounded-xl border border-slate-200 bg-white p-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-700">
+            Información complementaria
+          </h2>
+
+          <p class="mt-1 text-xs text-slate-500">
+            Consulte el desglose del periodo seleccionado.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button
+            id="rcf-ver-semestres"
+            type="button"
+            disabled
+            class="rounded-lg border border-slate-300
+                   px-3 py-2 text-xs font-medium text-slate-700
+                   hover:bg-slate-50 disabled:opacity-50"
+          >
+            Resumen semestral
+          </button>
+
+          <button
+            id="rcf-ver-ciclos"
+            type="button"
+            disabled
+            class="rounded-lg border border-slate-300
+                   px-3 py-2 text-xs font-medium text-slate-700
+                   hover:bg-slate-50 disabled:opacity-50"
+          >
+            Costos por ciclo
+          </button>
+
+          <button
+            id="rcf-ver-observaciones"
+            type="button"
+            disabled
+            class="rounded-lg border border-slate-300
+                   px-3 py-2 text-xs font-medium text-slate-700
+                   hover:bg-slate-50 disabled:opacity-50"
+          >
+            Observaciones
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <ModalDetalleConsolidado />
+</AdminLayout>
+
+<script>
+  import { inicializarReporteConsolidado } from "../../../lib/reporte-consolidado";
+
+  inicializarReporteConsolidado();
+</script>
