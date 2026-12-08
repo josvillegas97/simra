@@ -1,0 +1,257 @@
+---
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import ModalDetalleDisenadores from "../../../components/reportes/ModalDetalleDisenadores.astro";
+
+export const prerender = false;
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+const indicadores = [
+  {
+    id: "extras",
+    etiqueta: "Equipo extras",
+    color: "text-blue-700",
+  },
+  {
+    id: "externos",
+    etiqueta: "Diseñadores externos",
+    color: "text-teal-700",
+  },
+  {
+    id: "total",
+    etiqueta: "Total asignado",
+    color: "text-slate-800",
+  },
+];
+---
+
+<AdminLayout
+  titulo="Reporte de diseñadores y recursos"
+  seccion="Reportes"
+  descripcion="Consulta y consolidación económica de la producción de diseñadores y recursos."
+>
+  <div id="rpd-contenedor" class="space-y-5">
+    <!-- ENCABEZADO -->
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-semibold text-slate-800">
+          Diseñadores y recursos
+        </h1>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Consulta consolidada de montos asignados a equipos de diseño.
+        </p>
+      </div>
+
+      <button
+        id="rpd-exportar"
+        type="button"
+        disabled
+        class="rounded-lg bg-emerald-600 px-4 py-2
+               text-sm font-medium text-white
+               hover:bg-emerald-700
+               disabled:cursor-not-allowed
+               disabled:opacity-50"
+      >
+        Exportar Excel
+      </button>
+    </div>
+
+    <!-- MENSAJES -->
+
+    <div
+      id="rpd-mensaje"
+      role="status"
+      aria-live="polite"
+      class="hidden rounded-lg border p-3 text-sm"
+    ></div>
+
+    <!-- FILTROS -->
+
+    <section class="rounded-xl border border-slate-200 bg-white p-4">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label
+            for="rpd-anio"
+            class="mb-1 block text-xs font-medium text-slate-600"
+          >
+            Año académico
+          </label>
+
+          <select
+            id="rpd-anio"
+            class="w-full rounded-lg border border-slate-300
+                   bg-white px-3 py-2 text-sm text-slate-700"
+          >
+            <option value="">Todos</option>
+          </select>
+        </div>
+
+        <div>
+          <label
+            for="rpd-semestre_id"
+            class="mb-1 block text-xs font-medium text-slate-600"
+          >
+            Semestre
+          </label>
+
+          <select
+            id="rpd-semestre_id"
+            class="w-full rounded-lg border border-slate-300
+                   bg-white px-3 py-2 text-sm text-slate-700"
+          >
+            <option value="">Todos</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <button
+          id="rpd-limpiar"
+          type="button"
+          class="rounded-lg border border-slate-300
+                 px-4 py-2 text-sm text-slate-600
+                 hover:bg-slate-50"
+        >
+          Limpiar filtros
+        </button>
+
+        <button
+          id="rpd-consultar"
+          type="button"
+          class="rounded-lg bg-blue-600 px-4 py-2
+                 text-sm font-medium text-white
+                 hover:bg-blue-700"
+        >
+          Consultar
+        </button>
+      </div>
+    </section>
+
+    <!-- INDICADORES -->
+
+    <section class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {indicadores.map((indicador) => (
+        <article class="rounded-xl border border-slate-200 bg-white p-4">
+          <p class="text-xs text-slate-500">{indicador.etiqueta}</p>
+
+          <p
+            id={`rpd-indicador-${indicador.id}`}
+            class={`mt-2 text-xl font-semibold ${indicador.color}`}
+          >
+            —
+          </p>
+        </article>
+      ))}
+    </section>
+
+    <!-- CONFIGURACION INCOMPLETA -->
+
+    <div
+      id="rpd-advertencia"
+      role="status"
+      class="hidden rounded-lg border border-amber-200
+             bg-amber-50 p-3 text-sm text-amber-800"
+    ></div>
+
+    <!-- DISTRIBUCION ECONOMICA -->
+
+    <section class="rounded-xl border border-slate-200 bg-white p-4">
+      <h2 class="mb-3 text-sm font-semibold text-slate-700">
+        Distribución de montos asignados
+      </h2>
+
+      <div
+        id="rpd-barra-distribucion"
+        role="img"
+        aria-label="Distribución no disponible"
+        class="flex h-4 overflow-hidden rounded-full bg-slate-100"
+      >
+        <div
+          id="rpd-barra-extras"
+          class="bg-blue-600 transition-all duration-300"
+          style="width: 0%"
+        ></div>
+
+        <div
+          id="rpd-barra-externos"
+          class="bg-teal-600 transition-all duration-300"
+          style="width: 0%"
+        ></div>
+      </div>
+
+      <div class="mt-2 flex flex-wrap justify-between gap-2 text-xs">
+        <span class="text-blue-700">
+          Equipo extras:
+          <strong id="rpd-porcentaje-extras">—</strong>
+        </span>
+
+        <span class="text-teal-700">
+          Diseñadores externos:
+          <strong id="rpd-porcentaje-externos">—</strong>
+        </span>
+      </div>
+    </section>
+
+    <!-- TABLA PRINCIPAL -->
+
+    <section class="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div class="flex items-center justify-between border-b border-slate-200 p-4">
+        <h2 class="text-sm font-semibold text-slate-700">Resumen semestral</h2>
+
+        <span id="rpd-total-semestres" class="text-xs text-slate-500">
+          —
+        </span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full whitespace-nowrap text-sm">
+          <thead class="bg-slate-50 text-xs text-slate-600">
+            <tr>
+              <th class="px-4 py-3 text-left">Semestre</th>
+              <th class="px-4 py-3 text-right">Equipo extras</th>
+              <th class="px-4 py-3 text-right">Diseñadores externos</th>
+              <th class="px-4 py-3 text-right">Total asignado</th>
+              <th class="px-4 py-3 text-center">Estado</th>
+              <th class="px-4 py-3 text-center">Acción</th>
+            </tr>
+          </thead>
+
+          <tbody id="rpd-tabla" class="divide-y divide-slate-100">
+            <tr>
+              <td colspan="6" class="px-4 py-8 text-center text-slate-500">
+                Pendiente de consulta.
+              </td>
+            </tr>
+          </tbody>
+
+          <tfoot
+            id="rpd-totales"
+            class="bg-slate-50 font-semibold text-slate-700"
+          ></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <!-- NOTA ECONOMICA -->
+
+    <p class="text-xs text-slate-500">
+      Los importes corresponden a montos asignados. No representan desembolsos
+      ni remuneraciones individuales de diseñadores.
+    </p>
+  </div>
+  <ModalDetalleDisenadores />
+</AdminLayout>
+
+<script>
+  import { inicializarReporteDisenadores } from "../../../lib/reporte-disenadores";
+
+  inicializarReporteDisenadores();
+</script>
