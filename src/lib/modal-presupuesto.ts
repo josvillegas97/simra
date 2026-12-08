@@ -286,9 +286,13 @@ export function inicializarModalPresupuesto(
         trabajos_extras: detalleActual.trabajos_extras,
 
         disenadores_externos: detalleActual.disenadores_externos,
+
+        monto_equipo_extras: detalleActual.monto_equipo_extras,
+
+        monto_disenadores_externos: detalleActual.monto_disenadores_externos,
       });
 
-      texto("pre-preview-saldo", moneda(resultado.saldo_presupuestario));
+      texto("pre-preview-saldo", moneda(resultado.saldo_proyectado));
 
       const justificacion = normalizarObservacionPresupuesto(observacion.value);
 
@@ -425,6 +429,28 @@ export function inicializarModalPresupuesto(
     texto("pre-monto-gasto", moneda(detalle.gasto_proyecto));
 
     texto("pre-monto-saldo", moneda(detalle.saldo_presupuestario));
+
+    // PROYECCION ECONOMICA
+
+    texto("pre-monto-diseno-extras", moneda(detalle.monto_equipo_extras));
+
+    texto(
+      "pre-monto-diseno-externos",
+      moneda(detalle.monto_disenadores_externos),
+    );
+
+    texto("pre-monto-diseno-total", moneda(detalle.total_asignado_diseno));
+
+    texto("pre-monto-gasto-proyectado", moneda(detalle.gasto_proyectado));
+
+    texto("pre-monto-saldo-proyectado", moneda(detalle.saldo_proyectado));
+
+    texto(
+      "pre-monto-porcentaje-proyectado",
+      detalle.porcentaje_proyectado === null
+        ? "Por determinar"
+        : `${detalle.porcentaje_proyectado} %`,
+    );
 
     visible("pre-aviso-integracion", !detalle.integracion_completa);
 

@@ -612,3 +612,250 @@ test("45. Integra asesores sin determinar gastos desconocidos", () => {
   assert.equal(resultado.integracion_completa, false);
   assert.equal(resultado.estado, "pendiente_integracion");
 });
+
+// =============================================
+// PROYECCION ECONOMICA DE EQUIPOS DE DISENO
+// =============================================
+
+const DATOS_PROYECCION: DatosCalculoPresupuesto = {
+  monto_asignado: "400000.00",
+
+  pago_docentes: "259410.00",
+
+  pago_asesores: "29900.00",
+
+  trabajos_extras: null,
+
+  disenadores_externos: null,
+
+  monto_equipo_extras: "49900.00",
+
+  monto_disenadores_externos: "19980.00",
+};
+
+test("46. Consolida montos asignados a diseño", () => {
+  const resultado = calcularPresupuesto(DATOS_PROYECCION);
+
+  assert.equal(resultado.monto_equipo_extras, "49900.00");
+
+  assert.equal(resultado.monto_disenadores_externos, "19980.00");
+
+  assert.equal(resultado.total_asignado_diseno, "69880.00");
+});
+
+test("47. Calcula gasto proyectado", () => {
+  const resultado = calcularPresupuesto(DATOS_PROYECCION);
+
+  assert.equal(resultado.gasto_conocido, "289310.00");
+
+  assert.equal(resultado.gasto_proyectado, "359190.00");
+
+  assert.equal(resultado.proyeccion_completa, true);
+});
+
+test("48. Calcula saldo y porcentaje proyectados", () => {
+  const resultado = calcularPresupuesto(DATOS_PROYECCION);
+
+  assert.equal(resultado.saldo_proyectado, "40810.00");
+
+  assert.equal(resultado.porcentaje_proyectado, "89.80");
+});
+
+test("49. No convierte montos asignados en gastos reconocidos", () => {
+  const resultado = calcularPresupuesto(DATOS_PROYECCION);
+
+  assert.equal(resultado.gasto_proyecto, null);
+
+  assert.equal(resultado.saldo_presupuestario, null);
+
+  assert.equal(resultado.porcentaje_ejecucion, null);
+
+  assert.equal(resultado.integracion_completa, false);
+
+  assert.equal(resultado.estado, "pendiente_integracion");
+});
+
+test("50. Conserva proyeccion incompleta", () => {
+  const resultado = calcularPresupuesto({
+    ...DATOS_PROYECCION,
+
+    monto_disenadores_externos: null,
+  });
+
+  assert.equal(resultado.monto_equipo_extras, "49900.00");
+
+  assert.equal(resultado.total_asignado_diseno, null);
+
+  assert.equal(resultado.gasto_proyectado, null);
+
+  assert.equal(resultado.saldo_proyectado, null);
+
+  assert.equal(resultado.proyeccion_completa, false);
+});
+
+test("51. Distingue montos asignados cero de desconocidos", () => {
+  const resultado = calcularPresupuesto({
+    ...DATOS_PROYECCION,
+
+    monto_equipo_extras: "0.00",
+
+    monto_disenadores_externos: "0.00",
+  });
+
+  assert.equal(resultado.total_asignado_diseno, "0.00");
+
+  assert.equal(resultado.gasto_proyectado, "289310.00");
+
+  assert.equal(resultado.proyeccion_completa, true);
+});
+
+test("52. Detecta deficit proyectado", () => {
+  const resultado = calcularPresupuesto({
+    ...DATOS_PROYECCION,
+
+    monto_asignado: "350000.00",
+  });
+
+  assert.equal(resultado.saldo_proyectado, "-9190.00");
+
+  assert.equal(resultado.porcentaje_proyectado, "102.63");
+
+  assert.equal(resultado.estado, "pendiente_integracion");
+});
+
+test("53. Proyecta gastos aunque no exista presupuesto", () => {
+  const resultado = calcularPresupuesto({
+    ...DATOS_PROYECCION,
+
+    monto_asignado: null,
+  });
+
+  assert.equal(resultado.gasto_proyectado, "359190.00");
+
+  assert.equal(resultado.saldo_proyectado, null);
+
+  assert.equal(resultado.porcentaje_proyectado, null);
+
+  assert.equal(resultado.estado, "sin_presupuesto");
+});
+
+test("54. No duplica costos reales de diseño en la proyeccion", () => {
+  const resultado = calcularPresupuesto({
+    ...DATOS_PROYECCION,
+
+    trabajos_extras: "10000.00",
+
+    disenadores_externos: "5000.00",
+  });
+
+  assert.equal(resultado.gasto_proyecto, "304310.00");
+
+  assert.equal(resultado.gasto_proyectado, "359190.00");
+});
+
+test("55. Consolida proyeccion anual", () => {
+  const primero = {
+    ...SEMESTRE_1,
+
+    ...calcularPresupuesto({
+      monto_asignado: "5200.00",
+
+      pago_docentes: "500.00",
+
+      pago_asesores: "0.00",
+
+      trabajos_extras: null,
+
+      disenadores_externos: null,
+
+      monto_equipo_extras: "1000.00",
+
+      monto_disenadores_externos: "400.00",
+    }),
+
+    trabajos_extras: null,
+
+    disenadores_externos: null,
+  };
+
+  const segundo = {
+    ...SEMESTRE_2,
+
+    ...calcularPresupuesto({
+      monto_asignado: "6000.00",
+
+      pago_docentes: "240.00",
+
+      pago_asesores: "0.00",
+
+      trabajos_extras: null,
+
+      disenadores_externos: null,
+
+      monto_equipo_extras: "2000.00",
+
+      monto_disenadores_externos: "600.00",
+    }),
+
+    trabajos_extras: null,
+
+    disenadores_externos: null,
+  };
+
+  const resultado = calcularPresupuestoAnual(2090, [primero, segundo]);
+
+  assert.equal(resultado.monto_equipo_extras, "3000.00");
+
+  assert.equal(resultado.monto_disenadores_externos, "1000.00");
+
+  assert.equal(resultado.total_asignado_diseno, "4000.00");
+
+  assert.equal(resultado.gasto_proyectado, "4740.00");
+
+  assert.equal(resultado.saldo_proyectado, "6460.00");
+
+  assert.equal(resultado.gasto_proyecto, null);
+});
+
+test("56. Detecta proyeccion anual incompleta", () => {
+  const primero = {
+    ...SEMESTRE_1,
+
+    monto_equipo_extras: "1000.00",
+
+    monto_disenadores_externos: "400.00",
+  };
+
+  const segundo = {
+    ...SEMESTRE_2,
+
+    monto_equipo_extras: "2000.00",
+
+    monto_disenadores_externos: null,
+  };
+
+  const resultado = calcularPresupuestoAnual(2090, [primero, segundo]);
+
+  assert.equal(resultado.monto_equipo_extras, "3000.00");
+
+  assert.equal(resultado.monto_disenadores_externos, null);
+
+  assert.equal(resultado.total_asignado_diseno, null);
+
+  assert.equal(resultado.gasto_proyectado, null);
+
+  assert.equal(resultado.proyeccion_completa, false);
+});
+
+test("57. Rechaza monto asignado negativo", () => {
+  assert.throws(
+    () =>
+      calcularPresupuesto({
+        ...DATOS_PROYECCION,
+
+        monto_equipo_extras: "-100.00",
+      }),
+
+    /IMPORTE_PRESUPUESTARIO_INVALIDO/,
+  );
+});

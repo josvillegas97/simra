@@ -136,6 +136,36 @@
               titulo: "Saldo presupuestario",
               clase: "text-slate-800",
             },
+            {
+              id: "diseno-extras",
+              titulo: "Equipo extras asignado",
+              clase: "text-blue-700",
+            },
+            {
+              id: "diseno-externos",
+              titulo: "Diseñadores externos asignado",
+              clase: "text-blue-700",
+            },
+            {
+              id: "diseno-total",
+              titulo: "Total asignado a diseño",
+              clase: "text-blue-700",
+            },
+            {
+              id: "gasto-proyectado",
+              titulo: "Gasto proyectado",
+              clase: "text-slate-800",
+            },
+            {
+              id: "saldo-proyectado",
+              titulo: "Saldo proyectado",
+              clase: "text-slate-800",
+            },
+            {
+              id: "porcentaje-proyectado",
+              titulo: "Utilización proyectada",
+              clase: "text-slate-800",
+            },
           ].map((indicador) => (
             <div class="rounded-lg border border-slate-200 p-4">
               <p class="text-xs text-slate-500">{indicador.titulo}</p>
@@ -157,8 +187,9 @@
           class="hidden rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
         >
           El gasto definitivo y el saldo presupuestario estarán disponibles
-          cuando se complete la integración de trabajos extras y diseñadores
-          externos.
+          cuando se complete la valorización real de trabajos extras y
+          diseñadores externos. Los montos asignados se utilizan únicamente para
+          la proyección económica.
         </div>
 
         <!-- FORMULARIO -->

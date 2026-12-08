@@ -153,9 +153,9 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
     class="mb-6 hidden rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
   >
     El gasto definitivo, el saldo y el porcentaje de ejecución estarán
-    disponibles cuando se complete la integración de trabajos extras y
-    diseñadores externos. Los importes de docentes y asesores ya están
-    integrados y se muestran como información económica conocida.
+    disponibles cuando se complete la valorización real de trabajos extras y
+    diseñadores externos. Los importes asignados a los equipos de diseño se
+    presentan por separado como información económica proyectada.
   </div>
 
   <!-- INDICADORES DOCENTES -->
@@ -240,6 +240,74 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
     </div>
   </section>
 
+  <!-- PROYECCION ECONOMICA -->
+
+  <section class="mb-6">
+    <h3 class="mb-1 text-sm font-semibold text-slate-700">
+      Proyección económica del proyecto
+    </h3>
+
+    <p class="mb-4 text-xs text-slate-500">
+      Incluye los montos asignados a equipos de diseño. No representa el gasto
+      definitivo ni los desembolsos efectivos.
+    </p>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {[
+        {
+          id: "diseno-extras",
+          titulo: "Monto asignado a equipo extras",
+          clase: "text-blue-700",
+        },
+        {
+          id: "diseno-externos",
+          titulo: "Monto asignado a diseñadores externos",
+          clase: "text-blue-700",
+        },
+        {
+          id: "diseno-total",
+          titulo: "Total asignado a diseño",
+          clase: "text-blue-700",
+        },
+        {
+          id: "gasto-proyectado",
+          titulo: "Gasto proyectado",
+          clase: "text-slate-800",
+        },
+        {
+          id: "saldo-proyectado",
+          titulo: "Saldo proyectado",
+          clase: "text-slate-800",
+        },
+        {
+          id: "porcentaje-proyectado",
+          titulo: "Utilización proyectada",
+          clase: "text-slate-800",
+        },
+      ].map((indicador) => (
+        <article class="rounded-xl border border-slate-200 bg-white p-4">
+          <p class="text-xs text-slate-500">{indicador.titulo}</p>
+
+          <p
+            id={`pre-card-${indicador.id}`}
+            class={`mt-2 text-xl font-semibold ${indicador.clase}`}
+          >
+            —
+          </p>
+        </article>
+      ))}
+    </div>
+
+    <div
+      id="pre-aviso-proyeccion"
+      class="mt-4 hidden rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
+    >
+      La proyección requiere información de asesorías y la configuración de
+      ambos montos asignados a los equipos de diseño en todos los semestres del
+      periodo seleccionado.
+    </div>
+  </section>
+
   <!-- COMPOSICION DEL GASTO -->
 
   <section class="mb-6 rounded-xl border border-slate-200 bg-white p-5">
@@ -248,7 +316,7 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
     </h3>
 
     <div class="overflow-x-auto">
-      <table class="w-full min-w-[450px] text-sm">
+      <table class="w-full min-w-112.5 text-sm">
         <thead class="bg-slate-50 text-xs text-slate-600">
           <tr>
             <th class="px-4 py-3 text-left">Concepto</th>
@@ -361,7 +429,7 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
     </header>
 
     <div class="overflow-x-auto">
-      <table class="w-full min-w-[1800px] text-left text-sm">
+      <table class="w-full min-w-[2500px] text-left text-sm">
         <thead class="bg-slate-50 text-xs text-slate-600">
           <tr>
             <th class="px-3 py-3">Semestre</th>
@@ -387,6 +455,16 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
             <th class="px-3 py-3 text-right">Saldo</th>
 
             <th class="px-3 py-3 text-right">Ejecución</th>
+
+            <th class="px-3 py-3 text-right">Equipo extras asignado</th>
+
+            <th class="px-3 py-3 text-right">Externos asignado</th>
+
+            <th class="px-3 py-3 text-right">Gasto proyectado</th>
+
+            <th class="px-3 py-3 text-right">Saldo proyectado</th>
+
+            <th class="px-3 py-3 text-right">Utilización proyectada</th>
 
             <th class="px-3 py-3">Estado</th>
 
@@ -696,6 +774,63 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
 
     texto("pre-card-asesores-pendiente", moneda(resumen.pendiente_asesores));
 
+    // PROYECCION ECONOMICA
+
+    texto(
+      "pre-card-diseno-extras",
+      moneda(resumen.monto_equipo_extras, "Sin completar"),
+    );
+
+    texto(
+      "pre-card-diseno-externos",
+      moneda(resumen.monto_disenadores_externos, "Sin completar"),
+    );
+
+    texto(
+      "pre-card-diseno-total",
+      moneda(resumen.total_asignado_diseno, "Por determinar"),
+    );
+
+    texto(
+      "pre-card-gasto-proyectado",
+      moneda(resumen.gasto_proyectado, "Por determinar"),
+    );
+
+    texto(
+      "pre-card-saldo-proyectado",
+      moneda(resumen.saldo_proyectado, "Por determinar"),
+    );
+
+    texto(
+      "pre-card-porcentaje-proyectado",
+      porcentaje(resumen.porcentaje_proyectado),
+    );
+
+    // COLOR DEL SALDO PROYECTADO
+
+    const saldoProyectado = elemento("pre-card-saldo-proyectado");
+
+    const deficitProyectado =
+      resumen.saldo_proyectado !== null &&
+      resumen.saldo_proyectado.startsWith("-");
+
+    saldoProyectado.classList.toggle("text-red-600", deficitProyectado);
+
+    saldoProyectado.classList.toggle(
+      "text-emerald-700",
+      resumen.saldo_proyectado !== null && !deficitProyectado,
+    );
+
+    saldoProyectado.classList.toggle(
+      "text-slate-800",
+      resumen.saldo_proyectado === null,
+    );
+
+    elemento("pre-aviso-proyeccion").classList.toggle(
+      "hidden",
+      resumen.proyeccion_completa,
+    );
+
     // COMPOSICION DEL GASTO
 
     texto("pre-gasto-docentes", moneda(resumen.pago_docentes));
@@ -788,6 +923,28 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
       "text-right whitespace-nowrap",
     );
 
+    // PROYECCION ECONOMICA
+
+    agregarCelda(fila, moneda(registro.monto_equipo_extras), claseMoneda);
+
+    agregarCelda(
+      fila,
+      moneda(registro.monto_disenadores_externos),
+      claseMoneda,
+    );
+
+    agregarCelda(fila, moneda(registro.gasto_proyectado), claseMoneda);
+
+    agregarCelda(
+      fila,
+      moneda(registro.saldo_proyectado),
+      `${claseMoneda} ${
+        registro.saldo_proyectado?.startsWith("-") ? "text-red-600" : ""
+      }`,
+    );
+
+    agregarCelda(fila, porcentaje(registro.porcentaje_proyectado), claseMoneda);
+
     // ESTADO
 
     const celdaEstado = agregarCelda(fila, "");
@@ -865,6 +1022,22 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
 
     agregarCelda(fila, porcentaje(anual.porcentaje_ejecucion), clase);
 
+    agregarCelda(fila, moneda(anual.monto_equipo_extras), clase);
+
+    agregarCelda(fila, moneda(anual.monto_disenadores_externos), clase);
+
+    agregarCelda(fila, moneda(anual.gasto_proyectado), clase);
+
+    agregarCelda(
+      fila,
+      moneda(anual.saldo_proyectado),
+      `${clase} ${
+        anual.saldo_proyectado?.startsWith("-") ? "text-red-600" : ""
+      }`,
+    );
+
+    agregarCelda(fila, porcentaje(anual.porcentaje_proyectado), clase);
+
     agregarCelda(
       fila,
       ETIQUETAS_ESTADO_PRESUPUESTO[anual.estado],
@@ -893,7 +1066,7 @@ const datosIniciales = JSON.stringify(registros).replace(/</g, "\\u003c");
       "py-8 text-center text-slate-500",
     );
 
-    celda.colSpan = 14;
+    celda.colSpan = 19;
 
     tabla.appendChild(fila);
 

@@ -24,6 +24,10 @@ import { centimosASolesTexto } from "../utils/moneda";
 
 import { validarIdTrabajoRealizado } from "../utils/trabajos-realizados";
 
+import { listarMontosEquiposDiseno } from "./montos-equipos-diseno.server";
+
+import { consolidarMontosEquiposDiseno } from "../utils/montos-equipos-diseno";
+
 // =============================================
 // CONFIGURACION
 // =============================================
@@ -360,6 +364,7 @@ export async function listarPresupuestosSemestrales(): Promise<
     trabajos,
     remuneraciones,
     pagosAsesores,
+    montosEquiposDiseno,
   ] = await Promise.all([
     consultarTabla<SemestreBD>("semestres", "id,codigo,inicio,fin"),
 
@@ -386,6 +391,8 @@ export async function listarPresupuestosSemestrales(): Promise<
       "pagos_asesores",
       "id,semestre_id,monto_total,monto_desembolsado",
     ),
+
+    listarMontosEquiposDiseno(),
   ]);
 
   // =========================================
@@ -522,6 +529,14 @@ export async function listarPresupuestosSemestrales(): Promise<
     acumulado.desembolsado_asesores += desembolsado;
   }
 
+  // VALIDAR MONTOS ASIGNADOS A EQUIPOS DE DISENO
+
+  for (const registro of montosEquiposDiseno) {
+    if (!acumulados.has(registro.semestre_id)) {
+      throw new Error("MONTO_EQUIPO_DISENO_SEMESTRE_INCONSISTENTE");
+    }
+  }
+
   // =========================================
   // CONSTRUIR RESUMEN SEMESTRAL
   // =========================================
@@ -543,8 +558,10 @@ export async function listarPresupuestosSemestrales(): Promise<
       acumulado.pago_asesores - acumulado.desembolsado_asesores,
     );
 
-    // Modulos pendientes de implementacion.
-    // Null indica gasto desconocido.
+    // GASTOS RECONOCIDOS
+    //
+    // La valorizacion real de trabajos extras
+    // y disenadores sigue pendiente.
 
     const componentesGasto = {
       pago_docentes: pagoDocentes,
@@ -553,10 +570,23 @@ export async function listarPresupuestosSemestrales(): Promise<
       disenadores_externos: null,
     };
 
+    // MONTOS ASIGNADOS A EQUIPOS DE DISENO
+
+    const montosDiseno = consolidarMontosEquiposDiseno(
+      montosEquiposDiseno,
+      semestre.id,
+    );
+
+    // CALCULO ECONOMICO Y PROYECCION
+
     const calculo = calcularPresupuesto({
       monto_asignado: presupuesto?.monto_asignado ?? null,
 
       ...componentesGasto,
+
+      monto_equipo_extras: montosDiseno.equipo_extras,
+
+      monto_disenadores_externos: montosDiseno.disenadores_externos,
     });
 
     return {

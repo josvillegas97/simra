@@ -209,6 +209,23 @@ export function calcularPresupuesto(
       ? null
       : validarImportePresupuestario(datos.disenadores_externos);
 
+  // MONTOS ASIGNADOS A EQUIPOS DE DISENO
+
+  const montoEquipoExtras =
+    datos.monto_equipo_extras == null
+      ? null
+      : validarImportePresupuestario(datos.monto_equipo_extras);
+
+  const montoDisenadoresExternos =
+    datos.monto_disenadores_externos == null
+      ? null
+      : validarImportePresupuestario(datos.monto_disenadores_externos);
+
+  const totalAsignadoDiseno =
+    montoEquipoExtras !== null && montoDisenadoresExternos !== null
+      ? montoEquipoExtras + montoDisenadoresExternos
+      : null;
+
   // Gastos de los modulos disponibles.
 
   const gastoConocido =
@@ -239,6 +256,31 @@ export function calcularPresupuesto(
         )
       : null;
 
+  // PROYECCION ECONOMICA DEL PROYECTO
+  //
+  // Los montos asignados a diseno no representan
+  // gastos reconocidos ni desembolsos.
+  //
+  // Se utilizan como estimaciones independientes
+  // de la valorizacion real de trabajos.
+
+  const proyeccionCompleta = asesores !== null && totalAsignadoDiseno !== null;
+
+  const gastoProyectado =
+    asesores !== null && totalAsignadoDiseno !== null
+      ? docentes + asesores + totalAsignadoDiseno
+      : null;
+
+  const saldoProyectado =
+    presupuesto !== null && gastoProyectado !== null
+      ? presupuesto - gastoProyectado
+      : null;
+
+  const porcentajeProyectado =
+    presupuesto !== null && gastoProyectado !== null
+      ? calcularPorcentajeEjecucion(presupuesto, gastoProyectado)
+      : null;
+
   return {
     monto_asignado:
       presupuesto === null ? null : centimosASolesTexto(presupuesto),
@@ -252,8 +294,32 @@ export function calcularPresupuesto(
 
     porcentaje_ejecucion: porcentaje,
 
-    integracion_completa: integracionCompleta,
+    monto_equipo_extras:
+      montoEquipoExtras === null
+        ? null
+        : centimosASolesTexto(montoEquipoExtras),
 
+    monto_disenadores_externos:
+      montoDisenadoresExternos === null
+        ? null
+        : centimosASolesTexto(montoDisenadoresExternos),
+
+    total_asignado_diseno:
+      totalAsignadoDiseno === null
+        ? null
+        : centimosASolesTexto(totalAsignadoDiseno),
+
+    gasto_proyectado:
+      gastoProyectado === null ? null : centimosASolesTexto(gastoProyectado),
+
+    saldo_proyectado:
+      saldoProyectado === null ? null : centimosASolesTexto(saldoProyectado),
+
+    porcentaje_proyectado: porcentajeProyectado,
+
+    proyeccion_completa: proyeccionCompleta,
+
+    integracion_completa: integracionCompleta,
     estado: obtenerEstadoPresupuesto(
       presupuesto,
 
@@ -369,6 +435,16 @@ export function calcularPresupuestoAnual(
     semestres.map((semestre) => semestre.disenadores_externos),
   );
 
+  // MONTOS ASIGNADOS ANUALES A EQUIPOS DE DISENO
+
+  const montoEquipoExtras = sumarImportesOpcionales(
+    semestres.map((semestre) => semestre.monto_equipo_extras),
+  );
+
+  const montoDisenadoresExternos = sumarImportesOpcionales(
+    semestres.map((semestre) => semestre.monto_disenadores_externos),
+  );
+
   // CALCULO CONSOLIDADO
 
   const resultado = calcularPresupuesto({
@@ -381,6 +457,10 @@ export function calcularPresupuestoAnual(
     trabajos_extras: trabajosExtras,
 
     disenadores_externos: disenadoresExternos,
+
+    monto_equipo_extras: montoEquipoExtras,
+
+    monto_disenadores_externos: montoDisenadoresExternos,
   });
 
   return {

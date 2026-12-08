@@ -1,0 +1,727 @@
+---
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+
+import ModalMontoEquipoDiseno from "../../../components/economico/ModalMontoEquipoDiseno.astro";
+
+import { listarEquiposDisenoSemestrales } from "../../../services/montos-equipos-diseno.server";
+
+export const prerender = false;
+
+if (!import.meta.env.DEV) {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+const semestres = await listarEquiposDisenoSemestrales();
+
+const datosIniciales = JSON.stringify(semestres).replace(/</g, "\\u003c");
+
+const conceptos = [
+  {
+    id: "extras",
+    titulo: "Equipo extras",
+    descripcion:
+      "Monto destinado a trabajos adicionales de producción académica.",
+  },
+  {
+    id: "externos",
+    titulo: "Diseñadores externos",
+    descripcion: "Monto destinado a servicios externos de diseño académico.",
+  },
+];
+---
+
+<AdminLayout
+  titulo="Diseñadores y recursos"
+  seccion="Económico"
+  descripcion="Configuración económica de equipos de producción de materiales académicos."
+>
+  <!-- MENSAJES -->
+
+  <div
+    id="med-page-mensaje"
+    role="status"
+    aria-live="polite"
+    class="mb-4 hidden rounded-lg border px-4 py-3 text-sm"
+  ></div>
+
+  <!-- INFORMACION DEL MODULO -->
+
+  <section class="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4">
+    <h3 class="text-sm font-semibold text-blue-800">
+      Configuración económica provisional
+    </h3>
+
+    <p class="mt-2 text-sm text-blue-700">
+      Los importes registrados corresponden a montos asignados a los equipos de
+      producción académica. No representan remuneraciones reconocidas ni
+      desembolsos efectivos.
+    </p>
+
+    <p class="mt-2 text-xs text-blue-600">
+      La valorización por recurso y diseñador se incorporará mediante el módulo
+      de Monitoreo Académico.
+    </p>
+  </section>
+
+  <!-- FILTRO SEMESTRAL -->
+
+  <section class="mb-6 flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4">
+    <div class="w-full max-w-sm">
+      <label
+        for="med-page-semestre"
+        class="mb-1 block text-sm font-medium text-slate-700"
+      >
+        Semestre académico
+      </label>
+
+      <select
+        id="med-page-semestre"
+        class="w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm"
+      >
+        {semestres.length === 0 ? (
+          <option value="">No existen semestres disponibles</option>
+        ) : (
+          semestres.map((semestre) => (
+            <option value={semestre.semestre_id}>
+              {semestre.semestre_codigo}
+            </option>
+          ))
+        )}
+      </select>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <span class="text-xs text-slate-500">Estado:</span>
+
+      <span
+        id="med-page-estado"
+        class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600"
+      >
+        Sin configurar
+      </span>
+
+      <button
+        id="med-page-recargar"
+        type="button"
+        class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+      >
+        Actualizar datos
+      </button>
+    </div>
+  </section>
+
+  <!-- TARJETAS POR CONCEPTO -->
+
+  <section class="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+    {conceptos.map((concepto) => (
+      <article class="rounded-xl border border-slate-200 bg-white p-5">
+        <h3 class="text-sm font-semibold text-slate-700">{concepto.titulo}</h3>
+
+        <p class="mt-1 text-xs text-slate-500">{concepto.descripcion}</p>
+
+        <p
+          id={`med-page-monto-${concepto.id}`}
+          class="mt-4 text-2xl font-semibold text-blue-700"
+        >
+          Sin registrar
+        </p>
+
+        <p
+          id={`med-page-observacion-${concepto.id}`}
+          class="mt-3 min-h-10 whitespace-pre-wrap wrap-break-words text-sm text-slate-500"
+        >
+          No existe un monto asignado.
+        </p>
+
+        <div class="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+          <button
+            id={`med-page-gestionar-${concepto.id}`}
+            type="button"
+            class="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+          >
+            Registrar monto
+          </button>
+
+          <button
+            id={`med-page-historial-${concepto.id}`}
+            type="button"
+            class="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            disabled
+          >
+            Ver historial
+          </button>
+        </div>
+      </article>
+    ))}
+  </section>
+
+  <!-- TOTALES ECONOMICOS -->
+
+  <section class="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+    <article class="rounded-xl border border-slate-200 bg-white p-5">
+      <p class="text-sm text-slate-500">Importe registrado</p>
+
+      <p
+        id="med-page-monto-registrado"
+        class="mt-3 text-2xl font-semibold text-slate-800"
+      >
+        S/ 0.00
+      </p>
+
+      <p class="mt-2 text-xs text-slate-500">
+        Suma de los conceptos actualmente registrados.
+      </p>
+    </article>
+
+    <article class="rounded-xl border border-slate-200 bg-slate-50 p-5">
+      <p class="text-sm text-slate-500">Total asignado</p>
+
+      <p
+        id="med-page-monto-total"
+        class="mt-3 text-2xl font-semibold text-slate-800"
+      >
+        No disponible
+      </p>
+
+      <p id="med-page-total-detalle" class="mt-2 text-xs text-slate-500">
+        Pendiente de configuración.
+      </p>
+    </article>
+  </section>
+
+  <!-- RESUMEN SEMESTRAL -->
+
+  <section class="rounded-xl border border-slate-200 bg-white">
+    <header class="border-b border-slate-200 p-5">
+      <h3 class="text-sm font-semibold text-slate-700">
+        Resumen económico por semestre
+      </h3>
+
+      <p class="mt-1 text-xs text-slate-500">
+        Montos vigentes destinados a cada equipo.
+      </p>
+    </header>
+
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-212.5 text-left text-sm">
+        <thead class="bg-slate-50 text-xs text-slate-600">
+          <tr>
+            <th class="px-4 py-3">Semestre</th>
+
+            <th class="px-4 py-3 text-right">Equipo extras</th>
+
+            <th class="px-4 py-3 text-right">Diseñadores externos</th>
+
+            <th class="px-4 py-3 text-right">Total registrado</th>
+
+            <th class="px-4 py-3 text-right">Total asignado</th>
+
+            <th class="px-4 py-3">Estado</th>
+
+            <th class="px-4 py-3 text-center">Acción</th>
+          </tr>
+        </thead>
+
+        <tbody id="med-page-tabla" class="divide-y divide-slate-100"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- MODAL -->
+
+  <ModalMontoEquipoDiseno />
+
+  <!-- DATOS INICIALES -->
+
+  <script
+    id="med-page-datos"
+    type="application/json"
+    set:html={datosIniciales}
+  ></script>
+</AdminLayout>
+
+<script>
+  import {
+    ETIQUETAS_ESTADO_CONFIGURACION_EQUIPO,
+    type EquiposDisenoSemestral,
+    type MontoEquipoDiseno,
+    type ConceptoEquipoDiseno,
+    type EstadoConfiguracionEquipoDiseno,
+  } from "../../../types/monto-equipo-diseno";
+
+  import { formatearMoneda } from "../../../utils/moneda";
+
+  import { consultarEquiposDisenoSemestrales } from "../../../lib/montos-equipos-diseno-api";
+
+  import { inicializarModalMontoEquipoDiseno } from "../../../lib/modal-monto-equipo-diseno";
+
+  // ===========================================
+  // REFERENCIAS DOM
+  // ===========================================
+
+  function elemento<T extends HTMLElement>(id: string): T {
+    const nodo = document.getElementById(id);
+
+    if (!nodo) {
+      throw new Error(`Elemento no encontrado: ${id}`);
+    }
+
+    return nodo as T;
+  }
+
+  function texto(id: string, valor: string): void {
+    elemento(id).textContent = valor;
+  }
+
+  const selectorSemestre = elemento<HTMLSelectElement>("med-page-semestre");
+
+  const tabla = elemento<HTMLTableSectionElement>("med-page-tabla");
+
+  const botonRecargar = elemento<HTMLButtonElement>("med-page-recargar");
+
+  // ===========================================
+  // ESTADO INICIAL
+  // ===========================================
+
+  let registros: EquiposDisenoSemestral[] = JSON.parse(
+    elemento("med-page-datos").textContent ?? "[]",
+  );
+
+  let requiereRecarga = false;
+
+  let cargando = false;
+
+  // ===========================================
+  // FORMATEAR IMPORTES OPCIONALES
+  // ===========================================
+
+  function importe(valor: string | null): string {
+    return valor === null ? "—" : formatearMoneda(valor);
+  }
+
+  function obtenerSemestreActual(): EquiposDisenoSemestral | null {
+    return (
+      registros.find(
+        (registro) => registro.semestre_id === selectorSemestre.value,
+      ) ?? null
+    );
+  }
+
+  // ===========================================
+  // MENSAJES
+  // ===========================================
+
+  function mostrarMensaje(
+    mensaje: string,
+    tipo: "exito" | "aviso" = "exito",
+  ): void {
+    const destino = elemento("med-page-mensaje");
+
+    destino.className = "mb-4 rounded-lg border px-4 py-3 text-sm";
+
+    if (tipo === "exito") {
+      destino.classList.add(
+        "border-emerald-200",
+        "bg-emerald-50",
+        "text-emerald-700",
+      );
+    } else {
+      destino.classList.add(
+        "border-amber-200",
+        "bg-amber-50",
+        "text-amber-800",
+      );
+    }
+
+    destino.textContent = mensaje;
+  }
+
+  function bloquearOperaciones(mensaje: string): void {
+    requiereRecarga = true;
+
+    mostrarMensaje(mensaje, "aviso");
+
+    actualizarVista();
+  }
+
+  // ===========================================
+  // ESTADOS DE CONFIGURACION
+  // ===========================================
+
+  function claseEstado(estado: EstadoConfiguracionEquipoDiseno): string {
+    const clases = {
+      sin_configurar: "bg-slate-100 text-slate-600",
+
+      configuracion_parcial: "bg-amber-100 text-amber-800",
+
+      configurado: "bg-emerald-100 text-emerald-700",
+    };
+
+    return clases[estado];
+  }
+
+  function renderizarEstado(
+    destino: HTMLElement,
+    estado: EstadoConfiguracionEquipoDiseno,
+  ): void {
+    destino.className = `whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium ${claseEstado(
+      estado,
+    )}`;
+
+    destino.textContent = ETIQUETAS_ESTADO_CONFIGURACION_EQUIPO[estado];
+  }
+
+  // ===========================================
+  // RENDERIZAR TARJETA POR CONCEPTO
+  // ===========================================
+
+  function renderizarConcepto(
+    prefijo: "extras" | "externos",
+    registro: MontoEquipoDiseno | null,
+    semestreDisponible: boolean,
+  ): void {
+    texto(
+      `med-page-monto-${prefijo}`,
+      registro ? formatearMoneda(registro.monto_asignado) : "Sin registrar",
+    );
+
+    texto(
+      `med-page-observacion-${prefijo}`,
+      registro?.observacion ?? "No existe un monto asignado.",
+    );
+
+    const gestionar = elemento<HTMLButtonElement>(
+      `med-page-gestionar-${prefijo}`,
+    );
+
+    const historial = elemento<HTMLButtonElement>(
+      `med-page-historial-${prefijo}`,
+    );
+
+    gestionar.textContent = registro ? "Modificar monto" : "Registrar monto";
+
+    gestionar.disabled = !semestreDisponible || requiereRecarga || cargando;
+
+    historial.disabled = !registro || requiereRecarga || cargando;
+  }
+
+  // ===========================================
+  // RENDERIZAR INDICADORES
+  // ===========================================
+
+  function renderizarIndicadores(): void {
+    const semestre = obtenerSemestreActual();
+
+    renderizarConcepto(
+      "extras",
+      semestre?.registro_equipo_extras ?? null,
+      semestre !== null,
+    );
+
+    renderizarConcepto(
+      "externos",
+      semestre?.registro_disenadores_externos ?? null,
+      semestre !== null,
+    );
+
+    renderizarEstado(
+      elemento("med-page-estado"),
+      semestre?.estado ?? "sin_configurar",
+    );
+
+    texto(
+      "med-page-monto-registrado",
+      formatearMoneda(semestre?.monto_registrado ?? "0.00"),
+    );
+
+    texto(
+      "med-page-monto-total",
+      semestre?.monto_total != null
+        ? formatearMoneda(semestre.monto_total)
+        : "No disponible",
+    );
+
+    texto(
+      "med-page-total-detalle",
+      semestre?.configuracion_completa
+        ? "Ambos conceptos tienen un monto asignado."
+        : "Pendiente de completar la configuración.",
+    );
+
+    selectorSemestre.disabled = cargando || registros.length === 0;
+  }
+
+  // ===========================================
+  // CONSTRUIR CELDAS
+  // ===========================================
+
+  function agregarCelda(
+    fila: HTMLTableRowElement,
+    valor: string,
+    clase = "",
+  ): HTMLTableCellElement {
+    const celda = document.createElement("td");
+
+    celda.className = `px-4 py-3 align-middle ${clase}`;
+
+    celda.textContent = valor;
+
+    fila.appendChild(celda);
+
+    return celda;
+  }
+
+  // ===========================================
+  // TABLA SEMESTRAL
+  // ===========================================
+
+  function renderizarTabla(): void {
+    tabla.replaceChildren();
+
+    if (registros.length === 0) {
+      const fila = document.createElement("tr");
+
+      const celda = agregarCelda(
+        fila,
+        "No existen semestres disponibles.",
+        "py-8 text-center text-slate-500",
+      );
+
+      celda.colSpan = 7;
+
+      tabla.appendChild(fila);
+
+      return;
+    }
+
+    const claseMoneda = "whitespace-nowrap text-right tabular-nums";
+
+    for (const registro of registros) {
+      const fila = document.createElement("tr");
+
+      fila.className =
+        registro.semestre_id === selectorSemestre.value
+          ? "bg-blue-50/50"
+          : "hover:bg-slate-50";
+
+      agregarCelda(
+        fila,
+        registro.semestre_codigo,
+        "font-medium text-slate-800",
+      );
+
+      agregarCelda(fila, importe(registro.equipo_extras), claseMoneda);
+
+      agregarCelda(fila, importe(registro.disenadores_externos), claseMoneda);
+
+      agregarCelda(
+        fila,
+        formatearMoneda(registro.monto_registrado),
+        claseMoneda,
+      );
+
+      agregarCelda(
+        fila,
+        importe(registro.monto_total),
+        `${claseMoneda} font-semibold`,
+      );
+
+      const estado = agregarCelda(fila, "");
+
+      const etiqueta = document.createElement("span");
+
+      renderizarEstado(etiqueta, registro.estado);
+
+      estado.appendChild(etiqueta);
+
+      const accion = agregarCelda(fila, "", "text-center");
+
+      const boton = document.createElement("button");
+
+      boton.type = "button";
+
+      boton.textContent = "Seleccionar";
+
+      boton.className =
+        "rounded-lg border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50";
+
+      boton.disabled = cargando;
+
+      boton.addEventListener("click", () => {
+        selectorSemestre.value = registro.semestre_id;
+
+        actualizarVista();
+      });
+
+      accion.appendChild(boton);
+
+      tabla.appendChild(fila);
+    }
+  }
+
+  // ===========================================
+  // ACTUALIZAR VISTA
+  // ===========================================
+
+  function actualizarVista(): void {
+    renderizarIndicadores();
+
+    renderizarTabla();
+  }
+
+  // ===========================================
+  // ACTUALIZAR REGISTROS
+  // ===========================================
+
+  function actualizarRegistros(
+    nuevosRegistros: EquiposDisenoSemestral[],
+  ): void {
+    const semestreAnterior = selectorSemestre.value;
+
+    registros = nuevosRegistros;
+
+    selectorSemestre.replaceChildren();
+
+    if (registros.length === 0) {
+      const opcion = document.createElement("option");
+
+      opcion.value = "";
+
+      opcion.textContent = "No existen semestres disponibles";
+
+      selectorSemestre.appendChild(opcion);
+    } else {
+      for (const registro of registros) {
+        const opcion = document.createElement("option");
+
+        opcion.value = registro.semestre_id;
+
+        opcion.textContent = registro.semestre_codigo;
+
+        selectorSemestre.appendChild(opcion);
+      }
+
+      if (
+        registros.some((registro) => registro.semestre_id === semestreAnterior)
+      ) {
+        selectorSemestre.value = semestreAnterior;
+      } else {
+        selectorSemestre.value = registros[0].semestre_id;
+      }
+    }
+
+    actualizarVista();
+  }
+
+  // ===========================================
+  // INTEGRACION DEL MODAL
+  // ===========================================
+
+  const modal = inicializarModalMontoEquipoDiseno({
+    alActualizar: actualizarRegistros,
+
+    alConfirmar: (mensaje) => {
+      mostrarMensaje(mensaje);
+    },
+
+    alRequerirRecarga: bloquearOperaciones,
+  });
+
+  // ===========================================
+  // ABRIR FORMULARIO
+  // ===========================================
+
+  function abrirConcepto(
+    concepto: ConceptoEquipoDiseno,
+    soloHistorial = false,
+  ): void {
+    if (requiereRecarga || cargando) {
+      return;
+    }
+
+    const semestre = obtenerSemestreActual();
+
+    if (!semestre) {
+      return;
+    }
+
+    void modal.abrir(semestre, concepto, soloHistorial);
+  }
+
+  // ===========================================
+  // RECARGAR INFORMACION
+  // ===========================================
+
+  botonRecargar.addEventListener("click", async () => {
+    if (cargando) {
+      return;
+    }
+
+    if (requiereRecarga) {
+      window.location.reload();
+
+      return;
+    }
+
+    cargando = true;
+
+    botonRecargar.disabled = true;
+
+    botonRecargar.textContent = "Actualizando...";
+
+    actualizarVista();
+
+    try {
+      const nuevosRegistros = await consultarEquiposDisenoSemestrales();
+
+      actualizarRegistros(nuevosRegistros);
+
+      mostrarMensaje("Información económica actualizada.");
+    } catch (error) {
+      mostrarMensaje(
+        error instanceof Error
+          ? error.message
+          : "No se pudo actualizar la información.",
+        "aviso",
+      );
+    } finally {
+      cargando = false;
+
+      botonRecargar.disabled = false;
+
+      botonRecargar.textContent = "Actualizar datos";
+
+      actualizarVista();
+    }
+  });
+
+  // ===========================================
+  // EVENTOS DE LOS CONCEPTOS
+  // ===========================================
+
+  elemento("med-page-gestionar-extras").addEventListener("click", () =>
+    abrirConcepto("equipo_extras"),
+  );
+
+  elemento("med-page-gestionar-externos").addEventListener("click", () =>
+    abrirConcepto("disenadores_externos"),
+  );
+
+  elemento("med-page-historial-extras").addEventListener("click", () =>
+    abrirConcepto("equipo_extras", true),
+  );
+
+  elemento("med-page-historial-externos").addEventListener("click", () =>
+    abrirConcepto("disenadores_externos", true),
+  );
+
+  selectorSemestre.addEventListener("change", actualizarVista);
+
+  // ===========================================
+  // INICIALIZACION
+  // ===========================================
+
+  actualizarVista();
+</script>

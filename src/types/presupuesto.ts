@@ -77,6 +77,10 @@ export interface ComponentesGastoPresupuestario {
 
 export interface DatosCalculoPresupuesto extends ComponentesGastoPresupuestario {
   monto_asignado: string | null;
+
+  monto_equipo_extras?: string | null;
+
+  monto_disenadores_externos?: string | null;
 }
 
 // =============================================
@@ -93,6 +97,26 @@ export interface ResultadoCalculoPresupuesto {
   saldo_presupuestario: string | null;
 
   porcentaje_ejecucion: string | null;
+
+  // Montos asignados a equipos de diseño.
+
+  monto_equipo_extras: string | null;
+
+  monto_disenadores_externos: string | null;
+
+  total_asignado_diseno: string | null;
+
+  // Resultados económicos proyectados.
+
+  gasto_proyectado: string | null;
+
+  saldo_proyectado: string | null;
+
+  porcentaje_proyectado: string | null;
+
+  proyeccion_completa: boolean;
+
+  // Integración económica definitiva.
 
   integracion_completa: boolean;
 
