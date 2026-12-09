@@ -1,0 +1,1151 @@
+---
+export const prerender = false;
+
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+
+import type {
+  CategoriaCatalogoMonitoreo,
+  EmpresaRecurso,
+  TipoRecursoMonitoreo,
+  EstadoMonitoreo,
+} from "../../../types/monitoreo-catalogos";
+
+if (!import.meta.env.DEV || import.meta.env.MODE !== "test") {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+const ruta = "/monitoreo/configuracion";
+
+const categorias = [
+  {
+    id: "empresas",
+    nombre: "Empresas responsables de recursos",
+    corto: "EMP",
+  },
+  {
+    id: "tipos_recurso",
+    nombre: "Tipos de recursos",
+    corto: "Tipos de recursos",
+  },
+  {
+    id: "estados_mdi",
+    nombre: "Estados MDI",
+    corto: "Estados MDI",
+  },
+  {
+    id: "estados_recurso",
+    nombre: "Estados de recursos",
+    corto: "Estados de recursos",
+  },
+] as const;
+
+// =============================================
+// VALIDAR CATEGORIA
+// =============================================
+
+function esCategoria(valor: unknown): valor is CategoriaCatalogoMonitoreo {
+  return (
+    valor === "empresas" ||
+    valor === "tipos_recurso" ||
+    valor === "estados_mdi" ||
+    valor === "estados_recurso"
+  );
+}
+
+const categoriaURL = Astro.url.searchParams.get("categoria");
+
+let categoria: CategoriaCatalogoMonitoreo = esCategoria(categoriaURL)
+  ? categoriaURL
+  : "empresas";
+
+const busqueda = Astro.url.searchParams.get("busqueda") ?? "";
+
+const filtroEstado = Astro.url.searchParams.get("estado") ?? "";
+
+const guardado = Astro.url.searchParams.get("guardado");
+
+// =============================================
+// VARIABLES DE INTERFAZ
+// =============================================
+
+type Registro = EmpresaRecurso | TipoRecursoMonitoreo | EstadoMonitoreo;
+
+let registros: Registro[] = [];
+
+let mensajeError = "";
+
+let mensajeCarga = "";
+
+let errores: Record<string, string> = {};
+
+let abrirModal = false;
+
+let valores = {
+  id: "",
+  updated_at: "",
+  codigo: "",
+  nombre: "",
+  color: "#64748b",
+  orden: "1",
+  activo: true,
+};
+
+// =============================================
+// PROCESAMIENTO DE SOLICITUDES
+// =============================================
+
+try {
+  const servicio = await import("../../../services/monitoreo-catalogos.server");
+
+  if (Astro.request.method === "POST") {
+    const origen = Astro.request.headers.get("origin");
+
+    if (origen !== Astro.url.origin) {
+      return new Response("Solicitud no autorizada", { status: 403 });
+    }
+
+    const formulario = await Astro.request.formData();
+
+    const categoriaFormulario = formulario.get("categoria");
+
+    if (!esCategoria(categoriaFormulario)) {
+      return new Response("Categoria no valida", { status: 400 });
+    }
+
+    categoria = categoriaFormulario;
+
+    const activoFormulario = formulario.get("activo");
+
+    if (activoFormulario !== "true" && activoFormulario !== "false") {
+      return new Response("Estado no valido", { status: 400 });
+    }
+
+    valores = {
+      id: String(formulario.get("id") ?? ""),
+
+      updated_at: String(formulario.get("updated_at") ?? ""),
+
+      codigo: String(formulario.get("codigo") ?? ""),
+
+      nombre: String(formulario.get("nombre") ?? ""),
+
+      color: String(formulario.get("color") ?? "#64748b"),
+
+      orden: String(formulario.get("orden") ?? ""),
+
+      activo: activoFormulario === "true",
+    };
+
+    const datosEmpresa = {
+      codigo: valores.codigo,
+      nombre: valores.nombre,
+      activo: valores.activo,
+    };
+
+    const datosRecurso = {
+      nombre: valores.nombre,
+      orden: Number(valores.orden),
+      activo: valores.activo,
+    };
+
+    const datosEstado = {
+      codigo: valores.codigo,
+      nombre: valores.nombre,
+      color: valores.color,
+      orden: Number(valores.orden),
+      activo: valores.activo,
+    };
+
+    try {
+      // =======================================
+      // EMPRESAS
+      // =======================================
+
+      if (categoria === "empresas") {
+        if (valores.id) {
+          await servicio.actualizarEmpresaRecurso(
+            valores.id,
+            valores.updated_at,
+            datosEmpresa,
+          );
+        } else {
+          await servicio.crearEmpresaRecurso(datosEmpresa);
+        }
+      }
+
+      // =======================================
+      // TIPOS DE RECURSOS
+      // =======================================
+
+      if (categoria === "tipos_recurso") {
+        if (valores.id) {
+          await servicio.actualizarTipoRecurso(
+            valores.id,
+            valores.updated_at,
+            datosRecurso,
+          );
+        } else {
+          await servicio.crearTipoRecurso(datosRecurso);
+        }
+      }
+
+      // =======================================
+      // ESTADOS MDI
+      // =======================================
+
+      if (categoria === "estados_mdi") {
+        if (valores.id) {
+          await servicio.actualizarEstadoMDI(
+            valores.id,
+            valores.updated_at,
+            datosEstado,
+          );
+        } else {
+          await servicio.crearEstadoMDI(datosEstado);
+        }
+      }
+
+      // =======================================
+      // ESTADOS DE RECURSOS
+      // =======================================
+
+      if (categoria === "estados_recurso") {
+        if (valores.id) {
+          await servicio.actualizarEstadoRecurso(
+            valores.id,
+            valores.updated_at,
+            datosEstado,
+          );
+        } else {
+          await servicio.crearEstadoRecurso(datosEstado);
+        }
+      }
+
+      const parametros = new URLSearchParams({
+        categoria,
+
+        guardado: valores.id ? "actualizado" : "creado",
+      });
+
+      return Astro.redirect(`${ruta}?${parametros.toString()}`, 303);
+    } catch (error) {
+      abrirModal = true;
+
+      if (error instanceof servicio.ErrorCatalogoMonitoreo) {
+        mensajeError = error.message;
+
+        errores = error.errores;
+      } else {
+        mensajeError = "No fue posible guardar el registro.";
+
+        console.error("[SIMRA] Error guardando catalogo academico.");
+      }
+    }
+  } else if (Astro.request.method !== "GET") {
+    return new Response("Metodo no permitido", {
+      status: 405,
+      headers: {
+        Allow: "GET, POST",
+      },
+    });
+  }
+
+  // ===========================================
+  // CONSULTAR CATALOGOS
+  // ===========================================
+
+  const filtros = {
+    busqueda,
+
+    activo:
+      filtroEstado === "activo"
+        ? true
+        : filtroEstado === "inactivo"
+          ? false
+          : undefined,
+  };
+
+  switch (categoria) {
+    case "empresas":
+      registros = await servicio.listarEmpresasRecursos(filtros);
+      break;
+
+    case "tipos_recurso":
+      registros = await servicio.listarTiposRecursos(filtros);
+      break;
+
+    case "estados_mdi":
+      registros = await servicio.listarEstadosMDI(filtros);
+      break;
+
+    case "estados_recurso":
+      registros = await servicio.listarEstadosRecursos(filtros);
+      break;
+  }
+} catch (error) {
+  mensajeCarga = "No fue posible cargar el catálogo académico.";
+
+  console.error("[SIMRA] Error cargando catalogo academico.");
+}
+
+// =============================================
+// CONFIGURACION DE INTERFAZ
+// =============================================
+
+const categoriaActual = categorias.find((item) => item.id === categoria)!;
+
+const esEmpresa = categoria === "empresas";
+
+const esEstado = categoria === "estados_mdi" || categoria === "estados_recurso";
+
+const esEstadoRecurso = categoria === "estados_recurso";
+
+const esEsencial =
+  esEstadoRecurso &&
+  (valores.codigo === "aprobado" || valores.codigo === "implementado");
+
+const cantidadColumnas = esEstado ? 7 : 5;
+
+const claseInput =
+  "w-full rounded-lg border border-slate-300 " +
+  "bg-white px-3 py-2 text-sm text-slate-700 " +
+  "focus:border-blue-500 focus:outline-none " +
+  "focus:ring-2 focus:ring-blue-100";
+
+const claseBoton =
+  "rounded-lg bg-blue-600 px-4 py-2 " +
+  "text-sm font-medium text-white " +
+  "hover:bg-blue-700 disabled:opacity-50";
+
+const claseSecundario =
+  "rounded-lg border border-slate-300 " +
+  "bg-white px-4 py-2 text-sm " +
+  "font-medium text-slate-700 " +
+  "hover:bg-slate-50";
+
+const colorInicial = /^#[0-9a-f]{6}$/i.test(valores.color)
+  ? valores.color
+  : "#64748b";
+---
+
+<AdminLayout
+  titulo="Configuración académica"
+  seccion="Monitoreo Académico"
+  descripcion="Administración de empresas, tipos de recursos y estados de monitoreo."
+>
+  <section class="space-y-5">
+    <!-- MENSAJES -->
+
+    {(guardado === "creado" || guardado === "actualizado") && (
+      <div
+        role="status"
+        class="rounded-lg border border-green-200
+                 bg-green-50 p-3 text-sm text-green-800"
+      >
+        {guardado === "creado"
+          ? "Registro creado correctamente."
+          : "Registro actualizado correctamente."}
+      </div>
+    )}
+
+    {mensajeCarga && (
+      <div
+        role="alert"
+        class="rounded-lg border border-red-200
+                 bg-red-50 p-3 text-sm text-red-700"
+      >
+        {mensajeCarga}
+      </div>
+    )}
+
+    <!-- PESTANAS -->
+
+    <div class="rounded-xl border border-slate-200 bg-white">
+      <nav
+        aria-label="Catálogos académicos"
+        class="flex flex-wrap gap-1 border-b
+               border-slate-200 px-4 pt-3"
+      >
+        {categorias.map((item) => (
+          <a
+            href={`${ruta}?categoria=${item.id}`}
+            aria-current={categoria === item.id ? "page" : undefined}
+            class:list={[
+              "border-b-2 px-4 py-3 text-sm font-medium",
+
+              categoria === item.id
+                ? "border-blue-600 text-blue-600"
+                : "border-transparent text-slate-500 hover:text-slate-800",
+            ]}
+          >
+            {item.corto}
+          </a>
+        ))}
+      </nav>
+
+      <div class="space-y-4 p-4">
+        <!-- ENCABEZADO DEL CATALOGO -->
+
+        <div
+          class="flex flex-wrap items-center
+                 justify-between gap-3"
+        >
+          <h2 class="font-semibold text-slate-700">{categoriaActual.nombre}</h2>
+
+          <button
+            id="btn-nuevo-catalogo"
+            type="button"
+            class={claseBoton}
+            disabled={Boolean(mensajeCarga)}
+          >
+            + Nuevo registro
+          </button>
+        </div>
+
+        <!-- FILTROS -->
+
+        <form method="GET" action={ruta} class="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="categoria" value={categoria} />
+
+          <div class="min-w-52 flex-1">
+            <label
+              for="filtro-busqueda"
+              class="mb-1 block text-xs
+                     font-medium text-slate-600"
+            >
+              Buscar
+            </label>
+
+            <input
+              id="filtro-busqueda"
+              type="search"
+              name="busqueda"
+              value={busqueda}
+              placeholder={
+                esEmpresa || esEstado ? "Código o nombre" : "Nombre del recurso"
+              }
+              class={claseInput}
+            />
+          </div>
+
+          <div class="min-w-36">
+            <label
+              for="filtro-estado"
+              class="mb-1 block text-xs
+                     font-medium text-slate-600"
+            >
+              Estado
+            </label>
+
+            <select id="filtro-estado" name="estado" class={claseInput}>
+              <option value="">Todos</option>
+
+              <option value="activo" selected={filtroEstado === "activo"}>
+                Activos
+              </option>
+
+              <option value="inactivo" selected={filtroEstado === "inactivo"}>
+                Inactivos
+              </option>
+            </select>
+          </div>
+
+          <button type="submit" class={claseSecundario}>
+            Buscar
+          </button>
+
+          <a href={`${ruta}?categoria=${categoria}`} class={claseSecundario}>
+            Limpiar
+          </a>
+        </form>
+
+        <!-- TABLA -->
+
+        <div
+          class="overflow-x-auto rounded-lg
+                 border border-slate-200"
+        >
+          <table class="w-full text-left text-sm">
+            <thead
+              class="border-b border-slate-200
+                     bg-slate-50 text-slate-600"
+            >
+              <tr>
+                <th class="w-14 px-4 py-3">N.º</th>
+
+                {!esEmpresa && <th class="px-4 py-3">Orden</th>}
+
+                {(esEmpresa || esEstado) && <th class="px-4 py-3">Código</th>}
+
+                <th class="px-4 py-3">Nombre</th>
+
+                {esEstado && <th class="px-4 py-3">Color</th>}
+
+                <th class="px-4 py-3">Estado</th>
+
+                <th class="px-4 py-3 text-right">Acciones</th>
+              </tr>
+            </thead>
+
+            <tbody class="divide-y divide-slate-100">
+              {registros.map((registro, indice) => (
+                <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-3 text-slate-500">{indice + 1}</td>
+
+                  {!esEmpresa && (
+                    <td class="px-4 py-3">
+                      {"orden" in registro ? registro.orden : "—"}
+                    </td>
+                  )}
+
+                  {(esEmpresa || esEstado) && (
+                    <td class="px-4 py-3">
+                      <span
+                        class="rounded bg-slate-100
+                                   px-2 py-1 text-xs
+                                   font-medium text-slate-600"
+                      >
+                        {"codigo" in registro ? registro.codigo : "—"}
+                      </span>
+                    </td>
+                  )}
+
+                  <td
+                    class="px-4 py-3 font-medium
+                             text-slate-700"
+                  >
+                    {registro.nombre}
+                  </td>
+
+                  {esEstado && (
+                    <td class="px-4 py-3">
+                      {"color" in registro && (
+                        <div class="flex items-center gap-2">
+                          <span
+                            class="inline-block h-5 w-5
+                                         rounded border
+                                         border-slate-200"
+                            style={{
+                              backgroundColor: /^#[0-9a-f]{6}$/i.test(
+                                registro.color,
+                              )
+                                ? registro.color
+                                : "#64748b",
+                            }}
+                          />
+
+                          <span class="text-xs text-slate-500">
+                            {registro.color}
+                          </span>
+                        </div>
+                      )}
+                    </td>
+                  )}
+
+                  <td class="px-4 py-3">
+                    <span
+                      class:list={[
+                        "inline-flex rounded-full px-2.5 py-1 text-xs font-medium",
+
+                        registro.activo
+                          ? "bg-green-100 text-green-700"
+                          : "bg-slate-100 text-slate-500",
+                      ]}
+                    >
+                      {registro.activo ? "Activo" : "Inactivo"}
+                    </span>
+                  </td>
+
+                  <td class="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      class="btn-editar-catalogo
+                               rounded-md px-3 py-1.5
+                               text-sm font-medium
+                               text-blue-600
+                               hover:bg-blue-50"
+                      data-registro={JSON.stringify(registro)}
+                    >
+                      Editar
+                    </button>
+                  </td>
+                </tr>
+              ))}
+
+              {registros.length === 0 && (
+                <tr>
+                  <td colspan={cantidadColumnas} class="px-4 py-12 text-center">
+                    <p class="font-medium text-slate-600">
+                      {mensajeCarga
+                        ? "Información no disponible"
+                        : "No se encontraron registros"}
+                    </p>
+
+                    <p class="mt-1 text-sm text-slate-400">
+                      {mensajeCarga
+                        ? "Intente cargar nuevamente la página."
+                        : "Registre información o modifique los filtros."}
+                    </p>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <p class="text-xs text-slate-500">
+          {registros.length} registro(s) encontrado(s).
+        </p>
+      </div>
+    </div>
+
+    <!-- MODAL DE REGISTRO Y EDICION -->
+
+    <dialog
+      id="modal-catalogo"
+      aria-labelledby="titulo-modal-catalogo"
+      data-reabrir={String(abrirModal)}
+      data-categoria={categoria}
+      class="m-auto w-full max-w-lg rounded-xl
+             border border-slate-200 bg-white
+             p-0 shadow-xl backdrop:bg-black/40"
+    >
+      <form
+        id="form-catalogo"
+        method="POST"
+        action={`${ruta}?categoria=${categoria}`}
+      >
+        <!-- ENCABEZADO MODAL -->
+
+        <div
+          class="flex items-center justify-between
+                 border-b border-slate-200 p-5"
+        >
+          <h2
+            id="titulo-modal-catalogo"
+            class="text-lg font-semibold text-slate-800"
+          >
+            {valores.id ? "Editar registro" : "Nuevo registro"}
+          </h2>
+
+          <button
+            type="button"
+            data-cerrar-modal
+            aria-label="Cerrar"
+            class="text-xl text-slate-400
+                   hover:text-slate-700"
+          >
+            ×
+          </button>
+        </div>
+
+        <!-- CONTENIDO MODAL -->
+
+        <div class="space-y-4 p-5">
+          <input type="hidden" name="categoria" value={categoria} />
+
+          <input type="hidden" name="id" value={valores.id} />
+
+          <input type="hidden" name="updated_at" value={valores.updated_at} />
+
+          {mensajeError && (
+            <div
+              role="alert"
+              data-error-formulario
+              class="rounded-lg border border-red-200
+                       bg-red-50 p-3 text-sm text-red-700"
+            >
+              {mensajeError}
+            </div>
+          )}
+
+          <!-- CODIGO -->
+
+          {(esEmpresa || esEstado) && (
+            <div>
+              <label
+                for="catalogo-codigo"
+                class="mb-1 block text-sm
+                         font-medium text-slate-700"
+              >
+                {esEmpresa ? "Código EMP" : "Código técnico"}
+              </label>
+
+              <input
+                id="catalogo-codigo"
+                name="codigo"
+                value={valores.codigo}
+                maxlength={esEmpresa ? 30 : 50}
+                required
+                readonly={esEstado && Boolean(valores.id)}
+                placeholder={esEmpresa ? "Ej. EAD" : "Ej. en_revision"}
+                class={`${claseInput} read-only:bg-slate-100`}
+              />
+
+              <p class="mt-1 text-xs text-slate-500">
+                {esEmpresa
+                  ? "Código abreviado visible en el monitoreo matricial."
+                  : "El código técnico no podrá modificarse después de guardar."}
+              </p>
+
+              {errores.codigo && (
+                <p data-error-formulario class="mt-1 text-xs text-red-600">
+                  {errores.codigo}
+                </p>
+              )}
+            </div>
+          )}
+
+          <!-- NOMBRE -->
+
+          <div>
+            <label
+              for="catalogo-nombre"
+              class="mb-1 block text-sm
+                     font-medium text-slate-700"
+            >
+              Nombre
+            </label>
+
+            <input
+              id="catalogo-nombre"
+              name="nombre"
+              value={valores.nombre}
+              maxlength={esEmpresa ? 150 : 100}
+              minlength={esEmpresa ? 2 : 1}
+              required
+              class={claseInput}
+            />
+
+            {errores.nombre && (
+              <p data-error-formulario class="mt-1 text-xs text-red-600">
+                {errores.nombre}
+              </p>
+            )}
+          </div>
+
+          <!-- ORDEN -->
+
+          {!esEmpresa && (
+            <div>
+              <label
+                for="catalogo-orden"
+                class="mb-1 block text-sm
+                         font-medium text-slate-700"
+              >
+                Orden
+              </label>
+
+              <input
+                id="catalogo-orden"
+                name="orden"
+                type="number"
+                min="1"
+                max="2147483647"
+                step="1"
+                value={valores.orden}
+                required
+                class={claseInput}
+              />
+
+              {errores.orden && (
+                <p data-error-formulario class="mt-1 text-xs text-red-600">
+                  {errores.orden}
+                </p>
+              )}
+            </div>
+          )}
+
+          <!-- COLOR -->
+
+          {esEstado && (
+            <div>
+              <label
+                for="catalogo-color"
+                class="mb-1 block text-sm
+                         font-medium text-slate-700"
+              >
+                Color del estado
+              </label>
+
+              <div class="flex items-center gap-3">
+                <input
+                  id="selector-color"
+                  type="color"
+                  aria-label="Seleccionar color"
+                  value={colorInicial}
+                  class="h-10 w-14 cursor-pointer
+                           rounded border border-slate-300"
+                />
+
+                <input
+                  id="catalogo-color"
+                  name="color"
+                  value={valores.color}
+                  maxlength="7"
+                  pattern="#[0-9a-fA-F]{6}"
+                  required
+                  placeholder="#64748b"
+                  class={claseInput}
+                />
+              </div>
+
+              {errores.color && (
+                <p data-error-formulario class="mt-1 text-xs text-red-600">
+                  {errores.color}
+                </p>
+              )}
+
+              <div
+                class="mt-3 rounded-lg
+                         border border-slate-200 p-3"
+              >
+                <p class="mb-2 text-xs text-slate-500">
+                  Vista previa del estado
+                </p>
+
+                <div class="flex items-center gap-2">
+                  <span
+                    id="preview-color"
+                    class="h-3 w-3 rounded-full"
+                    style={{
+                      backgroundColor: colorInicial,
+                    }}
+                  />
+
+                  <span
+                    id="preview-nombre"
+                    class="text-sm font-medium text-slate-700"
+                  >
+                    {valores.nombre || "Nombre del estado"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <!-- ESTADO ACTIVO -->
+
+          <div>
+            <label
+              for="catalogo-activo"
+              class="mb-1 block text-sm
+                     font-medium text-slate-700"
+            >
+              Estado
+            </label>
+
+            <select id="catalogo-activo" name="activo" class={claseInput}>
+              <option value="true" selected={valores.activo || esEsencial}>
+                Activo
+              </option>
+
+              <option
+                value="false"
+                selected={!valores.activo && !esEsencial}
+                disabled={esEsencial}
+              >
+                Inactivo
+              </option>
+            </select>
+
+            <p
+              id="aviso-estado-esencial"
+              class:list={[
+                "mt-1 text-xs text-amber-700",
+                !esEsencial && "hidden",
+              ]}
+            >
+              Este estado es necesario para el proceso de despliegue y no puede
+              desactivarse.
+            </p>
+
+            <p class="mt-1 text-xs text-slate-500">
+              Los registros inactivos conservan sus referencias históricas.
+            </p>
+
+            {errores.activo && (
+              <p data-error-formulario class="mt-1 text-xs text-red-600">
+                {errores.activo}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <!-- ACCIONES MODAL -->
+
+        <div
+          class="flex justify-end gap-2 border-t
+                 border-slate-200 p-5"
+        >
+          <button type="button" data-cerrar-modal class={claseSecundario}>
+            Cancelar
+          </button>
+
+          <button id="btn-guardar-catalogo" type="submit" class={claseBoton}>
+            Guardar
+          </button>
+        </div>
+      </form>
+    </dialog>
+  </section>
+</AdminLayout>
+
+<script>
+  const modal = document.querySelector<HTMLDialogElement>("#modal-catalogo");
+
+  const formulario = document.querySelector<HTMLFormElement>("#form-catalogo");
+
+  const titulo = document.querySelector<HTMLElement>("#titulo-modal-catalogo");
+
+  const guardar = document.querySelector<HTMLButtonElement>(
+    "#btn-guardar-catalogo",
+  );
+
+  const codigo = document.querySelector<HTMLInputElement>("#catalogo-codigo");
+
+  const nombre = document.querySelector<HTMLInputElement>("#catalogo-nombre");
+
+  const color = document.querySelector<HTMLInputElement>("#catalogo-color");
+
+  const selectorColor =
+    document.querySelector<HTMLInputElement>("#selector-color");
+
+  const previewColor = document.querySelector<HTMLElement>("#preview-color");
+
+  const previewNombre = document.querySelector<HTMLElement>("#preview-nombre");
+
+  const activo = document.querySelector<HTMLSelectElement>("#catalogo-activo");
+
+  const avisoEsencial = document.querySelector<HTMLElement>(
+    "#aviso-estado-esencial",
+  );
+
+  const categoria = modal?.dataset.categoria ?? "";
+
+  const esEstado =
+    categoria === "estados_mdi" || categoria === "estados_recurso";
+
+  // ===========================================
+  // FUNCIONES GENERALES
+  // ===========================================
+
+  function asignarValor(campo: string, valor: string): void {
+    const elemento = formulario?.elements.namedItem(campo);
+
+    if (
+      elemento instanceof HTMLInputElement ||
+      elemento instanceof HTMLSelectElement
+    ) {
+      elemento.value = valor;
+    }
+  }
+
+  function limpiarErrores(): void {
+    formulario
+      ?.querySelectorAll("[data-error-formulario]")
+      .forEach((elemento) => {
+        elemento.remove();
+      });
+  }
+
+  // ===========================================
+  // PROTEGER ESTADOS ESENCIALES
+  // ===========================================
+
+  function actualizarProteccion(): void {
+    const codigoActual = codigo?.value.trim().toLowerCase();
+
+    const esencial =
+      categoria === "estados_recurso" &&
+      (codigoActual === "aprobado" || codigoActual === "implementado");
+
+    const opcionInactivo = activo?.querySelector<HTMLOptionElement>(
+      'option[value="false"]',
+    );
+
+    if (opcionInactivo) {
+      opcionInactivo.disabled = esencial;
+    }
+
+    if (esencial && activo) {
+      activo.value = "true";
+    }
+
+    avisoEsencial?.classList.toggle("hidden", !esencial);
+  }
+
+  // ===========================================
+  // VISTA PREVIA DEL COLOR
+  // ===========================================
+
+  function actualizarVistaPrevia(): void {
+    const valorColor = color?.value ?? "#64748b";
+
+    const colorValido = /^#[0-9a-f]{6}$/i.test(valorColor);
+
+    if (colorValido && selectorColor) {
+      selectorColor.value = valorColor;
+    }
+
+    if (previewColor) {
+      previewColor.style.backgroundColor = colorValido ? valorColor : "#64748b";
+    }
+
+    if (previewNombre) {
+      previewNombre.textContent = nombre?.value.trim() || "Nombre del estado";
+    }
+  }
+
+  selectorColor?.addEventListener("input", () => {
+    if (color) {
+      color.value = selectorColor.value;
+    }
+
+    actualizarVistaPrevia();
+  });
+
+  color?.addEventListener("input", actualizarVistaPrevia);
+
+  nombre?.addEventListener("input", actualizarVistaPrevia);
+
+  codigo?.addEventListener("input", () => {
+    if (categoria === "empresas") {
+      codigo.value = codigo.value.toUpperCase();
+    }
+
+    if (esEstado) {
+      codigo.value = codigo.value.toLowerCase();
+    }
+
+    actualizarProteccion();
+  });
+
+  // ===========================================
+  // NUEVO REGISTRO
+  // ===========================================
+
+  function abrirNuevo(): void {
+    formulario?.reset();
+
+    limpiarErrores();
+
+    asignarValor("id", "");
+    asignarValor("updated_at", "");
+    asignarValor("codigo", "");
+    asignarValor("nombre", "");
+    asignarValor("orden", "1");
+    asignarValor("color", "#64748b");
+    asignarValor("activo", "true");
+
+    if (codigo) {
+      codigo.readOnly = false;
+    }
+
+    if (titulo) {
+      titulo.textContent = "Nuevo registro";
+    }
+
+    actualizarProteccion();
+
+    actualizarVistaPrevia();
+
+    modal?.showModal();
+  }
+
+  document
+    .querySelector("#btn-nuevo-catalogo")
+    ?.addEventListener("click", abrirNuevo);
+
+  // ===========================================
+  // EDITAR REGISTRO
+  // ===========================================
+
+  document
+    .querySelectorAll<HTMLButtonElement>(".btn-editar-catalogo")
+    .forEach((boton) => {
+      boton.addEventListener("click", () => {
+        const contenido = boton.dataset.registro;
+
+        if (!contenido) return;
+
+        const registro = JSON.parse(contenido);
+
+        limpiarErrores();
+
+        asignarValor("id", registro.id);
+
+        asignarValor("updated_at", registro.updated_at);
+
+        asignarValor("codigo", registro.codigo ?? "");
+
+        asignarValor("nombre", registro.nombre);
+
+        asignarValor("orden", String(registro.orden ?? 1));
+
+        asignarValor("color", registro.color ?? "#64748b");
+
+        asignarValor("activo", String(registro.activo));
+
+        if (codigo) {
+          codigo.readOnly = esEstado;
+        }
+
+        if (titulo) {
+          titulo.textContent = "Editar registro";
+        }
+
+        actualizarProteccion();
+
+        actualizarVistaPrevia();
+
+        modal?.showModal();
+      });
+    });
+
+  // ===========================================
+  // CERRAR MODAL
+  // ===========================================
+
+  document.querySelectorAll("[data-cerrar-modal]").forEach((boton) => {
+    boton.addEventListener("click", () => {
+      modal?.close();
+    });
+  });
+
+  // ===========================================
+  // PROTEGER ENVIO DUPLICADO
+  // ===========================================
+
+  formulario?.addEventListener("submit", () => {
+    if (guardar) {
+      guardar.disabled = true;
+
+      guardar.textContent = "Guardando...";
+    }
+  });
+
+  window.addEventListener("pageshow", () => {
+    if (guardar) {
+      guardar.disabled = false;
+
+      guardar.textContent = "Guardar";
+    }
+  });
+
+  // ===========================================
+  // REABRIR MODAL SI EXISTEN ERRORES
+  // ===========================================
+
+  actualizarProteccion();
+
+  actualizarVistaPrevia();
+
+  if (modal?.dataset.reabrir === "true") {
+    modal.showModal();
+  }
+</script>

@@ -1,0 +1,813 @@
+---
+export const prerender = false;
+
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+
+import type {
+  CategoriaPersonalMonitoreo,
+  PersonalMonitoreo,
+  DisenadorRecurso,
+} from "../../../types/monitoreo-catalogos";
+
+if (!import.meta.env.DEV || import.meta.env.MODE !== "test") {
+  return new Response("Acceso no disponible", {
+    status: 403,
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+const ruta = "/monitoreo/personal";
+
+const categorias = [
+  {
+    id: "di",
+    nombre: "Diseñadores instruccionales",
+    corto: "DI",
+  },
+  {
+    id: "disenadores",
+    nombre: "Diseñadores de recursos",
+    corto: "Diseñadores",
+  },
+  {
+    id: "ti",
+    nombre: "Responsables TI",
+    corto: "TI",
+  },
+] as const;
+
+function esCategoria(valor: unknown): valor is CategoriaPersonalMonitoreo {
+  return valor === "di" || valor === "disenadores" || valor === "ti";
+}
+
+const categoriaURL = Astro.url.searchParams.get("categoria");
+
+let categoria: CategoriaPersonalMonitoreo = esCategoria(categoriaURL)
+  ? categoriaURL
+  : "di";
+
+const busqueda = Astro.url.searchParams.get("busqueda") ?? "";
+
+const filtroEstado = Astro.url.searchParams.get("estado") ?? "";
+
+const filtroTipo = Astro.url.searchParams.get("tipo") ?? "";
+
+const guardado = Astro.url.searchParams.get("guardado");
+
+let registros: (PersonalMonitoreo | DisenadorRecurso)[] = [];
+
+let mensajeError = "";
+
+let mensajeCarga = "";
+
+let errores: Record<string, string> = {};
+
+let abrirModal = false;
+
+let valores = {
+  id: "",
+  updated_at: "",
+  nombres: "",
+  apellidos: "",
+  tipo_personal: "",
+  activo: true,
+};
+
+// =============================================
+// SERVICIOS Y PROCESAMIENTO
+// =============================================
+
+try {
+  const servicio = await import("../../../services/monitoreo-catalogos.server");
+
+  if (Astro.request.method === "POST") {
+    const origen = Astro.request.headers.get("origin");
+
+    if (origen !== Astro.url.origin) {
+      return new Response("Solicitud no autorizada", { status: 403 });
+    }
+
+    const formulario = await Astro.request.formData();
+
+    const categoriaFormulario = formulario.get("categoria");
+
+    if (!esCategoria(categoriaFormulario)) {
+      return new Response("Categoria no valida", { status: 400 });
+    }
+
+    categoria = categoriaFormulario;
+
+    valores = {
+      id: String(formulario.get("id") ?? ""),
+
+      updated_at: String(formulario.get("updated_at") ?? ""),
+
+      nombres: String(formulario.get("nombres") ?? ""),
+
+      apellidos: String(formulario.get("apellidos") ?? ""),
+
+      tipo_personal: String(formulario.get("tipo_personal") ?? ""),
+
+      activo: formulario.get("activo") === "true",
+    };
+
+    const datos = {
+      nombres: valores.nombres,
+      apellidos: valores.apellidos,
+      activo: valores.activo,
+    };
+
+    const datosDisenador = {
+      ...datos,
+      tipo_personal: valores.tipo_personal,
+    };
+
+    try {
+      if (categoria === "di") {
+        if (valores.id) {
+          await servicio.actualizarDisenadorInstruccional(
+            valores.id,
+            valores.updated_at,
+            datos,
+          );
+        } else {
+          await servicio.crearDisenadorInstruccional(datos);
+        }
+      }
+
+      if (categoria === "disenadores") {
+        if (valores.id) {
+          await servicio.actualizarDisenadorRecurso(
+            valores.id,
+            valores.updated_at,
+            datosDisenador,
+          );
+        } else {
+          await servicio.crearDisenadorRecurso(datosDisenador);
+        }
+      }
+
+      if (categoria === "ti") {
+        if (valores.id) {
+          await servicio.actualizarResponsableTI(
+            valores.id,
+            valores.updated_at,
+            datos,
+          );
+        } else {
+          await servicio.crearResponsableTI(datos);
+        }
+      }
+
+      const parametros = new URLSearchParams({
+        categoria,
+        guardado: valores.id ? "actualizado" : "creado",
+      });
+
+      return Astro.redirect(`${ruta}?${parametros.toString()}`, 303);
+    } catch (error) {
+      abrirModal = true;
+
+      if (error instanceof servicio.ErrorCatalogoMonitoreo) {
+        mensajeError = error.message;
+
+        errores = error.errores;
+      } else {
+        mensajeError = "No fue posible guardar el registro.";
+
+        console.error("[SIMRA] Error guardando personal.");
+      }
+    }
+  } else if (Astro.request.method !== "GET") {
+    return new Response("Metodo no permitido", {
+      status: 405,
+      headers: {
+        Allow: "GET, POST",
+      },
+    });
+  }
+
+  // ===========================================
+  // CONSULTAR PERSONAL
+  // ===========================================
+
+  const filtros = {
+    busqueda,
+
+    activo:
+      filtroEstado === "activo"
+        ? true
+        : filtroEstado === "inactivo"
+          ? false
+          : undefined,
+  };
+
+  if (categoria === "di") {
+    registros = await servicio.listarDisenadoresInstruccionales(filtros);
+  }
+
+  if (categoria === "disenadores") {
+    registros = await servicio.listarDisenadoresRecursos({
+      ...filtros,
+
+      tipo_personal:
+        filtroTipo === "Interno" || filtroTipo === "Externo"
+          ? filtroTipo
+          : undefined,
+    });
+  }
+
+  if (categoria === "ti") {
+    registros = await servicio.listarResponsablesTI(filtros);
+  }
+} catch (error) {
+  mensajeCarga = "No fue posible cargar el personal de monitoreo.";
+
+  console.error("[SIMRA] Error cargando personal.");
+}
+
+const categoriaActual = categorias.find((item) => item.id === categoria)!;
+
+const claseInput =
+  "w-full rounded-lg border border-slate-300 " +
+  "bg-white px-3 py-2 text-sm text-slate-700 " +
+  "focus:border-blue-500 focus:outline-none " +
+  "focus:ring-2 focus:ring-blue-100";
+
+const claseBoton =
+  "rounded-lg bg-blue-600 px-4 py-2 " +
+  "text-sm font-medium text-white " +
+  "hover:bg-blue-700";
+
+const claseSecundario =
+  "rounded-lg border border-slate-300 " +
+  "bg-white px-4 py-2 text-sm " +
+  "font-medium text-slate-700 " +
+  "hover:bg-slate-50";
+---
+
+<AdminLayout
+  titulo="Personal de monitoreo"
+  seccion="Monitoreo Académico"
+  descripcion="Administración de diseñadores instruccionales, diseñadores de recursos y responsables TI."
+>
+  <section class="space-y-5">
+    <!-- ENCABEZADO -->
+
+    <div>
+      <h1 class="text-2xl font-semibold text-slate-800">
+        Personal de monitoreo
+      </h1>
+
+      <p class="mt-1 text-sm text-slate-500">
+        Administración de responsables del Monitoreo Académico.
+      </p>
+    </div>
+
+    <!-- MENSAJES -->
+
+    {(guardado === "creado" || guardado === "actualizado") && (
+      <div
+        role="status"
+        class="rounded-lg border border-green-200
+                 bg-green-50 p-3 text-sm text-green-800"
+      >
+        {guardado === "creado"
+          ? "Registro creado correctamente."
+          : "Registro actualizado correctamente."}
+      </div>
+    )}
+
+    {mensajeCarga && (
+      <div
+        role="alert"
+        class="rounded-lg border border-red-200
+                 bg-red-50 p-3 text-sm text-red-700"
+      >
+        {mensajeCarga}
+      </div>
+    )}
+
+    <!-- PESTANAS -->
+
+    <div class="rounded-xl border border-slate-200 bg-white">
+      <nav
+        aria-label="Categorías de personal"
+        class="flex flex-wrap gap-1 border-b
+               border-slate-200 px-4 pt-3"
+      >
+        {categorias.map((item) => (
+          <a
+            href={`${ruta}?categoria=${item.id}`}
+            aria-current={categoria === item.id ? "page" : undefined}
+            class:list={[
+              "border-b-2 px-4 py-3 text-sm font-medium",
+              categoria === item.id
+                ? "border-blue-600 text-blue-600"
+                : "border-transparent text-slate-500 hover:text-slate-800",
+            ]}
+          >
+            {item.corto}
+          </a>
+        ))}
+      </nav>
+
+      <div class="space-y-4 p-4">
+        <!-- TITULO DE CATEGORIA -->
+
+        <div
+          class="flex flex-wrap items-center
+                 justify-between gap-3"
+        >
+          <h2 class="font-semibold text-slate-700">{categoriaActual.nombre}</h2>
+
+          <button
+            id="btn-nuevo-personal"
+            type="button"
+            class={claseBoton}
+            disabled={Boolean(mensajeCarga)}
+          >
+            + Nuevo registro
+          </button>
+        </div>
+
+        <!-- FILTROS -->
+
+        <form method="GET" action={ruta} class="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="categoria" value={categoria} />
+
+          <div class="min-w-52 flex-1">
+            <label
+              for="filtro-busqueda"
+              class="mb-1 block text-xs
+                     font-medium text-slate-600"
+            >
+              Buscar
+            </label>
+
+            <input
+              id="filtro-busqueda"
+              type="search"
+              name="busqueda"
+              value={busqueda}
+              placeholder="Nombres o apellidos"
+              class={claseInput}
+            />
+          </div>
+
+          {categoria === "disenadores" && (
+            <div class="min-w-36">
+              <label
+                for="filtro-tipo"
+                class="mb-1 block text-xs
+                         font-medium text-slate-600"
+              >
+                Tipo de personal
+              </label>
+
+              <select id="filtro-tipo" name="tipo" class={claseInput}>
+                <option value="">Todos</option>
+
+                <option value="Interno" selected={filtroTipo === "Interno"}>
+                  Interno
+                </option>
+
+                <option value="Externo" selected={filtroTipo === "Externo"}>
+                  Externo
+                </option>
+              </select>
+            </div>
+          )}
+
+          <div class="min-w-32">
+            <label
+              for="filtro-estado"
+              class="mb-1 block text-xs
+                     font-medium text-slate-600"
+            >
+              Estado
+            </label>
+
+            <select id="filtro-estado" name="estado" class={claseInput}>
+              <option value="">Todos</option>
+
+              <option value="activo" selected={filtroEstado === "activo"}>
+                Activos
+              </option>
+
+              <option value="inactivo" selected={filtroEstado === "inactivo"}>
+                Inactivos
+              </option>
+            </select>
+          </div>
+
+          <button type="submit" class={claseSecundario}>
+            Buscar
+          </button>
+
+          <a href={`${ruta}?categoria=${categoria}`} class={claseSecundario}>
+            Limpiar
+          </a>
+        </form>
+
+        <!-- TABLA -->
+
+        <div
+          class="overflow-x-auto rounded-lg
+                 border border-slate-200"
+        >
+          <table class="w-full text-left text-sm">
+            <thead
+              class="border-b border-slate-200
+                     bg-slate-50 text-slate-600"
+            >
+              <tr>
+                <th class="w-14 px-4 py-3">N.º</th>
+
+                <th class="px-4 py-3">Apellidos y nombres</th>
+
+                {categoria === "disenadores" && <th class="px-4 py-3">Tipo</th>}
+
+                <th class="px-4 py-3">Estado</th>
+
+                <th class="px-4 py-3 text-right">Acciones</th>
+              </tr>
+            </thead>
+
+            <tbody class="divide-y divide-slate-100">
+              {registros.map((registro, indice) => (
+                <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-3 text-slate-500">{indice + 1}</td>
+
+                  <td class="px-4 py-3 font-medium text-slate-700">
+                    {registro.apellidos}, {registro.nombres}
+                  </td>
+
+                  {categoria === "disenadores" && (
+                    <td class="px-4 py-3">
+                      {"tipo_personal" in registro
+                        ? (registro.tipo_personal ?? "Sin clasificar")
+                        : "—"}
+                    </td>
+                  )}
+
+                  <td class="px-4 py-3">
+                    <span
+                      class:list={[
+                        "inline-flex rounded-full px-2.5 py-1 text-xs font-medium",
+                        registro.activo
+                          ? "bg-green-100 text-green-700"
+                          : "bg-slate-100 text-slate-500",
+                      ]}
+                    >
+                      {registro.activo ? "Activo" : "Inactivo"}
+                    </span>
+                  </td>
+
+                  <td class="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      class="btn-editar-personal
+                               rounded-md px-3 py-1.5
+                               text-sm font-medium
+                               text-blue-600
+                               hover:bg-blue-50"
+                      data-registro={JSON.stringify(registro)}
+                    >
+                      Editar
+                    </button>
+                  </td>
+                </tr>
+              ))}
+
+              {registros.length === 0 && (
+                <tr>
+                  <td
+                    colspan={categoria === "disenadores" ? 5 : 4}
+                    class="px-4 py-12 text-center"
+                  >
+                    <p class="font-medium text-slate-600">
+                      {mensajeCarga
+                        ? "Información no disponible"
+                        : "No se encontraron registros"}
+                    </p>
+
+                    <p class="mt-1 text-sm text-slate-400">
+                      {mensajeCarga
+                        ? "Intente cargar nuevamente la página."
+                        : "Registre personal o modifique los filtros."}
+                    </p>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <p class="text-xs text-slate-500">
+          {registros.length} registro(s) encontrado(s).
+        </p>
+      </div>
+    </div>
+
+    <!-- MODAL DE REGISTRO Y EDICION -->
+
+    <dialog
+      id="modal-personal"
+      aria-labelledby="titulo-modal-personal"
+      data-reabrir={String(abrirModal)}
+      class="m-auto w-full max-w-lg rounded-xl
+             border border-slate-200 bg-white
+             p-0 shadow-xl backdrop:bg-black/40"
+    >
+      <form
+        id="form-personal"
+        method="POST"
+        action={`${ruta}?categoria=${categoria}`}
+      >
+        <div
+          class="flex items-center justify-between
+                 border-b border-slate-200 p-5"
+        >
+          <h2
+            id="titulo-modal-personal"
+            class="text-lg font-semibold text-slate-800"
+          >
+            {valores.id ? "Editar registro" : "Nuevo registro"}
+          </h2>
+
+          <button
+            type="button"
+            data-cerrar-modal
+            aria-label="Cerrar"
+            class="text-xl text-slate-400
+                   hover:text-slate-700"
+          >
+            ×
+          </button>
+        </div>
+
+        <div class="space-y-4 p-5">
+          <input type="hidden" name="categoria" value={categoria} />
+
+          <input type="hidden" name="id" value={valores.id} />
+
+          <input type="hidden" name="updated_at" value={valores.updated_at} />
+
+          {mensajeError && (
+            <div
+              role="alert"
+              data-error-formulario
+              class="rounded-lg border border-red-200
+                       bg-red-50 p-3 text-sm text-red-700"
+            >
+              {mensajeError}
+            </div>
+          )}
+
+          <div>
+            <label
+              for="personal-nombres"
+              class="mb-1 block text-sm
+                     font-medium text-slate-700"
+            >
+              Nombres
+            </label>
+
+            <input
+              id="personal-nombres"
+              name="nombres"
+              value={valores.nombres}
+              maxlength="100"
+              required
+              class={claseInput}
+            />
+
+            {errores.nombres && (
+              <p data-error-formulario class="mt-1 text-xs text-red-600">
+                {errores.nombres}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label
+              for="personal-apellidos"
+              class="mb-1 block text-sm
+                     font-medium text-slate-700"
+            >
+              Apellidos
+            </label>
+
+            <input
+              id="personal-apellidos"
+              name="apellidos"
+              value={valores.apellidos}
+              maxlength="100"
+              required
+              class={claseInput}
+            />
+
+            {errores.apellidos && (
+              <p data-error-formulario class="mt-1 text-xs text-red-600">
+                {errores.apellidos}
+              </p>
+            )}
+          </div>
+
+          {categoria === "disenadores" && (
+            <div>
+              <label
+                for="personal-tipo"
+                class="mb-1 block text-sm
+                         font-medium text-slate-700"
+              >
+                Tipo de personal
+              </label>
+
+              <select
+                id="personal-tipo"
+                name="tipo_personal"
+                required
+                class={claseInput}
+              >
+                <option value="">Seleccione</option>
+
+                <option
+                  value="Interno"
+                  selected={valores.tipo_personal === "Interno"}
+                >
+                  Interno
+                </option>
+
+                <option
+                  value="Externo"
+                  selected={valores.tipo_personal === "Externo"}
+                >
+                  Externo
+                </option>
+              </select>
+
+              {errores.tipo_personal && (
+                <p data-error-formulario class="mt-1 text-xs text-red-600">
+                  {errores.tipo_personal}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div>
+            <label
+              for="personal-activo"
+              class="mb-1 block text-sm
+                     font-medium text-slate-700"
+            >
+              Estado
+            </label>
+
+            <select id="personal-activo" name="activo" class={claseInput}>
+              <option value="true" selected={valores.activo}>
+                Activo
+              </option>
+
+              <option value="false" selected={!valores.activo}>
+                Inactivo
+              </option>
+            </select>
+
+            <p class="mt-1 text-xs text-slate-500">
+              El personal inactivo conserva su historial, pero no estará
+              disponible para nuevas asignaciones.
+            </p>
+          </div>
+        </div>
+
+        <div
+          class="flex justify-end gap-2 border-t
+                 border-slate-200 p-5"
+        >
+          <button type="button" data-cerrar-modal class={claseSecundario}>
+            Cancelar
+          </button>
+
+          <button id="btn-guardar-personal" type="submit" class={claseBoton}>
+            Guardar
+          </button>
+        </div>
+      </form>
+    </dialog>
+  </section>
+</AdminLayout>
+
+<script>
+  const modal = document.querySelector<HTMLDialogElement>("#modal-personal");
+
+  const formulario = document.querySelector<HTMLFormElement>("#form-personal");
+
+  const titulo = document.querySelector<HTMLElement>("#titulo-modal-personal");
+
+  const guardar = document.querySelector<HTMLButtonElement>(
+    "#btn-guardar-personal",
+  );
+
+  function asignarValor(nombre: string, valor: string): void {
+    const campo = formulario?.elements.namedItem(nombre);
+
+    if (
+      campo instanceof HTMLInputElement ||
+      campo instanceof HTMLSelectElement
+    ) {
+      campo.value = valor;
+    }
+  }
+
+  function limpiarErrores(): void {
+    formulario
+      ?.querySelectorAll("[data-error-formulario]")
+      .forEach((elemento) => {
+        elemento.remove();
+      });
+  }
+
+  function abrirNuevo(): void {
+    formulario?.reset();
+
+    limpiarErrores();
+
+    asignarValor("id", "");
+    asignarValor("updated_at", "");
+    asignarValor("nombres", "");
+    asignarValor("apellidos", "");
+    asignarValor("tipo_personal", "");
+    asignarValor("activo", "true");
+
+    if (titulo) {
+      titulo.textContent = "Nuevo registro";
+    }
+
+    modal?.showModal();
+  }
+
+  document
+    .querySelector("#btn-nuevo-personal")
+    ?.addEventListener("click", abrirNuevo);
+
+  document
+    .querySelectorAll<HTMLButtonElement>(".btn-editar-personal")
+    .forEach((boton) => {
+      boton.addEventListener("click", () => {
+        const contenido = boton.dataset.registro;
+
+        if (!contenido) return;
+
+        const registro = JSON.parse(contenido);
+
+        limpiarErrores();
+
+        asignarValor("id", registro.id);
+
+        asignarValor("updated_at", registro.updated_at);
+
+        asignarValor("nombres", registro.nombres);
+
+        asignarValor("apellidos", registro.apellidos);
+
+        asignarValor("tipo_personal", registro.tipo_personal ?? "");
+
+        asignarValor("activo", String(registro.activo));
+
+        if (titulo) {
+          titulo.textContent = "Editar registro";
+        }
+
+        modal?.showModal();
+      });
+    });
+
+  document.querySelectorAll("[data-cerrar-modal]").forEach((boton) => {
+    boton.addEventListener("click", () => {
+      modal?.close();
+    });
+  });
+
+  formulario?.addEventListener("submit", () => {
+    if (guardar) {
+      guardar.disabled = true;
+
+      guardar.textContent = "Guardando...";
+    }
+  });
+
+  window.addEventListener("pageshow", () => {
+    if (guardar) {
+      guardar.disabled = false;
+
+      guardar.textContent = "Guardar";
+    }
+  });
+
+  if (modal?.dataset.reabrir === "true") {
+    modal.showModal();
+  }
+</script>

@@ -1,6 +1,9 @@
 ---
 const pathname = Astro.url.pathname;
 
+const monitoreoDisponible =
+  import.meta.env.DEV && import.meta.env.MODE === "test";
+
 const grupos = [
   {
     titulo: "Institucional",
@@ -66,6 +69,36 @@ const grupos = [
         nombre: "Diseñadores y recursos",
         ruta: "/economico/disenadores",
         disponible: true,
+      },
+    ],
+  },
+  {
+    titulo: "Monitoreo Académico",
+    opciones: [
+      {
+        nombre: "Monitoreo matricial",
+        ruta: "/monitoreo/matricial",
+        disponible: false,
+      },
+      {
+        nombre: "Monitoreo por curso",
+        ruta: "/monitoreo/cursos",
+        disponible: false,
+      },
+      {
+        nombre: "Personal de monitoreo",
+        ruta: "/monitoreo/personal",
+        disponible: monitoreoDisponible,
+      },
+      {
+        nombre: "Configuración académica",
+        ruta: "/monitoreo/configuracion",
+        disponible: monitoreoDisponible,
+      },
+      {
+        nombre: "Configuración LMS",
+        ruta: "/monitoreo/lms",
+        disponible: false,
       },
     ],
   },
@@ -152,7 +185,13 @@ const grupos = [
             ) : (
               <span
                 aria-disabled="true"
-                title="Módulo pendiente de implementación"
+                title={
+                  grupo.titulo === "Monitoreo Académico" &&
+                  (opcion.ruta === "/monitoreo/personal" ||
+                    opcion.ruta === "/monitoreo/configuracion")
+                    ? "Disponible únicamente en SIMRA-TEST"
+                    : "Módulo pendiente de implementación"
+                }
                 class="block cursor-default rounded-lg
                        px-3 py-2.5 text-sm text-slate-500"
               >
