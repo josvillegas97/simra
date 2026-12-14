@@ -1,0 +1,377 @@
+---
+interface Props {
+  id?: string;
+}
+
+const { id = "informacion-lms" } = Astro.props;
+
+const campos = [
+  {
+    clave: "programa_curricular",
+    etiqueta: "Programa curricular",
+    clase: "",
+  },
+  {
+    clave: "planificacion_base",
+    etiqueta: "Planificación base",
+    clase: "",
+  },
+  {
+    clave: "ciclo_lms",
+    etiqueta: "Ciclo LMS",
+    clase: "",
+  },
+  {
+    clave: "observacion_despliegue",
+    etiqueta: "Observación de despliegue",
+    clase: "sm:col-span-2",
+  },
+  {
+    clave: "observacion_lms",
+    etiqueta: "Observación LMS",
+    clase: "sm:col-span-2",
+  },
+];
+---
+
+<section
+  id={id}
+  data-informacion-lms
+  class="rounded-lg border border-slate-200 p-5"
+>
+  <!-- ENCABEZADO -->
+
+  <div
+    class="flex flex-wrap items-center
+              justify-between gap-3"
+  >
+    <div>
+      <h3 class="text-base font-semibold text-slate-800">Información LMS</h3>
+
+      <p class="mt-1 text-sm text-slate-500">
+        Gestión de información académica y observaciones del curso en la
+        plataforma LMS.
+      </p>
+    </div>
+
+    <button
+      type="button"
+      data-editar-lms
+      disabled
+      class="rounded-lg bg-blue-600 px-4 py-2
+             text-sm font-medium text-white
+             hover:bg-blue-700 disabled:opacity-50
+             disabled:cursor-not-allowed"
+    >
+      + Registrar información
+    </button>
+  </div>
+
+  <!-- ESTADO DEL REGISTRO -->
+
+  <div
+    class="mt-4 flex flex-wrap items-center
+           justify-between gap-2"
+  >
+    <span
+      data-estado-lms
+      class="rounded-md bg-slate-100 px-2 py-1
+             text-xs font-medium text-slate-600"
+    >
+      Sin curso seleccionado
+    </span>
+
+    <p data-resumen-lms class="text-xs text-slate-500" aria-live="polite">
+      0 de 5 campos registrados
+    </p>
+  </div>
+
+  <!-- CONTENIDO LMS -->
+
+  <div
+    data-contenido-lms
+    class="mt-4 hidden grid-cols-1
+           gap-3 sm:grid-cols-2"
+  >
+    {campos.map((campo) => (
+      <div
+        class={`rounded-lg border border-slate-200
+                  bg-slate-50 p-4 ${campo.clase}`}
+      >
+        <p class="text-xs font-medium text-slate-500">{campo.etiqueta}</p>
+
+        <p
+          data-campo-lms={campo.clave}
+          class="mt-2 whitespace-pre-wrap
+                   wrap-break-words text-sm text-slate-700"
+        >
+          Sin registrar
+        </p>
+      </div>
+    ))}
+  </div>
+
+  <!-- ESTADO VACIO -->
+
+  <div
+    data-lms-vacio
+    class="mt-4 rounded-lg border border-dashed
+           border-slate-300 bg-slate-50
+           px-5 py-6 text-center"
+  >
+    <p data-mensaje-lms class="text-sm font-medium text-slate-600">
+      Seleccione un curso para consultar su información LMS.
+    </p>
+  </div>
+
+  <!-- ULTIMA ACTUALIZACION -->
+
+  <p data-fecha-lms class="mt-4 hidden text-right text-xs text-slate-400"></p>
+</section>
+
+<script>
+  // ===================================================
+  // SIMRA - INFORMACION LMS
+  // ETAPA 31.4.10
+  // ===================================================
+
+  import type {
+    MonitoreoCursoDetalle,
+    MonitoreoLMS,
+  } from "../../types/monitoreo";
+
+  type CampoLMS =
+    | "programa_curricular"
+    | "planificacion_base"
+    | "ciclo_lms"
+    | "observacion_despliegue"
+    | "observacion_lms";
+
+  interface EstadoInformacionLMS {
+    detalle: MonitoreoCursoDetalle | null;
+    permitirEdicion?: boolean;
+  }
+
+  const camposLMS: CampoLMS[] = [
+    "programa_curricular",
+    "planificacion_base",
+    "ciclo_lms",
+    "observacion_despliegue",
+    "observacion_lms",
+  ];
+
+  // ===================================================
+  // INICIALIZAR COMPONENTE
+  // ===================================================
+
+  function inicializarInformacionLMS(raiz: HTMLElement): void {
+    if (raiz.dataset.inicializado === "true") {
+      return;
+    }
+
+    const botonEditar =
+      raiz.querySelector<HTMLButtonElement>("[data-editar-lms]");
+
+    const estado = raiz.querySelector<HTMLElement>("[data-estado-lms]");
+
+    const resumen = raiz.querySelector<HTMLElement>("[data-resumen-lms]");
+
+    const contenido = raiz.querySelector<HTMLElement>("[data-contenido-lms]");
+
+    const estadoVacio = raiz.querySelector<HTMLElement>("[data-lms-vacio]");
+
+    const mensajeVacio = raiz.querySelector<HTMLElement>("[data-mensaje-lms]");
+
+    const fecha = raiz.querySelector<HTMLElement>("[data-fecha-lms]");
+
+    if (
+      !botonEditar ||
+      !estado ||
+      !resumen ||
+      !contenido ||
+      !estadoVacio ||
+      !mensajeVacio ||
+      !fecha
+    ) {
+      return;
+    }
+
+    raiz.dataset.inicializado = "true";
+
+    let detalleActual: MonitoreoCursoDetalle | null = null;
+
+    let permitirEdicion = false;
+
+    // =================================================
+    // FORMATEAR FECHA
+    // =================================================
+
+    function formatearFechaLMS(valor: string): string {
+      const fechaRegistro = new Date(valor);
+
+      if (Number.isNaN(fechaRegistro.getTime())) {
+        return "Fecha no disponible";
+      }
+
+      return new Intl.DateTimeFormat("es-PE", {
+        dateStyle: "short",
+        timeStyle: "short",
+        timeZone: "America/Lima",
+      }).format(fechaRegistro);
+    }
+
+    // =================================================
+    // VERIFICAR CONTENIDO
+    // =================================================
+
+    function tieneContenido(valor: string | null | undefined): boolean {
+      return typeof valor === "string" && valor.trim().length > 0;
+    }
+
+    // =================================================
+    // RENDERIZAR INFORMACION LMS
+    // =================================================
+
+    function renderizar(): void {
+      const registro: MonitoreoLMS | null = detalleActual?.lms ?? null;
+
+      botonEditar!.disabled = !detalleActual || !permitirEdicion;
+
+      botonEditar!.textContent = registro
+        ? "Editar información"
+        : "+ Registrar información";
+
+      const totalRegistrados = camposLMS.filter((campo) =>
+        tieneContenido(registro?.[campo]),
+      ).length;
+
+      resumen!.textContent = `${totalRegistrados} de 5 campos registrados`;
+
+      // Limpiar o actualizar todos los campos.
+
+      for (const campo of camposLMS) {
+        const elemento = raiz.querySelector<HTMLElement>(
+          `[data-campo-lms="${campo}"]`,
+        );
+
+        if (!elemento) {
+          continue;
+        }
+
+        const valor = registro?.[campo];
+
+        const registrado = tieneContenido(valor);
+
+        elemento.textContent = registrado ? valor! : "Sin registrar";
+
+        elemento.classList.toggle("text-slate-400", !registrado);
+
+        elemento.classList.toggle("text-slate-700", registrado);
+      }
+
+      contenido!.classList.toggle("hidden", registro === null);
+
+      estadoVacio!.classList.toggle("hidden", registro !== null);
+
+      fecha!.classList.toggle("hidden", registro === null);
+
+      fecha!.textContent = registro
+        ? "Última actualización: " + formatearFechaLMS(registro.updated_at)
+        : "";
+
+      // ESTADO SIN CURSO
+
+      if (!detalleActual) {
+        estado!.textContent = "Sin curso seleccionado";
+
+        estado!.className =
+          "rounded-md bg-slate-100 px-2 py-1 " +
+          "text-xs font-medium text-slate-600";
+
+        mensajeVacio!.textContent =
+          "Seleccione un curso para consultar " + "su información LMS.";
+
+        return;
+      }
+
+      // ESTADO SIN REGISTRO
+
+      if (!registro) {
+        estado!.textContent = "Sin información registrada";
+
+        estado!.className =
+          "rounded-md bg-amber-50 px-2 py-1 " +
+          "text-xs font-medium text-amber-700";
+
+        mensajeVacio!.textContent =
+          "Este curso todavía no cuenta " + "con información LMS registrada.";
+
+        return;
+      }
+
+      // ESTADO CON REGISTRO
+
+      estado!.textContent = "Información registrada";
+
+      estado!.className =
+        "rounded-md bg-green-50 px-2 py-1 " +
+        "text-xs font-medium text-green-700";
+    }
+
+    // =================================================
+    // EMITIR ACCION DE REGISTRO O EDICION
+    // =================================================
+
+    botonEditar.addEventListener("click", () => {
+      if (!detalleActual || !permitirEdicion) {
+        return;
+      }
+
+      raiz.dispatchEvent(
+        new CustomEvent("monitoreo:lms-accion", {
+          bubbles: true,
+
+          detail: {
+            accion: detalleActual.lms ? "editar_lms" : "crear_lms",
+
+            monitoreo_curso_id: detalleActual.id,
+
+            curso_semestre_id: detalleActual.curso_semestre_id,
+
+            registro: detalleActual.lms,
+          },
+        }),
+      );
+    });
+
+    // =================================================
+    // RECIBIR INFORMACION DEL CURSO
+    // =================================================
+
+    raiz.addEventListener("monitoreo:lms-actualizar", (evento) => {
+      const solicitud = evento as CustomEvent<EstadoInformacionLMS>;
+
+      detalleActual = solicitud.detail?.detalle ?? null;
+
+      permitirEdicion = solicitud.detail?.permitirEdicion === true;
+
+      renderizar();
+    });
+
+    renderizar();
+  }
+
+  // ===================================================
+  // INICIALIZACION GENERAL
+  // ===================================================
+
+  function inicializarComponentesLMS(): void {
+    document
+      .querySelectorAll<HTMLElement>("[data-informacion-lms]")
+      .forEach(inicializarInformacionLMS);
+  }
+
+  inicializarComponentesLMS();
+
+  document.addEventListener("astro:page-load", inicializarComponentesLMS);
+</script>

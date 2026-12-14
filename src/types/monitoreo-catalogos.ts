@@ -6,8 +6,15 @@ export type TipoPersonalDisenador = "Interno" | "Externo";
 
 export type CategoriaPersonalMonitoreo = "di" | "disenadores" | "ti";
 
+export type CategoriaCatalogoLMS =
+  "programas_curriculares" | "planificaciones_base" | "ciclos_lms";
+
 export type CategoriaCatalogoMonitoreo =
-  "empresas" | "tipos_recurso" | "estados_mdi" | "estados_recurso";
+  | "empresas"
+  | "tipos_recurso"
+  | "estados_mdi"
+  | "estados_recurso"
+  | CategoriaCatalogoLMS;
 
 // =============================================
 // REGISTROS BASE
@@ -78,6 +85,31 @@ export interface DatosTipoRecursoMonitoreo {
   nombre: string;
   orden: number;
   activo: boolean;
+}
+
+// =============================================
+// CATALOGOS OFICIALES LMS
+// =============================================
+
+export interface CatalogoLMS extends RegistroAuditableMonitoreo {
+  nombre: string;
+  orden: number;
+}
+
+export interface DatosCatalogoLMS {
+  nombre: string;
+  orden: number;
+  activo: boolean;
+}
+
+export type DatosActualizarCatalogoLMS = Omit<DatosCatalogoLMS, "nombre">;
+
+export interface CatalogosLMSMonitoreo {
+  programas_curriculares: CatalogoLMS[];
+
+  planificaciones_base: CatalogoLMS[];
+
+  ciclos_lms: CatalogoLMS[];
 }
 
 // =============================================

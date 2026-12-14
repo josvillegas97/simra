@@ -1,0 +1,163 @@
+---
+// =====================================================
+// SIMRA - FILTROS DEL MONITOREO MATRICIAL
+// =====================================================
+
+import type { CatalogosFiltrosMonitoreo } from "../../lib/monitoreo-filtros";
+
+import {
+  crearFiltrosAcademicosVacios,
+  obtenerOpcionesFiltrosMonitoreo,
+} from "../../lib/monitoreo-filtros";
+
+interface Props {
+  catalogos: CatalogosFiltrosMonitoreo;
+  cargaCorrecta: boolean;
+}
+
+const { catalogos, cargaCorrecta } = Astro.props;
+
+const opciones = obtenerOpcionesFiltrosMonitoreo(
+  catalogos,
+  crearFiltrosAcademicosVacios(),
+);
+
+const claseCampo =
+  "block w-full rounded-lg border border-slate-300 " +
+  "bg-white px-3 py-2 text-sm text-slate-700 " +
+  "focus:border-blue-500 focus:outline-none " +
+  "disabled:bg-slate-100 disabled:text-slate-400";
+
+const claseEtiqueta = "mb-1 block text-sm font-medium text-slate-700";
+---
+
+<div
+  id="filtros-matriciales"
+  data-catalogos={JSON.stringify(catalogos)}
+  data-disponible={String(cargaCorrecta)}
+  class="space-y-4"
+>
+  <div>
+    <h2 class="text-base font-semibold text-slate-800">Filtros académicos</h2>
+
+    <p class="mt-1 text-sm text-slate-500">
+      Seleccione un semestre y, opcionalmente, una facultad, escuela o curso.
+    </p>
+  </div>
+
+  <form id="formulario-filtros-matricial">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <!-- SEMESTRE -->
+
+      <div>
+        <label for="matricial-semestre" class={claseEtiqueta}>
+          Semestre *
+        </label>
+
+        <select
+          id="matricial-semestre"
+          name="semestre_id"
+          class={claseCampo}
+          required
+          disabled={!cargaCorrecta}
+        >
+          <option value="">Seleccione un semestre</option>
+
+          {opciones.semestres.map((semestre) => (
+            <option value={semestre.id}>{semestre.etiqueta}</option>
+          ))}
+        </select>
+      </div>
+
+      <!-- FACULTAD -->
+
+      <div>
+        <label for="matricial-facultad" class={claseEtiqueta}>
+          Facultad
+        </label>
+
+        <select
+          id="matricial-facultad"
+          name="facultad_id"
+          class={claseCampo}
+          disabled
+        >
+          <option value="">Todas las facultades</option>
+        </select>
+      </div>
+
+      <!-- ESCUELA PROFESIONAL -->
+
+      <div>
+        <label for="matricial-escuela" class={claseEtiqueta}>
+          Escuela profesional
+        </label>
+
+        <select
+          id="matricial-escuela"
+          name="escuela_id"
+          class={claseCampo}
+          disabled
+        >
+          <option value="">Todas las escuelas</option>
+        </select>
+      </div>
+
+      <!-- CURSO -->
+
+      <div>
+        <label for="matricial-curso" class={claseEtiqueta}>
+          Curso
+        </label>
+
+        <select
+          id="matricial-curso"
+          name="curso_semestre_id"
+          class={claseCampo}
+          disabled
+        >
+          <option value="">Todos los cursos</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- ACCIONES -->
+
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <p
+        id="matricial-cursos-disponibles"
+        class="text-sm text-slate-500"
+        aria-live="polite"
+      >
+        Seleccione un semestre.
+      </p>
+
+      <div class="flex flex-wrap gap-2">
+        <button
+          id="matricial-limpiar-filtros"
+          type="button"
+          disabled={!cargaCorrecta}
+          class="rounded-lg border border-slate-300
+                 bg-white px-4 py-2 text-sm font-medium
+                 text-slate-700 hover:bg-slate-50
+                 disabled:opacity-50"
+        >
+          Limpiar filtros
+        </button>
+
+        <button
+          id="matricial-consultar"
+          type="submit"
+          disabled
+          class="rounded-lg bg-blue-600 px-4 py-2
+                 text-sm font-medium text-white
+                 hover:bg-blue-700
+                 disabled:cursor-not-allowed
+                 disabled:opacity-50"
+        >
+          Consultar matriz
+        </button>
+      </div>
+    </div>
+  </form>
+</div>

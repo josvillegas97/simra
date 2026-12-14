@@ -8,6 +8,8 @@ import type {
   EmpresaRecurso,
   TipoRecursoMonitoreo,
   EstadoMonitoreo,
+  CategoriaCatalogoLMS,
+  CatalogoLMS,
 } from "../../../types/monitoreo-catalogos";
 
 if (!import.meta.env.DEV || import.meta.env.MODE !== "test") {
@@ -41,18 +43,42 @@ const categorias = [
     nombre: "Estados de recursos",
     corto: "Estados de recursos",
   },
+  {
+    id: "programas_curriculares",
+    nombre: "Programas curriculares LMS",
+    corto: "Programa curricular",
+  },
+  {
+    id: "planificaciones_base",
+    nombre: "Planificaciones base LMS",
+    corto: "Planificación base",
+  },
+  {
+    id: "ciclos_lms",
+    nombre: "Ciclos de la plataforma LMS",
+    corto: "Ciclo LMS",
+  },
 ] as const;
 
 // =============================================
 // VALIDAR CATEGORIA
 // =============================================
 
+function esCategoriaLMS(valor: unknown): valor is CategoriaCatalogoLMS {
+  return (
+    valor === "programas_curriculares" ||
+    valor === "planificaciones_base" ||
+    valor === "ciclos_lms"
+  );
+}
+
 function esCategoria(valor: unknown): valor is CategoriaCatalogoMonitoreo {
   return (
     valor === "empresas" ||
     valor === "tipos_recurso" ||
     valor === "estados_mdi" ||
-    valor === "estados_recurso"
+    valor === "estados_recurso" ||
+    esCategoriaLMS(valor)
   );
 }
 
@@ -72,7 +98,8 @@ const guardado = Astro.url.searchParams.get("guardado");
 // VARIABLES DE INTERFAZ
 // =============================================
 
-type Registro = EmpresaRecurso | TipoRecursoMonitoreo | EstadoMonitoreo;
+type Registro =
+  EmpresaRecurso | TipoRecursoMonitoreo | EstadoMonitoreo | CatalogoLMS;
 
 let registros: Registro[] = [];
 
@@ -225,6 +252,23 @@ try {
         }
       }
 
+      // =======================================
+      // CATALOGOS OFICIALES LMS
+      // =======================================
+
+      if (esCategoriaLMS(categoria)) {
+        if (valores.id) {
+          await servicio.actualizarCatalogoLMS(
+            categoria,
+            valores.id,
+            valores.updated_at,
+            datosRecurso,
+          );
+        } else {
+          await servicio.crearCatalogoLMS(categoria, datosRecurso);
+        }
+      }
+
       const parametros = new URLSearchParams({
         categoria,
 
@@ -285,6 +329,12 @@ try {
     case "estados_recurso":
       registros = await servicio.listarEstadosRecursos(filtros);
       break;
+
+    case "programas_curriculares":
+    case "planificaciones_base":
+    case "ciclos_lms":
+      registros = await servicio.listarCatalogoLMS(categoria, filtros);
+      break;
   }
 } catch (error) {
   mensajeCarga = "No fue posible cargar el catálogo académico.";
@@ -303,6 +353,8 @@ const esEmpresa = categoria === "empresas";
 const esEstado = categoria === "estados_mdi" || categoria === "estados_recurso";
 
 const esEstadoRecurso = categoria === "estados_recurso";
+
+const esLMS = esCategoriaLMS(categoria);
 
 const esEsencial =
   esEstadoRecurso &&
@@ -335,7 +387,7 @@ const colorInicial = /^#[0-9a-f]{6}$/i.test(valores.color)
 <AdminLayout
   titulo="Configuración académica"
   seccion="Monitoreo Académico"
-  descripcion="Administración de empresas, tipos de recursos y estados de monitoreo."
+  descripcion="Administración de empresas, tipos de recursos, estados de monitoreo y catálogos oficiales LMS."
 >
   <section class="space-y-5">
     <!-- MENSAJES -->
@@ -426,7 +478,11 @@ const colorInicial = /^#[0-9a-f]{6}$/i.test(valores.color)
               name="busqueda"
               value={busqueda}
               placeholder={
-                esEmpresa || esEstado ? "Código o nombre" : "Nombre del recurso"
+                esEmpresa || esEstado
+                  ? "Código o nombre"
+                  : esLMS
+                    ? "Denominación oficial"
+                    : "Nombre del recurso"
               }
               class={claseInput}
             />
@@ -718,8 +774,16 @@ const colorInicial = /^#[0-9a-f]{6}$/i.test(valores.color)
               maxlength={esEmpresa ? 150 : 100}
               minlength={esEmpresa ? 2 : 1}
               required
-              class={claseInput}
+              readonly={esLMS && Boolean(valores.id)}
+              class={`${claseInput} read-only:bg-slate-100`}
             />
+
+            {esLMS && (
+              <p class="mt-1 text-xs text-slate-500">
+                La denominación oficial se conservará después de registrar esta
+                opción. Podrá modificar su orden y vigencia.
+              </p>
+            )}
 
             {errores.nombre && (
               <p data-error-formulario class="mt-1 text-xs text-red-600">
@@ -930,6 +994,11 @@ const colorInicial = /^#[0-9a-f]{6}$/i.test(valores.color)
   const esEstado =
     categoria === "estados_mdi" || categoria === "estados_recurso";
 
+  const esLMS =
+    categoria === "programas_curriculares" ||
+    categoria === "planificaciones_base" ||
+    categoria === "ciclos_lms";
+
   // ===========================================
   // FUNCIONES GENERALES
   // ===========================================
@@ -1046,6 +1115,10 @@ const colorInicial = /^#[0-9a-f]{6}$/i.test(valores.color)
       codigo.readOnly = false;
     }
 
+    if (nombre) {
+      nombre.readOnly = false;
+    }
+
     if (titulo) {
       titulo.textContent = "Nuevo registro";
     }
@@ -1093,6 +1166,10 @@ const colorInicial = /^#[0-9a-f]{6}$/i.test(valores.color)
 
         if (codigo) {
           codigo.readOnly = esEstado;
+        }
+
+        if (nombre) {
+          nombre.readOnly = esLMS;
         }
 
         if (titulo) {

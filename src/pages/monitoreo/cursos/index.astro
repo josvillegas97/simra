@@ -1,0 +1,5464 @@
+---
+// =====================================================
+// SIMRA - MONITOREO ACADEMICO
+// ETAPA 31.4.4.4 - MONITOREO POR CURSO
+// MIGRACION 051
+// EXCLUSIVAMENTE SIMRA-TEST
+// =====================================================
+
+export const prerender = false;
+
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+
+import FiltrosAcademicos from "../../../components/monitoreo/FiltrosAcademicos.astro";
+
+import MonitoreoGeneral from "../../../components/monitoreo/MonitoreoGeneral.astro";
+
+import EstructuraAcademica from "../../../components/monitoreo/EstructuraAcademica.astro";
+
+import ModalUnidad from "../../../components/monitoreo/ModalUnidad.astro";
+
+import ModalSesion from "../../../components/monitoreo/ModalSesion.astro";
+
+import ModalRecurso from "../../../components/monitoreo/ModalRecurso.astro";
+
+import ModalResponsableTI from "../../../components/monitoreo/ModalResponsableTI.astro";
+
+import InformacionLMS from "../../../components/monitoreo/InformacionLMS.astro";
+
+import ModalLMS from "../../../components/monitoreo/ModalLMS.astro";
+
+import type {
+  EmpresaRecurso,
+  DisenadorInstruccional,
+  EstadoMonitoreo,
+} from "../../../types/monitoreo-catalogos";
+
+import type { CatalogosFiltrosMonitoreo } from "../../../lib/monitoreo-filtros";
+
+import type { listarCatalogosRecursosMonitoreo } from "../../../services/monitoreo-recursos.server";
+
+import type { listarResponsablesTIDespliegue } from "../../../services/monitoreo-despliegue.server";
+
+import type { CatalogosLMSMonitoreo } from "../../../types/monitoreo-catalogos";
+
+// =====================================================
+// 1. PROTECCION DEL ENTORNO
+// =====================================================
+
+if (!import.meta.env.DEV || import.meta.env.MODE !== "test") {
+  return new Response("Acceso no disponible", {
+    status: 403,
+    headers: {
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+Astro.response.headers.set("X-Content-Type-Options", "nosniff");
+
+// =====================================================
+// 2. ESTADO INICIAL
+// =====================================================
+
+let catalogos: CatalogosFiltrosMonitoreo = {
+  facultades: [],
+  escuelas: [],
+  semestres: [],
+  cursos: [],
+  cursosSemestre: [],
+};
+
+let empresas: EmpresaRecurso[] = [];
+
+let disenadoresInstruccionales: DisenadorInstruccional[] = [];
+
+let estadosMDI: EstadoMonitoreo[] = [];
+
+let catalogosRecursos: Awaited<
+  ReturnType<typeof listarCatalogosRecursosMonitoreo>
+> = {
+  disenadores: [],
+  tipos_recurso: [],
+  estados_recurso: [],
+};
+
+let responsablesTI: Awaited<ReturnType<typeof listarResponsablesTIDespliegue>> =
+  [];
+
+let catalogosLMS: CatalogosLMSMonitoreo = {
+  programas_curriculares: [],
+  planificaciones_base: [],
+  ciclos_lms: [],
+};
+
+let cargaCorrecta = false;
+
+let mensajeError = "";
+
+// =====================================================
+// 3. CARGAR CATALOGOS INSTITUCIONALES
+// =====================================================
+
+try {
+  const { listarFacultades } =
+    await import("../../../services/facultades.server");
+
+  const { listarEscuelas } = await import("../../../services/escuelas.server");
+
+  const { listarSemestres } =
+    await import("../../../services/semestres.server");
+
+  const { listarCursos, listarCursosSemestre } =
+    await import("../../../services/cursos.server");
+
+  const [facultades, escuelas, semestres, cursos, cursosSemestre] =
+    await Promise.all([
+      listarFacultades(),
+      listarEscuelas(),
+      listarSemestres(),
+      listarCursos(),
+      listarCursosSemestre(),
+    ]);
+
+  // ===================================================
+  // 4. ADAPTAR DATOS PARA EL NAVEGADOR
+  // ===================================================
+
+  catalogos = {
+    facultades: facultades.map((facultad) => ({
+      id: facultad.id,
+      nombre: facultad.nombre,
+    })),
+
+    escuelas: escuelas.map((escuela) => ({
+      id: escuela.id,
+      facultad_id: escuela.facultad_id,
+      nombre: escuela.nombre,
+    })),
+
+    semestres: semestres.map((semestre) => ({
+      id: semestre.id,
+      codigo: semestre.codigo,
+    })),
+
+    cursos: cursos.map((curso) => ({
+      id: curso.id,
+      escuela_id: curso.escuela_id,
+      nombre: curso.nombre,
+      ciclo: curso.ciclo,
+    })),
+
+    cursosSemestre: cursosSemestre.map((registro) => ({
+      id: registro.id,
+      curso_id: registro.curso_id,
+      semestre_id: registro.semestre_id,
+    })),
+  };
+
+  // ===================================================
+  // CATALOGOS DEL MONITOREO GENERAL
+  // ===================================================
+
+  const servicioCatalogos =
+    await import("../../../services/monitoreo-catalogos.server");
+
+  [empresas, disenadoresInstruccionales, estadosMDI] = await Promise.all([
+    servicioCatalogos.listarEmpresasRecursos(),
+    servicioCatalogos.listarDisenadoresInstruccionales(),
+    servicioCatalogos.listarEstadosMDI(),
+  ]);
+
+  // ===================================================
+  // CATALOGOS DE RECURSOS ACADEMICOS
+  // ===================================================
+
+  const [servicioRecursos, servicioDespliegue] = await Promise.all([
+    import("../../../services/monitoreo-recursos.server"),
+
+    import("../../../services/monitoreo-despliegue.server"),
+  ]);
+
+  [catalogosRecursos, responsablesTI, catalogosLMS] = await Promise.all([
+    servicioRecursos.listarCatalogosRecursosMonitoreo(false),
+
+    servicioDespliegue.listarResponsablesTIDespliegue(false),
+
+    servicioCatalogos.listarCatalogosLMSMonitoreo(false),
+  ]);
+
+  cargaCorrecta = true;
+} catch (error) {
+  console.error("[SIMRA-TEST] Error al cargar catalogos de monitoreo:", error);
+
+  mensajeError =
+    "No fue posible cargar los catálogos académicos. " +
+    "Actualice la página e inténtelo nuevamente.";
+
+  Astro.response.status = 503;
+}
+---
+
+<AdminLayout
+  titulo="Monitoreo por curso"
+  seccion="Monitoreo Académico"
+  descripcion="Gestión y seguimiento de la producción académica"
+>
+  <div id="pagina-monitoreo-cursos" class="space-y-6">
+    <!-- =================================================
+         5. ENCABEZADO DE LA PAGINA
+         ================================================= -->
+
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold text-slate-800">Monitoreo por curso</h1>
+
+        <p class="mt-1 text-sm text-slate-500">
+          Gestión y seguimiento de la producción y despliegue de recursos
+          académicos.
+        </p>
+      </div>
+
+      <span class="rounded-md border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+        SIMRA-TEST
+      </span>
+    </div>
+
+    <!-- =================================================
+         6. ERROR DE CARGA
+         ================================================= -->
+
+    {!cargaCorrecta && (
+      <section
+        role="alert"
+        class="rounded-xl border border-red-200 bg-red-50 p-5"
+      >
+        <h2 class="font-semibold text-red-800">Error de carga</h2>
+
+        <p class="mt-2 text-sm text-red-700">{mensajeError}</p>
+
+        <a
+          href="/monitoreo/cursos"
+          class="mt-4 inline-block rounded-lg bg-white px-4 py-2 text-sm font-medium text-red-700 border border-red-200"
+        >
+          Volver a intentar
+        </a>
+      </section>
+    )}
+
+    <!-- =================================================
+         7. FILTROS ACADEMICOS
+         ================================================= -->
+
+    {cargaCorrecta && (
+      <>
+        <FiltrosAcademicos
+          id="filtros-monitoreo-cursos"
+          catalogos={catalogos}
+          titulo="Filtros académicos"
+          mostrarCurso={true}
+          textoConsultar="Consultar curso"
+        />
+
+        <MonitoreoGeneral
+          id="monitoreo-general"
+          empresas={empresas}
+          disenadoresInstruccionales={disenadoresInstruccionales}
+          estadosMDI={estadosMDI}
+        />
+
+        <!-- ===========================================
+               8. ESTADO INICIAL
+               =========================================== -->
+
+        <section
+          id="monitoreo-estado-inicial"
+          class="rounded-xl border border-slate-200 bg-white px-6 py-12 text-center shadow-sm"
+        >
+          <div class="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-blue-50 text-blue-600">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="32"
+              height="32"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" />
+              <path d="M8 7h8" />
+              <path d="M8 11h6" />
+            </svg>
+          </div>
+
+          <h2 class="text-lg font-semibold text-slate-800">
+            Seleccione un curso académico
+          </h2>
+
+          <p
+            id="monitoreo-mensaje-inicial"
+            class="mx-auto mt-2 max-w-lg text-sm text-slate-500"
+            aria-live="polite"
+          >
+            Utilice los filtros académicos para localizar el curso que desea
+            monitorear.
+          </p>
+        </section>
+
+        <!-- ===========================================
+               9. CURSO SELECCIONADO
+               =========================================== -->
+
+        <section
+          id="monitoreo-curso-seleccionado"
+          class="hidden rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+          aria-live="polite"
+        >
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-wide text-blue-600">
+                Curso seleccionado
+              </p>
+
+              <h2
+                id="monitoreo-nombre-curso"
+                class="mt-1 text-xl font-semibold text-slate-800"
+              ></h2>
+            </div>
+
+            <span class="rounded-md bg-green-50 px-3 py-1 text-xs font-medium text-green-700">
+              Selección válida
+            </span>
+          </div>
+
+          <div class="mt-5 grid grid-cols-1 gap-4 border-t border-slate-100 pt-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <p class="text-xs text-slate-500">Semestre académico</p>
+
+              <p
+                id="monitoreo-semestre"
+                class="mt-1 text-sm font-medium text-slate-800"
+              ></p>
+            </div>
+
+            <div>
+              <p class="text-xs text-slate-500">Facultad</p>
+
+              <p
+                id="monitoreo-facultad"
+                class="mt-1 text-sm font-medium text-slate-800"
+              ></p>
+            </div>
+
+            <div>
+              <p class="text-xs text-slate-500">Escuela profesional</p>
+
+              <p
+                id="monitoreo-escuela"
+                class="mt-1 text-sm font-medium text-slate-800"
+              ></p>
+            </div>
+
+            <div>
+              <p class="text-xs text-slate-500">Ciclo curricular</p>
+
+              <p
+                id="monitoreo-ciclo"
+                class="mt-1 text-sm font-medium text-slate-800"
+              ></p>
+            </div>
+          </div>
+
+          <!-- ===========================================
+     RESULTADO DE LA CONSULTA DE MONITOREO
+     =========================================== -->
+          <div
+            id="monitoreo-notificacion"
+            role="status"
+            aria-live="polite"
+            class="mt-5 hidden rounded-lg border
+         border-green-200 bg-green-50
+         p-4 text-sm text-green-800"
+          ></div>
+
+          <div
+            id="monitoreo-panel-resultado"
+            class="mt-5 border-t border-slate-100 pt-5"
+            aria-live="polite"
+            aria-busy="false"
+          >
+            <!-- ESTADO DE CARGA -->
+
+            <div
+              id="monitoreo-cargando"
+              class="hidden rounded-lg border border-blue-100 bg-blue-50 p-5"
+              role="status"
+            >
+              <div class="flex items-center gap-3">
+                <div
+                  class="h-5 w-5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600"
+                  aria-hidden="true"
+                ></div>
+
+                <p class="text-sm font-medium text-blue-800">
+                  Consultando información de monitoreo...
+                </p>
+              </div>
+            </div>
+
+            <!-- ESTADO DE ERROR -->
+
+            <div
+              id="monitoreo-error-consulta"
+              class="hidden rounded-lg border border-red-200 bg-red-50 p-5"
+              role="alert"
+            >
+              <h3 class="font-semibold text-red-800">
+                No fue posible consultar el monitoreo
+              </h3>
+
+              <p
+                id="monitoreo-error-mensaje"
+                class="mt-2 text-sm text-red-700"
+              ></p>
+
+              <button
+                id="monitoreo-reintentar"
+                type="button"
+                class="mt-4 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-100"
+              >
+                Volver a intentar
+              </button>
+            </div>
+
+            <!-- CURSO SIN MONITOREO -->
+
+            <div
+              id="monitoreo-sin-registro"
+              class="hidden rounded-lg border border-amber-200 bg-amber-50 p-5"
+            >
+              <h3 class="font-semibold text-amber-800">
+                Monitoreo no iniciado
+              </h3>
+
+              <p class="mt-2 text-sm text-amber-700">
+                Este curso todavía no cuenta con un registro de monitoreo
+                académico.
+              </p>
+
+              <button
+                id="monitoreo-iniciar"
+                type="button"
+                class="mt-4 rounded-lg bg-blue-600 px-4 py-2
+         text-sm font-medium text-white
+         hover:bg-blue-700
+         disabled:cursor-not-allowed
+         disabled:opacity-50"
+              >
+                Iniciar monitoreo
+              </button>
+
+              <p class="mt-2 text-xs text-amber-700">
+                Registre la información general para comenzar el monitoreo
+                académico de este curso.
+              </p>
+            </div>
+
+            <!-- CURSO CON MONITOREO -->
+
+            <div id="monitoreo-con-registro" class="hidden space-y-5">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 class="text-base font-semibold text-slate-800">
+                    Resumen del monitoreo académico
+                  </h3>
+
+                  <p class="mt-1 text-sm text-slate-500">
+                    Información recuperada desde SIMRA-TEST.
+                  </p>
+                </div>
+
+                <span class="rounded-md bg-green-50 px-3 py-1 text-xs font-medium text-green-700">
+                  Monitoreo registrado
+                </span>
+              </div>
+
+              <!-- INFORMACION GENERAL DEL MONITOREO -->
+
+              <section class="rounded-lg border border-slate-200 p-5">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <h4 class="text-base font-semibold text-slate-800">
+                    Información general del monitoreo
+                  </h4>
+
+                  <button
+                    id="monitoreo-editar"
+                    type="button"
+                    disabled
+                    class="rounded-lg border border-blue-200
+             bg-blue-50 px-4 py-2 text-sm
+             font-medium text-blue-700
+             hover:bg-blue-100
+             disabled:cursor-not-allowed
+             disabled:opacity-50"
+                  >
+                    Editar monitoreo
+                  </button>
+                </div>
+
+                <div
+                  class="mt-4 grid grid-cols-1 gap-4
+           border-t border-slate-100 pt-4
+           md:grid-cols-3"
+                >
+                  <div>
+                    <p class="text-xs text-slate-500">Empresa (EMP)</p>
+
+                    <p
+                      id="monitoreo-empresa-nombre"
+                      class="mt-1 text-sm font-medium text-slate-800"
+                    >
+                      Sin asignar
+                    </p>
+                  </div>
+
+                  <div>
+                    <p class="text-xs text-slate-500">
+                      Diseñador instruccional (DI)
+                    </p>
+
+                    <p
+                      id="monitoreo-di-nombre"
+                      class="mt-1 text-sm font-medium text-slate-800"
+                    >
+                      Sin asignar
+                    </p>
+                  </div>
+
+                  <div>
+                    <p class="text-xs text-slate-500">Estado MDI</p>
+
+                    <span
+                      id="monitoreo-mdi-nombre"
+                      class="mt-1 inline-block rounded-md
+               border border-slate-200
+               px-2 py-1 text-xs font-medium"
+                    >
+                      Sin estado asignado
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <!-- INDICADORES -->
+
+              <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                {[
+                  ["unidades", "Unidades"],
+                  ["sesiones", "Sesiones"],
+                  ["recursos", "Recursos activos"],
+                  ["pendientes", "Pendientes"],
+                  ["aprobados", "Aprobados"],
+                  ["implementados", "Implementados"],
+                ].map(([clave, etiqueta]) => (
+                  <div class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                    <p class="text-xs text-slate-500">{etiqueta}</p>
+
+                    <p
+                      id={`monitoreo-total-${clave}`}
+                      class="mt-2 text-2xl font-bold text-slate-800"
+                    >
+                      0
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <!-- AVANCE DE RECURSOS -->
+
+              <div class="rounded-lg border border-slate-200 p-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h4 class="text-sm font-semibold text-slate-700">
+                    Avance de implementación de recursos
+                  </h4>
+
+                  <span
+                    id="monitoreo-porcentaje"
+                    class="text-sm font-semibold text-green-700"
+                  >
+                    0 %
+                  </span>
+                </div>
+
+                <progress
+                  id="monitoreo-barra-avance"
+                  value="0"
+                  max="100"
+                  aria-label="Avance de implementación de recursos"
+                  class="mt-3 h-3 w-full accent-green-600"
+                ></progress>
+
+                <p
+                  id="monitoreo-avance-descripcion"
+                  class="mt-2 text-xs text-slate-500"
+                ></p>
+              </div>
+
+              <!-- OBSERVACIONES -->
+
+              <div class="rounded-lg border border-slate-200 p-4">
+                <h4 class="text-sm font-semibold text-slate-700">
+                  Observaciones de monitoreo
+                </h4>
+
+                <p
+                  id="monitoreo-observaciones"
+                  class="mt-2 whitespace-pre-wrap wrap-break-words text-sm text-slate-600"
+                ></p>
+              </div>
+
+              <EstructuraAcademica
+                id="estructura-academica"
+                catalogosRecursos={catalogosRecursos}
+                responsablesTI={responsablesTI}
+              />
+
+              <InformacionLMS id="informacion-lms" />
+
+              <ModalUnidad id="modal-unidad" />
+              <ModalSesion id="modal-sesion" />
+              <ModalRecurso id="modal-recurso" />
+              <ModalResponsableTI id="modal-responsable-ti" />
+              <ModalLMS id="modal-lms" catalogosLMS={catalogosLMS} />
+            </div>
+          </div>
+        </section>
+      </>
+    )}
+  </div>
+</AdminLayout>
+
+<script>
+  // ===================================================
+  // SIMRA - MONITOREO POR CURSO
+  // ETAPA 31.4.4.5 - INTEGRACION CLIENTE API
+  // ===================================================
+
+  import {
+    consultarDetallePorCursoSemestre,
+    registrarMonitoreoCurso,
+    guardarMonitoreoCurso,
+    registrarUnidadMonitoreo,
+    guardarUnidadMonitoreo,
+    cambiarVigenciaUnidadMonitoreo,
+    registrarSesionMonitoreo,
+    guardarSesionMonitoreo,
+    cambiarVigenciaSesionMonitoreo,
+    registrarRecursoMonitoreo,
+    guardarRecursoMonitoreo,
+    cambiarVigenciaRecursoMonitoreo,
+    asignarResponsableTIMonitoreo,
+    implementarRecursoMonitoreo,
+    implementarSesionMonitoreo,
+    registrarMonitoreoLMS,
+    guardarMonitoreoLMS,
+    ErrorClienteMonitoreo,
+  } from "../../../lib/monitoreo-api";
+
+  import { inicializarActualizacionMonitoreo } from "../../../lib/monitoreo-sincronizacion";
+
+  import type {
+    MonitoreoCurso,
+    MonitoreoCursoDetalle,
+    CrearMonitoreoCurso,
+    ActualizarMonitoreoCurso,
+    MonitoreoRecurso,
+    CrearMonitoreoRecurso,
+    ActualizarMonitoreoRecurso,
+    CondicionLaboralRecurso,
+    MonitoreoLMS,
+    CrearMonitoreoLMS,
+    ActualizarMonitoreoLMS,
+  } from "../../../types/monitoreo";
+
+  import type {
+    CatalogosFiltrosMonitoreo,
+    FiltrosAcademicosMonitoreo,
+    OpcionCursoMonitoreo,
+  } from "../../../lib/monitoreo-filtros";
+
+  // ===================================================
+  // 1. TIPOS
+  // ===================================================
+
+  interface EventoConsultaMonitoreo {
+    filtros: FiltrosAcademicosMonitoreo;
+    curso: OpcionCursoMonitoreo | null;
+  }
+
+  interface OpcionCatalogoGeneral {
+    id: string;
+    etiqueta: string;
+    activo: boolean;
+    codigo?: string;
+    color?: string;
+  }
+
+  interface CatalogosGeneralesCliente {
+    empresas: OpcionCatalogoGeneral[];
+    di: OpcionCatalogoGeneral[];
+    estados_mdi: OpcionCatalogoGeneral[];
+  }
+
+  interface SolicitudGuardarMonitoreoGeneral {
+    curso_semestre_id: string;
+
+    registro: {
+      id: string;
+      curso_semestre_id: string;
+      updated_at: string;
+    } | null;
+
+    datos: {
+      empresa_id: string | null;
+      di_id: string | null;
+      estado_mdi_id: string | null;
+      observacion_monitoreo: string | null;
+    };
+  }
+
+  type EstadoConsulta =
+    "ninguno" | "cargando" | "error" | "sin-registro" | "con-registro";
+
+  // ===================================================
+  // 2. INICIALIZAR PAGINA
+  // ===================================================
+
+  function inicializarPaginaMonitoreo(): void {
+    const pagina = document.getElementById("pagina-monitoreo-cursos");
+
+    if (!pagina || pagina.dataset.inicializado === "true") {
+      return;
+    }
+
+    const componenteFiltros = pagina.querySelector<HTMLElement>(
+      "#filtros-monitoreo-cursos",
+    );
+
+    const estadoInicial = document.getElementById("monitoreo-estado-inicial");
+
+    const cursoSeleccionado = document.getElementById(
+      "monitoreo-curso-seleccionado",
+    );
+
+    const panelResultado = document.getElementById("monitoreo-panel-resultado");
+
+    const botonReintentar = document.querySelector<HTMLButtonElement>(
+      "#monitoreo-reintentar",
+    );
+
+    const formularioGeneral = document.getElementById("monitoreo-general");
+
+    const estructuraAcademica = document.getElementById("estructura-academica");
+
+    const botonIniciar =
+      document.querySelector<HTMLButtonElement>("#monitoreo-iniciar");
+
+    const botonEditar =
+      document.querySelector<HTMLButtonElement>("#monitoreo-editar");
+
+    const notificacion = document.getElementById("monitoreo-notificacion");
+
+    if (
+      !componenteFiltros ||
+      !estadoInicial ||
+      !cursoSeleccionado ||
+      !panelResultado ||
+      !botonReintentar ||
+      !formularioGeneral ||
+      !estructuraAcademica ||
+      !botonIniciar ||
+      !botonEditar ||
+      !notificacion
+    ) {
+      return;
+    }
+
+    let catalogos: CatalogosFiltrosMonitoreo;
+    let catalogosGenerales: CatalogosGeneralesCliente;
+
+    try {
+      catalogos = JSON.parse(
+        componenteFiltros.dataset.catalogos ?? "{}",
+      ) as CatalogosFiltrosMonitoreo;
+
+      catalogosGenerales = JSON.parse(
+        formularioGeneral.dataset.catalogos ?? "{}",
+      ) as CatalogosGeneralesCliente;
+
+      if (
+        !Array.isArray(catalogosGenerales.empresas) ||
+        !Array.isArray(catalogosGenerales.di) ||
+        !Array.isArray(catalogosGenerales.estados_mdi)
+      ) {
+        throw new Error("CATALOGOS_GENERALES_INVALIDOS");
+      }
+    } catch {
+      return;
+    }
+
+    pagina.dataset.inicializado = "true";
+
+    // =================================================
+    // 3. ESTADO DE LA PAGINA
+    // =================================================
+
+    let cursoActual: OpcionCursoMonitoreo | null = null;
+
+    let controlador: AbortController | null = null;
+
+    let numeroConsulta = 0;
+
+    let guardandoMonitoreo = false;
+
+    let detalleAcademicoActual: MonitoreoCursoDetalle | null = null;
+
+    let guardandoEstructura = false;
+
+    type UnidadAcademica = MonitoreoCursoDetalle["unidades"][number];
+
+    type SesionAcademica = UnidadAcademica["sesiones"][number];
+
+    interface AccionEstructuraAcademica {
+      accion: string;
+      monitoreo_curso_id: string;
+      curso_semestre_id: string;
+      unidad?: UnidadAcademica;
+      sesion?: SesionAcademica;
+      recurso?: MonitoreoRecurso;
+      activo?: boolean;
+    }
+
+    let registroMonitoreoActual: MonitoreoCurso | null = null;
+
+    let estadoConsultaActual: EstadoConsulta = "ninguno";
+
+    // =================================================
+    // 4. FUNCIONES AUXILIARES
+    // =================================================
+
+    function mostrarTexto(id: string, texto: string): void {
+      const elemento = document.getElementById(id);
+
+      if (elemento) {
+        elemento.textContent = texto;
+      }
+    }
+
+    function cambiarEstado(estado: EstadoConsulta): void {
+      estadoConsultaActual = estado;
+
+      const estados = [
+        "cargando",
+        "error-consulta",
+        "sin-registro",
+        "con-registro",
+      ];
+
+      for (const nombre of estados) {
+        document.getElementById(`monitoreo-${nombre}`)?.classList.add("hidden");
+      }
+
+      if (estado !== "ninguno") {
+        const nombre = estado === "error" ? "error-consulta" : estado;
+
+        document
+          .getElementById(`monitoreo-${nombre}`)
+          ?.classList.remove("hidden");
+      }
+
+      panelResultado!.setAttribute("aria-busy", String(estado === "cargando"));
+    }
+
+    function cancelarConsulta(): void {
+      numeroConsulta++;
+
+      controlador?.abort();
+
+      controlador = null;
+    }
+
+    // =================================================
+    // ACTUALIZAR ESTRUCTURA ACADEMICA
+    // =================================================
+
+    function actualizarEstructuraAcademica(
+      detalle: MonitoreoCursoDetalle | null,
+    ): void {
+      detalleAcademicoActual = detalle;
+
+      const permitirEdicion = detalle !== null && !guardandoEstructura;
+
+      // ACTUALIZAR ESTRUCTURA ACADEMICA
+
+      estructuraAcademica!.dispatchEvent(
+        new CustomEvent("monitoreo:estructura-actualizar", {
+          detail: {
+            detalle,
+            permitirEdicion,
+          },
+        }),
+      );
+
+      // ACTUALIZAR INFORMACION LMS
+
+      const informacionLMS =
+        document.querySelector<HTMLElement>("#informacion-lms");
+
+      informacionLMS?.dispatchEvent(
+        new CustomEvent("monitoreo:lms-actualizar", {
+          detail: {
+            detalle,
+
+            permitirEdicion: permitirEdicion && !guardandoMonitoreo,
+          },
+        }),
+      );
+    }
+
+    function limpiarResultado(): void {
+      cancelarConsulta();
+
+      actualizarEstructuraAcademica(null);
+
+      notificacion!.textContent = "";
+
+      notificacion!.classList.add("hidden");
+
+      cursoActual = null;
+
+      registroMonitoreoActual = null;
+
+      botonEditar!.disabled = true;
+
+      cambiarEstado("ninguno");
+
+      cursoSeleccionado!.classList.add("hidden");
+
+      estadoInicial!.classList.remove("hidden");
+
+      delete cursoSeleccionado!.dataset.cursoSemestreId;
+
+      delete cursoSeleccionado!.dataset.monitoreoId;
+    }
+
+    // =================================================
+    // 5. MOSTRAR INFORMACION ACADEMICA
+    // =================================================
+
+    function mostrarCurso(curso: OpcionCursoMonitoreo): void {
+      const semestre = catalogos.semestres.find(
+        (registro) => registro.id === curso.semestre_id,
+      );
+
+      const facultad = catalogos.facultades.find(
+        (registro) => registro.id === curso.facultad_id,
+      );
+
+      const escuela = catalogos.escuelas.find(
+        (registro) => registro.id === curso.escuela_id,
+      );
+
+      mostrarTexto("monitoreo-nombre-curso", curso.etiqueta);
+
+      mostrarTexto("monitoreo-semestre", semestre?.codigo ?? "No disponible");
+
+      mostrarTexto("monitoreo-facultad", facultad?.nombre ?? "No disponible");
+
+      mostrarTexto("monitoreo-escuela", escuela?.nombre ?? "No disponible");
+
+      mostrarTexto(
+        "monitoreo-ciclo",
+        curso.ciclo === null ? "No registrado" : String(curso.ciclo),
+      );
+
+      cursoSeleccionado!.dataset.cursoSemestreId = curso.id;
+
+      estadoInicial!.classList.add("hidden");
+
+      cursoSeleccionado!.classList.remove("hidden");
+    }
+
+    // =================================================
+    // MOSTRAR INFORMACION GENERAL DEL MONITOREO
+    // =================================================
+
+    function obtenerEtiquetaCatalogo(
+      registros: OpcionCatalogoGeneral[],
+      id: string | null,
+      etiquetaVacia = "Sin asignar",
+    ): string {
+      if (!id) {
+        return etiquetaVacia;
+      }
+
+      const registro = registros.find((elemento) => elemento.id === id);
+
+      if (!registro) {
+        return "Referencia histórica no disponible";
+      }
+
+      return registro.activo
+        ? registro.etiqueta
+        : `${registro.etiqueta} (Inactivo)`;
+    }
+
+    function mostrarMonitoreoGeneral(registro: MonitoreoCurso): void {
+      mostrarTexto(
+        "monitoreo-empresa-nombre",
+        obtenerEtiquetaCatalogo(
+          catalogosGenerales.empresas,
+          registro.empresa_id,
+        ),
+      );
+
+      mostrarTexto(
+        "monitoreo-di-nombre",
+        obtenerEtiquetaCatalogo(catalogosGenerales.di, registro.di_id),
+      );
+
+      mostrarTexto(
+        "monitoreo-mdi-nombre",
+        obtenerEtiquetaCatalogo(
+          catalogosGenerales.estados_mdi,
+          registro.estado_mdi_id,
+          "Sin estado asignado",
+        ),
+      );
+
+      const estado = catalogosGenerales.estados_mdi.find(
+        (elemento) => elemento.id === registro.estado_mdi_id,
+      );
+
+      const etiquetaEstado = document.getElementById("monitoreo-mdi-nombre");
+
+      if (etiquetaEstado) {
+        // Solo admitir colores hexadecimales validos.
+
+        const color =
+          estado?.color && /^#[0-9a-fA-F]{6}$/.test(estado.color)
+            ? estado.color
+            : "#64748b";
+
+        etiquetaEstado.style.color = color;
+
+        etiquetaEstado.style.borderColor = color;
+      }
+
+      registroMonitoreoActual = {
+        id: registro.id,
+        curso_semestre_id: registro.curso_semestre_id,
+        empresa_id: registro.empresa_id,
+        di_id: registro.di_id,
+        estado_mdi_id: registro.estado_mdi_id,
+        observacion_monitoreo: registro.observacion_monitoreo,
+        created_at: registro.created_at,
+        updated_at: registro.updated_at,
+      };
+
+      botonEditar!.disabled = guardandoMonitoreo;
+    }
+
+    // =================================================
+    // 6. CALCULAR INDICADORES
+    // =================================================
+
+    function mostrarResumen(detalle: MonitoreoCursoDetalle): void {
+      const unidades = detalle.unidades.filter((unidad) => unidad.activo);
+
+      const sesiones = unidades.flatMap((unidad) =>
+        unidad.sesiones.filter((sesion) => sesion.activo),
+      );
+
+      let recursos = 0;
+
+      let aprobados = 0;
+
+      let implementados = 0;
+
+      for (const sesion of sesiones) {
+        if (sesion.tipo_sesion === "evaluacion") {
+          continue;
+        }
+
+        const avance = sesion.avance;
+
+        if (!avance) {
+          continue;
+        }
+
+        recursos += avance.recursos_activos;
+
+        aprobados += avance.recursos_aprobados;
+
+        implementados += avance.recursos_implementados;
+      }
+
+      const pendientes = Math.max(0, recursos - aprobados - implementados);
+
+      const indicadores = {
+        unidades: unidades.length,
+        sesiones: sesiones.length,
+        recursos,
+        pendientes,
+        aprobados,
+        implementados,
+      };
+
+      for (const [clave, valor] of Object.entries(indicadores)) {
+        mostrarTexto(`monitoreo-total-${clave}`, String(valor));
+      }
+
+      // El porcentaje se refiere exclusivamente
+      // a los recursos activos registrados.
+
+      const porcentaje =
+        recursos > 0
+          ? Math.min(100, Math.round((implementados / recursos) * 100))
+          : 0;
+
+      mostrarTexto(
+        "monitoreo-porcentaje",
+        recursos > 0 ? `${porcentaje} %` : "No aplica",
+      );
+
+      const barra = document.querySelector<HTMLProgressElement>(
+        "#monitoreo-barra-avance",
+      );
+
+      if (barra) {
+        barra.value = porcentaje;
+      }
+
+      mostrarTexto(
+        "monitoreo-avance-descripcion",
+        recursos > 0
+          ? `${implementados} de ${recursos} recursos activos implementados. Este indicador no representa la finalización total del curso.`
+          : "Todavía no existen recursos activos registrados.",
+      );
+
+      mostrarTexto(
+        "monitoreo-observaciones",
+        detalle.observacion_monitoreo?.trim() ||
+          "Sin observaciones registradas.",
+      );
+
+      cursoSeleccionado!.dataset.monitoreoId = detalle.id;
+    }
+
+    // =================================================
+    // 7. CONSULTAR MONITOREO REAL
+    // =================================================
+
+    async function consultarCurso(curso: OpcionCursoMonitoreo): Promise<void> {
+      cancelarConsulta();
+
+      actualizarEstructuraAcademica(null);
+
+      notificacion!.textContent = "";
+
+      notificacion!.classList.add("hidden");
+
+      cursoActual = curso;
+
+      registroMonitoreoActual = null;
+
+      botonEditar!.disabled = true;
+
+      const consultaActual = numeroConsulta;
+
+      const nuevoControlador = new AbortController();
+
+      controlador = nuevoControlador;
+
+      delete cursoSeleccionado!.dataset.monitoreoId;
+
+      mostrarCurso(curso);
+
+      cambiarEstado("cargando");
+
+      try {
+        const detalle = await consultarDetallePorCursoSemestre(
+          curso.id,
+          nuevoControlador.signal,
+        );
+
+        // Impedir que una respuesta anterior
+        // sobrescriba el curso actual.
+
+        if (
+          nuevoControlador.signal.aborted ||
+          consultaActual !== numeroConsulta
+        ) {
+          return;
+        }
+
+        if (detalle === null) {
+          cambiarEstado("sin-registro");
+
+          return;
+        }
+
+        if (detalle.curso_semestre_id !== curso.id) {
+          throw new Error("La respuesta no corresponde al curso seleccionado.");
+        }
+
+        mostrarResumen(detalle);
+
+        mostrarMonitoreoGeneral(detalle);
+
+        actualizarEstructuraAcademica(detalle);
+
+        cambiarEstado("con-registro");
+      } catch (error) {
+        if (
+          nuevoControlador.signal.aborted ||
+          consultaActual !== numeroConsulta
+        ) {
+          return;
+        }
+
+        let mensaje = "No fue posible recuperar la información del curso.";
+
+        if (error instanceof ErrorClienteMonitoreo) {
+          if (error.esErrorConexion) {
+            mensaje =
+              "No fue posible comunicarse con SIMRA. Verifique la conexión e inténtelo nuevamente.";
+          } else if (error.esAccesoDenegado) {
+            mensaje =
+              "El acceso al monitoreo no está disponible en este entorno.";
+          } else {
+            mensaje = error.message;
+          }
+        }
+
+        mostrarTexto("monitoreo-error-mensaje", mensaje);
+
+        cambiarEstado("error");
+      } finally {
+        if (consultaActual === numeroConsulta) {
+          controlador = null;
+        }
+      }
+    }
+
+    // =================================================
+    // 7.1. VALIDAR SINCRONIZACION DEL CURSO
+    // =================================================
+
+    function puedeSincronizarCurso(): boolean {
+      const formulario = formularioGeneral?.matches("form")
+        ? formularioGeneral
+        : formularioGeneral?.querySelector("form");
+
+      const formularioGeneralVisible =
+        formulario instanceof HTMLElement &&
+        formulario.getClientRects().length > 0 &&
+        getComputedStyle(formulario).visibility === "visible";
+
+      return (
+        cursoActual !== null &&
+        controlador === null &&
+        !guardandoMonitoreo &&
+        !guardandoEstructura &&
+        !formularioGeneralVisible &&
+        !pagina?.querySelector("dialog[open]") &&
+        (estadoConsultaActual === "sin-registro" ||
+          estadoConsultaActual === "con-registro")
+      );
+    }
+
+    // =================================================
+    // 7.2. SINCRONIZAR INFORMACION DEL CURSO
+    // =================================================
+
+    async function sincronizarCurso(
+      signal: AbortSignal,
+
+      sigueVigente: () => boolean,
+    ): Promise<void> {
+      if (!cursoActual || !puedeSincronizarCurso()) {
+        return;
+      }
+
+      const curso = cursoActual;
+
+      const consultaAnterior = numeroConsulta;
+
+      const detalleAnterior = detalleAcademicoActual;
+
+      const firmaAnterior = JSON.stringify(detalleAnterior);
+
+      const detalle = await consultarDetallePorCursoSemestre(
+        curso.id,
+
+        signal,
+      );
+
+      if (
+        !sigueVigente() ||
+        numeroConsulta !== consultaAnterior ||
+        cursoActual?.id !== curso.id ||
+        detalleAcademicoActual !== detalleAnterior ||
+        JSON.stringify(detalleAcademicoActual) !== firmaAnterior
+      ) {
+        return;
+      }
+
+      if (detalle && detalle.curso_semestre_id !== curso.id) {
+        return;
+      }
+
+      if (JSON.stringify(detalle) === firmaAnterior) {
+        return;
+      }
+
+      if (!detalle) {
+        registroMonitoreoActual = null;
+
+        botonEditar!.disabled = true;
+
+        delete cursoSeleccionado!.dataset.monitoreoId;
+
+        actualizarEstructuraAcademica(null);
+
+        cambiarEstado("sin-registro");
+
+        mostrarNotificacion("Información del curso sincronizada.");
+
+        return;
+      }
+
+      mostrarResumen(detalle);
+
+      mostrarMonitoreoGeneral(detalle);
+
+      actualizarEstructuraAcademica(detalle);
+
+      cambiarEstado("con-registro");
+
+      mostrarNotificacion("Información del curso actualizada automáticamente.");
+    }
+
+    // =================================================
+    // MONITOREO GENERAL - ESTADO DEL FORMULARIO
+    // =================================================
+
+    function actualizarEstadoFormularioGeneral(estado: {
+      guardando?: boolean;
+      bloquearGuardado?: boolean;
+      error?: string;
+      aviso?: string;
+      errores?: Record<string, string>;
+      permitirRecarga?: boolean;
+    }): void {
+      formularioGeneral!.dispatchEvent(
+        new CustomEvent("monitoreo:general-estado", {
+          detail: estado,
+        }),
+      );
+    }
+
+    function cerrarFormularioGeneral(): void {
+      formularioGeneral!.dispatchEvent(
+        new CustomEvent("monitoreo:general-cerrar"),
+      );
+    }
+
+    function mostrarNotificacion(mensaje: string): void {
+      notificacion!.textContent = mensaje;
+
+      notificacion!.classList.toggle("hidden", !mensaje);
+    }
+
+    // =================================================
+    // ABRIR FORMULARIO DE CREACION
+    // =================================================
+
+    botonIniciar.addEventListener("click", () => {
+      if (
+        !cursoActual ||
+        guardandoMonitoreo ||
+        estadoConsultaActual !== "sin-registro"
+      ) {
+        return;
+      }
+
+      formularioGeneral!.dispatchEvent(
+        new CustomEvent("monitoreo:general-abrir", {
+          detail: {
+            curso_semestre_id: cursoActual.id,
+
+            nombre_curso: cursoActual.etiqueta,
+
+            registro: null,
+          },
+        }),
+      );
+    });
+
+    // =================================================
+    // ABRIR FORMULARIO DE EDICION
+    // =================================================
+
+    botonEditar.addEventListener("click", () => {
+      if (
+        !cursoActual ||
+        !registroMonitoreoActual ||
+        guardandoMonitoreo ||
+        estadoConsultaActual !== "con-registro"
+      ) {
+        return;
+      }
+
+      if (registroMonitoreoActual.curso_semestre_id !== cursoActual.id) {
+        return;
+      }
+
+      formularioGeneral!.dispatchEvent(
+        new CustomEvent("monitoreo:general-abrir", {
+          detail: {
+            curso_semestre_id: cursoActual.id,
+
+            nombre_curso: cursoActual.etiqueta,
+
+            registro: {
+              ...registroMonitoreoActual,
+            },
+          },
+        }),
+      );
+    });
+
+    // =================================================
+    // GUARDAR NUEVO MONITOREO
+    // =================================================
+
+    async function crearMonitoreoGeneral(
+      solicitud: SolicitudGuardarMonitoreoGeneral,
+    ): Promise<void> {
+      if (
+        guardandoMonitoreo ||
+        !cursoActual ||
+        estadoConsultaActual !== "sin-registro" ||
+        solicitud.registro !== null ||
+        solicitud.curso_semestre_id !== cursoActual.id
+      ) {
+        actualizarEstadoFormularioGeneral({
+          guardando: false,
+          bloquearGuardado: true,
+          error: "La operación no corresponde al curso seleccionado.",
+          permitirRecarga: true,
+        });
+
+        return;
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      guardandoMonitoreo = true;
+
+      botonIniciar!.disabled = true;
+
+      actualizarEstadoFormularioGeneral({
+        guardando: true,
+        error: "",
+        aviso: "",
+        errores: {},
+        permitirRecarga: false,
+      });
+
+      const datos: CrearMonitoreoCurso = {
+        curso_semestre_id: cursoGuardado.id,
+
+        empresa_id: solicitud.datos.empresa_id,
+
+        di_id: solicitud.datos.di_id,
+
+        estado_mdi_id: solicitud.datos.estado_mdi_id,
+
+        observacion_monitoreo: solicitud.datos.observacion_monitoreo,
+      };
+
+      try {
+        const respuesta = await registrarMonitoreoCurso(datos);
+
+        if (
+          !respuesta.datos?.id ||
+          respuesta.datos.curso_semestre_id !== cursoGuardado.id
+        ) {
+          throw new Error("RESPUESTA_CREACION_INCONSISTENTE");
+        }
+
+        actualizarEstadoFormularioGeneral({
+          guardando: false,
+          bloquearGuardado: true,
+        });
+
+        cerrarFormularioGeneral();
+
+        // Recuperar nuevamente el registro desde el
+        // servidor. No construir datos localmente.
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+
+          if (cursoActual?.id === cursoGuardado.id) {
+            mostrarNotificacion(
+              respuesta.mensaje ||
+                "Monitoreo académico registrado correctamente.",
+            );
+          }
+        }
+      } catch (error) {
+        if (error instanceof ErrorClienteMonitoreo) {
+          // Un conflicto puede indicar que el curso
+          // ya fue registrado por otra solicitud.
+
+          if (
+            error.estadoHTTP === 409 ||
+            error.esErrorConexion ||
+            error.estadoHTTP >= 500 ||
+            error.estadoHTTP === 0 ||
+            error.codigo === "RESPUESTA_NO_JSON" ||
+            error.codigo === "RESPUESTA_INVALIDA"
+          ) {
+            actualizarEstadoFormularioGeneral({
+              guardando: false,
+              bloquearGuardado: true,
+              permitirRecarga: true,
+
+              error: error.message,
+
+              aviso:
+                "Recargue la información antes de intentar guardar nuevamente.",
+            });
+
+            return;
+          }
+
+          if (error.esAccesoDenegado) {
+            actualizarEstadoFormularioGeneral({
+              guardando: false,
+              bloquearGuardado: true,
+
+              error:
+                "El acceso al monitoreo no está disponible en este entorno.",
+            });
+
+            return;
+          }
+
+          actualizarEstadoFormularioGeneral({
+            guardando: false,
+            bloquearGuardado: false,
+            error: error.message,
+            errores: error.errores,
+          });
+
+          return;
+        }
+
+        // Ante una respuesta inesperada no se debe
+        // repetir automaticamente la escritura.
+
+        actualizarEstadoFormularioGeneral({
+          guardando: false,
+          bloquearGuardado: true,
+          permitirRecarga: true,
+
+          error: "No fue posible confirmar el resultado del registro.",
+
+          aviso:
+            "Consulte nuevamente el curso antes de intentar otra operación.",
+        });
+      } finally {
+        guardandoMonitoreo = false;
+
+        botonIniciar!.disabled = false;
+
+        botonEditar!.disabled =
+          (estadoConsultaActual as EstadoConsulta) !== "con-registro" ||
+          registroMonitoreoActual === null;
+      }
+    }
+
+    // =================================================
+    // ACTUALIZAR MONITOREO EXISTENTE
+    // =================================================
+
+    async function editarMonitoreoGeneral(
+      solicitud: SolicitudGuardarMonitoreoGeneral,
+    ): Promise<void> {
+      if (
+        guardandoMonitoreo ||
+        !cursoActual ||
+        !registroMonitoreoActual ||
+        !solicitud.registro ||
+        estadoConsultaActual !== "con-registro" ||
+        solicitud.curso_semestre_id !== cursoActual.id ||
+        solicitud.registro.curso_semestre_id !== cursoActual.id ||
+        solicitud.registro.id !== registroMonitoreoActual.id ||
+        solicitud.registro.updated_at !== registroMonitoreoActual.updated_at
+      ) {
+        actualizarEstadoFormularioGeneral({
+          guardando: false,
+          bloquearGuardado: true,
+          permitirRecarga: true,
+
+          error:
+            "La información del monitoreo no corresponde a la versión consultada.",
+
+          aviso: "Recargue la información antes de continuar.",
+        });
+
+        return;
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      const registroOriginal = {
+        ...registroMonitoreoActual,
+      };
+
+      // Enviar solamente los campos modificados.
+
+      const datos: ActualizarMonitoreoCurso = {};
+
+      if (solicitud.datos.empresa_id !== registroOriginal.empresa_id) {
+        datos.empresa_id = solicitud.datos.empresa_id;
+      }
+
+      if (solicitud.datos.di_id !== registroOriginal.di_id) {
+        datos.di_id = solicitud.datos.di_id;
+      }
+
+      if (solicitud.datos.estado_mdi_id !== registroOriginal.estado_mdi_id) {
+        datos.estado_mdi_id = solicitud.datos.estado_mdi_id;
+      }
+
+      if (
+        solicitud.datos.observacion_monitoreo !==
+        registroOriginal.observacion_monitoreo
+      ) {
+        datos.observacion_monitoreo = solicitud.datos.observacion_monitoreo;
+      }
+
+      // No generar una nueva version cuando no
+      // existen modificaciones.
+
+      if (Object.keys(datos).length === 0) {
+        actualizarEstadoFormularioGeneral({
+          guardando: false,
+          bloquearGuardado: false,
+          error: "",
+          errores: {},
+
+          aviso: "No se detectaron cambios para guardar.",
+        });
+
+        return;
+      }
+
+      guardandoMonitoreo = true;
+
+      botonEditar!.disabled = true;
+
+      actualizarEstadoFormularioGeneral({
+        guardando: true,
+        bloquearGuardado: false,
+        error: "",
+        aviso: "",
+        errores: {},
+        permitirRecarga: false,
+      });
+
+      try {
+        const respuesta = await guardarMonitoreoCurso(
+          {
+            id: registroOriginal.id,
+
+            updated_at: registroOriginal.updated_at,
+          },
+          datos,
+        );
+
+        if (
+          !respuesta.datos ||
+          respuesta.datos.id !== registroOriginal.id ||
+          respuesta.datos.curso_semestre_id !== cursoGuardado.id
+        ) {
+          throw new Error("RESPUESTA_ACTUALIZACION_INCONSISTENTE");
+        }
+
+        actualizarEstadoFormularioGeneral({
+          guardando: false,
+          bloquearGuardado: true,
+        });
+
+        cerrarFormularioGeneral();
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+
+          if (cursoActual?.id === cursoGuardado.id) {
+            mostrarNotificacion(
+              respuesta.mensaje ||
+                "Monitoreo académico actualizado correctamente.",
+            );
+          }
+        }
+      } catch (error) {
+        if (error instanceof ErrorClienteMonitoreo) {
+          if (
+            error.estadoHTTP === 409 ||
+            error.esErrorConexion ||
+            error.estadoHTTP >= 500 ||
+            error.estadoHTTP === 0 ||
+            error.codigo === "RESPUESTA_NO_JSON" ||
+            error.codigo === "RESPUESTA_INVALIDA"
+          ) {
+            actualizarEstadoFormularioGeneral({
+              guardando: false,
+              bloquearGuardado: true,
+              permitirRecarga: true,
+
+              error: error.message,
+
+              aviso: "Recargue la información antes de volver a guardar.",
+            });
+
+            return;
+          }
+
+          if (error.esAccesoDenegado) {
+            actualizarEstadoFormularioGeneral({
+              guardando: false,
+              bloquearGuardado: true,
+
+              error:
+                "El acceso al monitoreo no está disponible en este entorno.",
+            });
+
+            return;
+          }
+
+          actualizarEstadoFormularioGeneral({
+            guardando: false,
+            bloquearGuardado: false,
+            error: error.message,
+            errores: error.errores,
+          });
+
+          return;
+        }
+
+        actualizarEstadoFormularioGeneral({
+          guardando: false,
+          bloquearGuardado: true,
+          permitirRecarga: true,
+
+          error: "No fue posible confirmar el resultado de la actualización.",
+
+          aviso: "Recargue la información antes de intentar otra operación.",
+        });
+      } finally {
+        guardandoMonitoreo = false;
+
+        botonEditar!.disabled =
+          estadoConsultaActual !== "con-registro" ||
+          registroMonitoreoActual === null;
+      }
+    }
+
+    // =================================================
+    // RECIBIR SOLICITUD DE GUARDADO
+    // =================================================
+
+    formularioGeneral.addEventListener(
+      "monitoreo:general-guardar",
+      (evento) => {
+        evento.preventDefault();
+
+        if (guardandoMonitoreo) {
+          return;
+        }
+
+        const solicitud =
+          evento as CustomEvent<SolicitudGuardarMonitoreoGeneral>;
+
+        if (!solicitud.detail) {
+          actualizarEstadoFormularioGeneral({
+            guardando: false,
+            bloquearGuardado: true,
+
+            error: "La solicitud de guardado no es válida.",
+          });
+
+          return;
+        }
+
+        if (solicitud.detail.registro === null) {
+          void crearMonitoreoGeneral(solicitud.detail);
+        } else {
+          void editarMonitoreoGeneral(solicitud.detail);
+        }
+      },
+    );
+
+    // =================================================
+    // RECARGAR DESPUES DE UN ERROR O CONFLICTO
+    // =================================================
+
+    formularioGeneral.addEventListener("monitoreo:general-recargar", () => {
+      if (guardandoMonitoreo || !cursoActual) {
+        return;
+      }
+
+      const curso = { ...cursoActual };
+
+      actualizarEstadoFormularioGeneral({
+        guardando: false,
+        bloquearGuardado: true,
+      });
+
+      cerrarFormularioGeneral();
+
+      void consultarCurso(curso);
+    });
+
+    // =================================================
+    // GESTION DE UNIDADES ACADEMICAS
+    // =================================================
+
+    const modalUnidad =
+      document.querySelector<HTMLDialogElement>("#modal-unidad");
+
+    const formularioUnidad = modalUnidad?.querySelector<HTMLFormElement>(
+      "[data-formulario-unidad]",
+    );
+
+    const campoNumeroUnidad =
+      modalUnidad?.querySelector<HTMLInputElement>('[name="numero"]');
+
+    const campoNombreUnidad =
+      modalUnidad?.querySelector<HTMLInputElement>('[name="nombre"]');
+
+    const botonGuardarUnidad = modalUnidad?.querySelector<HTMLButtonElement>(
+      "[data-guardar-unidad]",
+    );
+
+    const botonCancelarUnidad = modalUnidad?.querySelector<HTMLButtonElement>(
+      "[data-cancelar-unidad]",
+    );
+
+    const botonRecargarUnidad = modalUnidad?.querySelector<HTMLButtonElement>(
+      "[data-recargar-unidad]",
+    );
+
+    const errorUnidad = modalUnidad?.querySelector<HTMLElement>(
+      "[data-error-unidad]",
+    );
+
+    let contextoUnidad: {
+      monitoreo_curso_id: string;
+      curso_semestre_id: string;
+      unidad: UnidadAcademica | null;
+    } | null = null;
+
+    let unidadBloqueada = false;
+
+    // =================================================
+    // MENSAJES Y CONTROLES
+    // =================================================
+
+    function mostrarErrorUnidad(mensaje: string): void {
+      if (!errorUnidad) {
+        return;
+      }
+
+      errorUnidad.textContent = mensaje;
+
+      errorUnidad.classList.toggle("hidden", !mensaje);
+    }
+
+    function actualizarControlesUnidad(): void {
+      const bloqueado = guardandoEstructura || unidadBloqueada;
+
+      if (campoNumeroUnidad) {
+        campoNumeroUnidad.disabled = bloqueado;
+      }
+
+      if (campoNombreUnidad) {
+        campoNombreUnidad.disabled = bloqueado;
+      }
+
+      if (botonGuardarUnidad) {
+        botonGuardarUnidad.disabled = bloqueado || !contextoUnidad;
+
+        botonGuardarUnidad.textContent = guardandoEstructura
+          ? "Guardando..."
+          : contextoUnidad?.unidad
+            ? "Guardar cambios"
+            : "Crear unidad";
+      }
+
+      if (botonCancelarUnidad) {
+        botonCancelarUnidad.disabled = guardandoEstructura;
+      }
+
+      if (botonRecargarUnidad) {
+        botonRecargarUnidad.disabled = guardandoEstructura;
+
+        botonRecargarUnidad.classList.toggle("hidden", !unidadBloqueada);
+      }
+
+      formularioUnidad?.setAttribute("aria-busy", String(guardandoEstructura));
+    }
+
+    // =================================================
+    // ABRIR FORMULARIO
+    // =================================================
+
+    function abrirFormularioUnidad(unidad: UnidadAcademica | null): void {
+      if (
+        !modalUnidad ||
+        !campoNumeroUnidad ||
+        !campoNombreUnidad ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        modalUnidad.open
+      ) {
+        return;
+      }
+
+      contextoUnidad = {
+        monitoreo_curso_id: detalleAcademicoActual.id,
+
+        curso_semestre_id: cursoActual.id,
+
+        unidad: unidad ? { ...unidad } : null,
+      };
+
+      unidadBloqueada = false;
+
+      mostrarErrorUnidad("");
+
+      // Considerar también unidades inactivas
+      // para evitar sugerir números duplicados.
+
+      const numeros = detalleAcademicoActual.unidades.map(
+        (registro) => registro.numero,
+      );
+
+      const siguienteNumero = Math.max(0, ...numeros) + 1;
+
+      campoNumeroUnidad.value = String(unidad?.numero ?? siguienteNumero);
+
+      campoNombreUnidad.value = unidad?.nombre ?? "";
+
+      const titulo = modalUnidad.querySelector<HTMLElement>(
+        "[data-titulo-unidad]",
+      );
+
+      const nombreCurso = modalUnidad.querySelector<HTMLElement>(
+        "[data-curso-unidad]",
+      );
+
+      if (titulo) {
+        titulo.textContent = unidad
+          ? "Editar unidad académica"
+          : "Nueva unidad académica";
+      }
+
+      if (nombreCurso) {
+        nombreCurso.textContent = cursoActual.etiqueta;
+      }
+
+      actualizarControlesUnidad();
+
+      modalUnidad.showModal();
+
+      campoNumeroUnidad.focus();
+    }
+
+    // =================================================
+    // CERRAR Y CANCELAR
+    // =================================================
+
+    botonCancelarUnidad?.addEventListener("click", () => {
+      if (!guardandoEstructura) {
+        modalUnidad?.close();
+      }
+    });
+
+    modalUnidad?.addEventListener("cancel", (evento) => {
+      if (guardandoEstructura) {
+        evento.preventDefault();
+      }
+    });
+
+    modalUnidad?.addEventListener("close", () => {
+      contextoUnidad = null;
+
+      unidadBloqueada = false;
+
+      formularioUnidad?.reset();
+
+      mostrarErrorUnidad("");
+
+      actualizarControlesUnidad();
+    });
+
+    // =================================================
+    // IDENTIFICAR ERRORES QUE REQUIEREN RECARGA
+    // =================================================
+
+    function requiereRecargaUnidad(error: unknown): boolean {
+      if (!(error instanceof ErrorClienteMonitoreo)) {
+        return true;
+      }
+
+      return (
+        error.estadoHTTP === 409 ||
+        error.estadoHTTP === 0 ||
+        error.estadoHTTP >= 500 ||
+        error.esErrorConexion ||
+        error.esAccesoDenegado ||
+        error.codigo === "RESPUESTA_NO_JSON" ||
+        error.codigo === "RESPUESTA_INVALIDA"
+      );
+    }
+
+    // =================================================
+    // GUARDAR UNIDAD
+    // =================================================
+
+    formularioUnidad?.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      if (
+        !contextoUnidad ||
+        !campoNumeroUnidad ||
+        !campoNombreUnidad ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        unidadBloqueada
+      ) {
+        return;
+      }
+
+      const contexto = contextoUnidad;
+
+      if (
+        contexto.curso_semestre_id !== cursoActual.id ||
+        contexto.monitoreo_curso_id !== detalleAcademicoActual.id
+      ) {
+        unidadBloqueada = true;
+
+        mostrarErrorUnidad("La unidad no corresponde al curso seleccionado.");
+
+        actualizarControlesUnidad();
+
+        return;
+      }
+
+      const numero = campoNumeroUnidad.valueAsNumber;
+
+      const nombre = campoNombreUnidad.value.trim() || null;
+
+      if (!Number.isInteger(numero) || numero < 1 || numero > 2147483647) {
+        mostrarErrorUnidad("Ingrese un número de unidad válido.");
+
+        return;
+      }
+
+      if (nombre?.includes("\0")) {
+        mostrarErrorUnidad("El nombre contiene caracteres no permitidos.");
+
+        return;
+      }
+
+      const duplicado = detalleAcademicoActual.unidades.some(
+        (unidad) =>
+          unidad.numero === numero && unidad.id !== contexto.unidad?.id,
+      );
+
+      if (duplicado) {
+        mostrarErrorUnidad("Ya existe una unidad con ese número.");
+
+        return;
+      }
+
+      const original = contexto.unidad;
+
+      const cambios: {
+        numero?: number;
+        nombre?: string | null;
+      } = {};
+
+      if (original) {
+        if (numero !== original.numero) {
+          cambios.numero = numero;
+        }
+
+        if (nombre !== original.nombre) {
+          cambios.nombre = nombre;
+        }
+
+        if (Object.keys(cambios).length === 0) {
+          mostrarErrorUnidad("No se detectaron cambios para guardar.");
+
+          return;
+        }
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      guardandoEstructura = true;
+
+      mostrarErrorUnidad("");
+
+      actualizarControlesUnidad();
+
+      actualizarEstructuraAcademica(detalleAcademicoActual);
+
+      try {
+        const respuesta = original
+          ? await guardarUnidadMonitoreo(
+              {
+                id: original.id,
+                updated_at: original.updated_at,
+              },
+              cambios,
+            )
+          : await registrarUnidadMonitoreo({
+              monitoreo_curso_id: contexto.monitoreo_curso_id,
+              numero,
+              nombre,
+            });
+
+        if (
+          !respuesta.datos?.id ||
+          respuesta.datos.monitoreo_curso_id !== contexto.monitoreo_curso_id ||
+          (original && respuesta.datos.id !== original.id)
+        ) {
+          throw new Error("RESPUESTA_UNIDAD_INCONSISTENTE");
+        }
+
+        modalUnidad?.close();
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+
+          if (cursoActual?.id === cursoGuardado.id) {
+            mostrarNotificacion(
+              respuesta.mensaje ||
+                (original
+                  ? "Unidad actualizada correctamente."
+                  : "Unidad registrada correctamente."),
+            );
+          }
+        }
+      } catch (error) {
+        unidadBloqueada = requiereRecargaUnidad(error);
+
+        const mensaje =
+          error instanceof ErrorClienteMonitoreo
+            ? error.message
+            : "No fue posible confirmar el guardado.";
+
+        mostrarErrorUnidad(
+          unidadBloqueada
+            ? `${mensaje} Recargue la información antes de continuar.`
+            : mensaje,
+        );
+      } finally {
+        guardandoEstructura = false;
+
+        actualizarControlesUnidad();
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
+    });
+
+    // =================================================
+    // RECARGAR DESPUES DE UN CONFLICTO
+    // =================================================
+
+    botonRecargarUnidad?.addEventListener("click", () => {
+      if (guardandoEstructura || !cursoActual) {
+        return;
+      }
+
+      const curso = { ...cursoActual };
+
+      modalUnidad?.close();
+
+      void consultarCurso(curso);
+    });
+
+    // =================================================
+    // CAMBIAR VIGENCIA DE UNA UNIDAD
+    // =================================================
+
+    async function cambiarVigenciaUnidad(
+      unidad: UnidadAcademica,
+      activo: boolean,
+    ): Promise<void> {
+      if (
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo
+      ) {
+        return;
+      }
+
+      const registro = detalleAcademicoActual.unidades.find(
+        (elemento) => elemento.id === unidad.id,
+      );
+
+      if (
+        !registro ||
+        registro.updated_at !== unidad.updated_at ||
+        registro.activo === activo
+      ) {
+        return;
+      }
+
+      const accion = activo ? "reactivar" : "desactivar";
+
+      const confirmado = window.confirm(
+        `¿Desea ${accion} la unidad ${unidad.numero}?`,
+      );
+
+      if (!confirmado) {
+        return;
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      guardandoEstructura = true;
+
+      actualizarEstructuraAcademica(detalleAcademicoActual);
+
+      try {
+        const respuesta = await cambiarVigenciaUnidadMonitoreo(
+          {
+            id: registro.id,
+            updated_at: registro.updated_at,
+          },
+          activo,
+        );
+
+        if (
+          respuesta.datos?.id !== registro.id ||
+          respuesta.datos.activo !== activo
+        ) {
+          throw new Error("RESPUESTA_VIGENCIA_INCONSISTENTE");
+        }
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+
+          if (cursoActual?.id === cursoGuardado.id) {
+            mostrarNotificacion(
+              respuesta.mensaje || "Vigencia actualizada correctamente.",
+            );
+          }
+        }
+      } catch (error) {
+        window.alert(
+          error instanceof ErrorClienteMonitoreo
+            ? error.message
+            : "No fue posible confirmar la operación.",
+        );
+
+        // Recuperar la versión vigente antes de
+        // permitir una nueva operación.
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+        }
+      } finally {
+        guardandoEstructura = false;
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
+    }
+
+    // =================================================
+    // GESTION DE RESPONSABLES TI
+    // =================================================
+
+    interface OpcionResponsableTIFormulario {
+      id: string;
+      etiqueta: string;
+      activo: boolean;
+    }
+
+    const modalTI = document.querySelector<HTMLDialogElement>(
+      "#modal-responsable-ti",
+    );
+
+    const formularioTI = modalTI?.querySelector<HTMLFormElement>(
+      "[data-formulario-ti]",
+    );
+
+    const campoResponsableTI = modalTI?.querySelector<HTMLSelectElement>(
+      '[name="responsable_ti_id"]',
+    );
+
+    const botonGuardarTI =
+      modalTI?.querySelector<HTMLButtonElement>("[data-guardar-ti]");
+
+    const botonCancelarTI =
+      modalTI?.querySelector<HTMLButtonElement>("[data-cancelar-ti]");
+
+    const botonRecargarTI =
+      modalTI?.querySelector<HTMLButtonElement>("[data-recargar-ti]");
+
+    const errorTI = modalTI?.querySelector<HTMLElement>("[data-error-ti]");
+
+    let contextoTI: {
+      monitoreo_curso_id: string;
+      curso_semestre_id: string;
+      unidad_id: string;
+      sesion_id: string;
+      updated_at: string;
+    } | null = null;
+
+    let tiBloqueado = false;
+
+    // =================================================
+    // RECUPERAR CATALOGO DE RESPONSABLES TI
+    // =================================================
+
+    function obtenerCatalogoResponsablesTI(): OpcionResponsableTIFormulario[] {
+      const datos: unknown = JSON.parse(
+        estructuraAcademica!.dataset.responsablesTi ?? "[]",
+      );
+
+      if (!Array.isArray(datos)) {
+        throw new Error("CATALOGO_RESPONSABLES_TI_INVALIDO");
+      }
+
+      return datos.filter(
+        (registro): registro is OpcionResponsableTIFormulario =>
+          registro !== null &&
+          typeof registro === "object" &&
+          typeof registro.id === "string" &&
+          typeof registro.etiqueta === "string" &&
+          typeof registro.activo === "boolean",
+      );
+    }
+
+    // =================================================
+    // MENSAJES Y CONTROLES TI
+    // =================================================
+
+    function mostrarErrorTI(mensaje: string): void {
+      if (!errorTI) {
+        return;
+      }
+
+      errorTI.textContent = mensaje;
+
+      errorTI.classList.toggle("hidden", !mensaje);
+    }
+
+    function actualizarControlesTI(): void {
+      const bloqueado = guardandoEstructura || tiBloqueado;
+
+      if (campoResponsableTI) {
+        campoResponsableTI.disabled = bloqueado;
+      }
+
+      if (botonGuardarTI) {
+        botonGuardarTI.disabled =
+          bloqueado || !contextoTI || !campoResponsableTI?.value;
+
+        botonGuardarTI.textContent = guardandoEstructura
+          ? "Asignando..."
+          : "Confirmar asignación";
+      }
+
+      if (botonCancelarTI) {
+        botonCancelarTI.disabled = guardandoEstructura;
+      }
+
+      if (botonRecargarTI) {
+        botonRecargarTI.disabled = guardandoEstructura;
+
+        botonRecargarTI.classList.toggle("hidden", !tiBloqueado);
+      }
+
+      formularioTI?.setAttribute("aria-busy", String(guardandoEstructura));
+    }
+
+    campoResponsableTI?.addEventListener("change", () => {
+      mostrarErrorTI("");
+
+      actualizarControlesTI();
+    });
+
+    // =================================================
+    // VALIDAR DISPONIBILIDAD DE ASIGNACION
+    // =================================================
+
+    function puedeAsignarResponsableTI(
+      unidad: UnidadAcademica,
+      sesion: SesionAcademica,
+    ): boolean {
+      const avance = sesion.avance;
+
+      return (
+        unidad.activo &&
+        sesion.activo &&
+        sesion.tipo_sesion === "recursos" &&
+        sesion.despliegue === null &&
+        avance !== null &&
+        avance.activo &&
+        avance.responsable_ti_id === null &&
+        avance.recursos_aprobados > 0
+      );
+    }
+
+    // =================================================
+    // ABRIR FORMULARIO DE ASIGNACION TI
+    // =================================================
+
+    function abrirFormularioTI(
+      unidad: UnidadAcademica,
+      sesion: SesionAcademica,
+    ): void {
+      if (
+        !modalTI ||
+        !campoResponsableTI ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        modalTI.open
+      ) {
+        return;
+      }
+
+      const unidadActual = detalleAcademicoActual.unidades.find(
+        (registro) => registro.id === unidad.id && registro.activo,
+      );
+
+      const sesionActual = unidadActual?.sesiones.find(
+        (registro) =>
+          registro.id === sesion.id &&
+          registro.updated_at === sesion.updated_at,
+      );
+
+      if (
+        !unidadActual ||
+        !sesionActual ||
+        !puedeAsignarResponsableTI(unidadActual, sesionActual)
+      ) {
+        window.alert(
+          "La sesión no está disponible para asignar un responsable TI.",
+        );
+
+        return;
+      }
+
+      let responsables: OpcionResponsableTIFormulario[];
+
+      try {
+        responsables = obtenerCatalogoResponsablesTI()
+          .filter((registro) => registro.activo)
+          .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es"));
+      } catch {
+        window.alert(
+          "No fue posible recuperar el catálogo de responsables TI.",
+        );
+
+        return;
+      }
+
+      if (responsables.length === 0) {
+        window.alert("No existen responsables TI activos disponibles.");
+
+        return;
+      }
+
+      contextoTI = {
+        monitoreo_curso_id: detalleAcademicoActual.id,
+
+        curso_semestre_id: cursoActual.id,
+
+        unidad_id: unidadActual.id,
+
+        sesion_id: sesionActual.id,
+
+        updated_at: sesionActual.updated_at,
+      };
+
+      tiBloqueado = false;
+
+      mostrarErrorTI("");
+
+      const fragmento = document.createDocumentFragment();
+
+      fragmento.append(new Option("Seleccione un responsable TI", ""));
+
+      for (const responsable of responsables) {
+        fragmento.append(new Option(responsable.etiqueta, responsable.id));
+      }
+
+      campoResponsableTI.replaceChildren(fragmento);
+
+      campoResponsableTI.value = "";
+
+      const nombreCurso = modalTI.querySelector<HTMLElement>("[data-curso-ti]");
+
+      const nombreSesion =
+        modalTI.querySelector<HTMLElement>("[data-sesion-ti]");
+
+      const resumenTI = modalTI.querySelector<HTMLElement>("[data-resumen-ti]");
+
+      if (nombreCurso) {
+        nombreCurso.textContent = cursoActual.etiqueta;
+      }
+
+      if (nombreSesion) {
+        nombreSesion.textContent =
+          `Unidad ${unidadActual.numero} · ` +
+          `Sesión ${sesionActual.numero}` +
+          (sesionActual.nombre ? ` - ${sesionActual.nombre}` : "");
+      }
+
+      if (resumenTI) {
+        const avance = sesionActual.avance;
+
+        resumenTI.textContent =
+          `${avance?.recursos_activos ?? 0} recursos activos · ` +
+          `${avance?.recursos_aprobados ?? 0} aprobados · ` +
+          `${avance?.recursos_implementados ?? 0} implementados`;
+      }
+
+      actualizarControlesTI();
+
+      modalTI.showModal();
+
+      campoResponsableTI.focus();
+    }
+
+    // =================================================
+    // CANCELAR Y CERRAR FORMULARIO TI
+    // =================================================
+
+    botonCancelarTI?.addEventListener("click", () => {
+      if (!guardandoEstructura) {
+        modalTI?.close();
+      }
+    });
+
+    modalTI?.addEventListener("cancel", (evento) => {
+      if (guardandoEstructura) {
+        evento.preventDefault();
+      }
+    });
+
+    modalTI?.addEventListener("close", () => {
+      contextoTI = null;
+
+      tiBloqueado = false;
+
+      formularioTI?.reset();
+
+      mostrarErrorTI("");
+
+      actualizarControlesTI();
+    });
+
+    // =================================================
+    // GUARDAR ASIGNACION DEL RESPONSABLE TI
+    // =================================================
+
+    formularioTI?.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      if (
+        !contextoTI ||
+        !campoResponsableTI ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        tiBloqueado
+      ) {
+        return;
+      }
+
+      const contexto = contextoTI;
+
+      if (
+        contexto.curso_semestre_id !== cursoActual.id ||
+        contexto.monitoreo_curso_id !== detalleAcademicoActual.id
+      ) {
+        tiBloqueado = true;
+
+        mostrarErrorTI("La sesión no corresponde al curso seleccionado.");
+
+        actualizarControlesTI();
+
+        return;
+      }
+
+      const unidadActual = detalleAcademicoActual.unidades.find(
+        (registro) => registro.id === contexto.unidad_id && registro.activo,
+      );
+
+      const sesionActual = unidadActual?.sesiones.find(
+        (registro) => registro.id === contexto.sesion_id,
+      );
+
+      if (
+        !unidadActual ||
+        !sesionActual ||
+        sesionActual.updated_at !== contexto.updated_at ||
+        !puedeAsignarResponsableTI(unidadActual, sesionActual)
+      ) {
+        tiBloqueado = true;
+
+        mostrarErrorTI(
+          "La información de la sesión ha cambiado. Recargue los datos antes de continuar.",
+        );
+
+        actualizarControlesTI();
+
+        return;
+      }
+
+      const responsableId = campoResponsableTI.value;
+
+      let responsable: OpcionResponsableTIFormulario | undefined;
+
+      try {
+        responsable = obtenerCatalogoResponsablesTI().find(
+          (registro) => registro.id === responsableId && registro.activo,
+        );
+      } catch {
+        mostrarErrorTI("No fue posible verificar el responsable TI.");
+
+        return;
+      }
+
+      if (!responsable) {
+        mostrarErrorTI("Seleccione un responsable TI activo.");
+
+        return;
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      guardandoEstructura = true;
+
+      mostrarErrorTI("");
+
+      actualizarControlesTI();
+
+      actualizarEstructuraAcademica(detalleAcademicoActual);
+
+      try {
+        const respuesta = await asignarResponsableTIMonitoreo(
+          contexto.sesion_id,
+          responsableId,
+        );
+
+        if (
+          !respuesta.datos?.id ||
+          respuesta.datos.sesion_id !== contexto.sesion_id ||
+          respuesta.datos.responsable_ti_id !== responsableId
+        ) {
+          throw new Error("RESPUESTA_ASIGNACION_TI_INCONSISTENTE");
+        }
+
+        modalTI?.close();
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          mostrarNotificacion(
+            respuesta.mensaje || "Responsable TI asignado correctamente.",
+          );
+
+          // La escritura ya fue confirmada.
+          // Recuperar el detalle actualizado sin
+          // repetir la operacion de asignacion.
+
+          try {
+            await consultarCurso(cursoGuardado);
+          } catch {
+            if (cursoActual?.id === cursoGuardado.id) {
+              actualizarEstructuraAcademica(null);
+
+              window.alert(
+                "La asignación fue guardada, pero no fue posible actualizar la información. Consulte nuevamente el curso.",
+              );
+            }
+          }
+        }
+      } catch (error) {
+        tiBloqueado = requiereRecargaUnidad(error);
+
+        const mensaje =
+          error instanceof ErrorClienteMonitoreo
+            ? error.message
+            : "No fue posible confirmar la asignación.";
+
+        mostrarErrorTI(
+          tiBloqueado
+            ? `${mensaje} Recargue la información antes de continuar.`
+            : mensaje,
+        );
+      } finally {
+        guardandoEstructura = false;
+
+        actualizarControlesTI();
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
+    });
+
+    // =================================================
+    // RECARGAR INFORMACION DE ASIGNACION TI
+    // =================================================
+
+    botonRecargarTI?.addEventListener("click", () => {
+      if (guardandoEstructura || !cursoActual) {
+        return;
+      }
+
+      const curso = { ...cursoActual };
+
+      modalTI?.close();
+
+      void consultarCurso(curso);
+    });
+
+    // =================================================
+    // IMPLEMENTACION DE RECURSOS ACADEMICOS
+    // =================================================
+
+    async function ejecutarImplementacionAcademica(
+      unidad: UnidadAcademica,
+      sesion: SesionAcademica,
+      recurso: MonitoreoRecurso | null,
+    ): Promise<void> {
+      if (
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo
+      ) {
+        return;
+      }
+
+      // Recuperar la unidad vigente.
+
+      const unidadActual = detalleAcademicoActual.unidades.find(
+        (registro) => registro.id === unidad.id && registro.activo,
+      );
+
+      // Recuperar la sesion vigente.
+
+      const sesionActual = unidadActual?.sesiones.find(
+        (registro) =>
+          registro.id === sesion.id &&
+          registro.activo &&
+          registro.tipo_sesion === "recursos",
+      );
+
+      if (!unidadActual || !sesionActual) {
+        window.alert("La sesión académica no está disponible.");
+
+        return;
+      }
+
+      // Verificar la version de la sesion.
+
+      if (sesionActual.updated_at !== sesion.updated_at) {
+        window.alert(
+          "La información de la sesión ha cambiado. Consulte nuevamente el curso.",
+        );
+
+        await consultarCurso({ ...cursoActual });
+
+        return;
+      }
+
+      const avance = sesionActual.avance;
+
+      if (
+        !avance ||
+        !avance.activo ||
+        !sesionActual.despliegue ||
+        !avance.responsable_ti_id ||
+        sesionActual.despliegue.responsable_ti_id !== avance.responsable_ti_id
+      ) {
+        window.alert("La sesión debe tener un responsable TI asignado.");
+
+        return;
+      }
+
+      const activos = avance.recursos_activos;
+
+      const aprobados = avance.recursos_aprobados;
+
+      const implementados = avance.recursos_implementados;
+
+      const pendientes = Math.max(0, activos - aprobados - implementados);
+
+      if (activos === 0 || aprobados === 0) {
+        window.alert(
+          "No existen recursos aprobados disponibles para implementar.",
+        );
+
+        return;
+      }
+
+      let recursoActual: MonitoreoRecurso | null = null;
+
+      // =================================================
+      // VALIDAR IMPLEMENTACION INDIVIDUAL
+      // =================================================
+
+      if (recurso !== null) {
+        recursoActual =
+          sesionActual.recursos.find(
+            (registro) =>
+              registro.id === recurso.id &&
+              registro.activo &&
+              registro.updated_at === recurso.updated_at,
+          ) ?? null;
+
+        if (!recursoActual || recursoActual.fecha_implementacion !== null) {
+          window.alert("El recurso no está disponible para implementar.");
+
+          return;
+        }
+
+        let catalogos: CatalogosFormularioRecurso;
+
+        try {
+          catalogos = obtenerCatalogosFormularioRecurso();
+        } catch {
+          window.alert("No fue posible verificar el estado del recurso.");
+
+          return;
+        }
+
+        const estado = catalogos.estados_recurso.find(
+          (registro) => registro.id === recursoActual!.estado_recurso_id,
+        );
+
+        if (estado?.codigo !== "aprobado") {
+          window.alert("Solamente se pueden implementar recursos aprobados.");
+
+          return;
+        }
+      } else {
+        // =================================================
+        // VALIDAR IMPLEMENTACION COMPLETA
+        // =================================================
+
+        if (pendientes > 0) {
+          window.alert(
+            "Existen recursos pendientes de aprobación. No es posible implementar la sesión completa.",
+          );
+
+          return;
+        }
+      }
+
+      // =================================================
+      // CONFIRMAR OPERACION
+      // =================================================
+
+      const mensajeConfirmacion = recursoActual
+        ? `¿Desea implementar el recurso "${recursoActual.nombre}"?\n\n` +
+          "La fecha se registrará automáticamente y el recurso quedará protegido."
+        : `¿Desea implementar los ${aprobados} recursos aprobados de la sesión ${sesionActual.numero}?\n\n` +
+          "Los recursos implementados quedarán protegidos.";
+
+      if (!window.confirm(mensajeConfirmacion)) {
+        return;
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      const identidadSesion = {
+        id: sesionActual.id,
+        updated_at: sesionActual.updated_at,
+      };
+
+      guardandoEstructura = true;
+
+      actualizarEstructuraAcademica(detalleAcademicoActual);
+
+      let escrituraConfirmada = false;
+
+      try {
+        const respuesta = recursoActual
+          ? await implementarRecursoMonitoreo(identidadSesion, recursoActual.id)
+          : await implementarSesionMonitoreo(identidadSesion);
+
+        if (
+          !respuesta.datos ||
+          respuesta.datos.sesion_id !== sesionActual.id ||
+          typeof respuesta.datos.actualizados !== "number" ||
+          respuesta.datos.actualizados < 1
+        ) {
+          throw new Error("RESPUESTA_IMPLEMENTACION_INCONSISTENTE");
+        }
+
+        escrituraConfirmada = true;
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          mostrarNotificacion(
+            respuesta.mensaje ||
+              (recursoActual
+                ? "Recurso implementado correctamente."
+                : "Sesión implementada correctamente."),
+          );
+
+          // Invalidar la version anterior para evitar
+          // operaciones sobre informacion desactualizada.
+
+          actualizarEstructuraAcademica(null);
+
+          await consultarCurso(cursoGuardado);
+        }
+      } catch (error) {
+        if (escrituraConfirmada) {
+          window.alert(
+            "La implementación fue guardada, pero no fue posible actualizar la información. Consulte nuevamente el curso.",
+          );
+        } else {
+          window.alert(
+            error instanceof ErrorClienteMonitoreo
+              ? error.message
+              : "No fue posible confirmar la implementación. Consulte nuevamente el curso antes de repetir la operación.",
+          );
+        }
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          actualizarEstructuraAcademica(null);
+
+          if (!escrituraConfirmada) {
+            try {
+              await consultarCurso(cursoGuardado);
+            } catch {
+              actualizarEstructuraAcademica(null);
+            }
+          }
+        }
+      } finally {
+        guardandoEstructura = false;
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
+    }
+
+    // =================================================
+    // GESTION DE INFORMACION LMS
+    // =================================================
+
+    type CampoFormularioLMS = keyof ActualizarMonitoreoLMS;
+
+    const camposFormularioLMS: CampoFormularioLMS[] = [
+      "programa_curricular",
+      "planificacion_base",
+      "ciclo_lms",
+      "observacion_despliegue",
+      "observacion_lms",
+    ];
+
+    const modalLMS = document.querySelector<HTMLDialogElement>("#modal-lms");
+
+    const formularioLMS = modalLMS?.querySelector<HTMLFormElement>(
+      "[data-formulario-lms]",
+    );
+
+    const botonGuardarLMS =
+      modalLMS?.querySelector<HTMLButtonElement>("[data-guardar-lms]");
+
+    const botonCancelarLMS = modalLMS?.querySelector<HTMLButtonElement>(
+      "[data-cancelar-lms]",
+    );
+
+    const botonRecargarLMS = modalLMS?.querySelector<HTMLButtonElement>(
+      "[data-recargar-lms]",
+    );
+
+    const errorLMS = modalLMS?.querySelector<HTMLElement>("[data-error-lms]");
+
+    let contextoLMS: {
+      monitoreo_curso_id: string;
+      curso_semestre_id: string;
+      registro: MonitoreoLMS | null;
+    } | null = null;
+
+    let lmsBloqueado = false;
+
+    // =================================================
+    // RECUPERAR CAMPO DEL FORMULARIO LMS
+    // =================================================
+
+    function obtenerCampoLMS(
+      campo: CampoFormularioLMS,
+    ): HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null {
+      return (
+        formularioLMS?.querySelector<
+          HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+        >(`[name="${campo}"]`) ?? null
+      );
+    }
+
+    // =================================================
+    // RECUPERAR VALORES HISTORICOS LMS
+    // =================================================
+
+    function asignarValorCampoLMS(
+      campo: CampoFormularioLMS,
+      valor: string | null | undefined,
+    ): void {
+      const elemento = obtenerCampoLMS(campo);
+
+      if (!elemento) {
+        return;
+      }
+
+      const valorActual = valor ?? "";
+
+      // Las observaciones conservan su
+      // comportamiento como texto libre.
+
+      if (!(elemento instanceof HTMLSelectElement)) {
+        elemento.value = valorActual;
+
+        return;
+      }
+
+      // Eliminar opciones historicas temporales
+      // correspondientes a consultas anteriores.
+
+      elemento
+        .querySelectorAll('option[data-historico-lms="true"]')
+        .forEach((opcion) => opcion.remove());
+
+      // Restablecer la vigencia original
+      // de las opciones oficiales.
+
+      for (const opcion of elemento.options) {
+        opcion.disabled = opcion.dataset.activo === "false";
+      }
+
+      // Recuperar una opcion existente.
+
+      const opcionActual = Array.from(elemento.options).find(
+        (opcion) => opcion.value === valorActual,
+      );
+
+      // Si el valor no pertenece al catalogo,
+      // mostrarlo como referencia historica.
+
+      if (!opcionActual && valorActual !== "") {
+        const opcionHistorica = new Option(
+          `${valorActual} (Valor histórico)`,
+          valorActual,
+        );
+
+        opcionHistorica.dataset.historicoLms = "true";
+
+        opcionHistorica.dataset.activo = "false";
+
+        opcionHistorica.disabled = true;
+
+        elemento.append(opcionHistorica);
+      }
+
+      // Seleccionar el valor existente sin
+      // modificar la informacion almacenada.
+
+      elemento.value = valorActual;
+    }
+
+    // =================================================
+    // MENSAJES DEL FORMULARIO LMS
+    // =================================================
+
+    function mostrarErrorLMS(mensaje: string): void {
+      if (!errorLMS) {
+        return;
+      }
+
+      errorLMS.textContent = mensaje;
+
+      errorLMS.classList.toggle("hidden", !mensaje);
+    }
+
+    // =================================================
+    // ACTUALIZAR CONTROLES LMS
+    // =================================================
+
+    function actualizarControlesLMS(): void {
+      const bloqueado =
+        guardandoEstructura || guardandoMonitoreo || lmsBloqueado;
+
+      for (const campo of camposFormularioLMS) {
+        const elemento = obtenerCampoLMS(campo);
+
+        if (elemento) {
+          elemento.disabled = bloqueado;
+        }
+      }
+
+      if (botonGuardarLMS) {
+        botonGuardarLMS.disabled = bloqueado || !contextoLMS;
+
+        botonGuardarLMS.textContent = guardandoEstructura
+          ? "Guardando..."
+          : contextoLMS?.registro
+            ? "Guardar cambios"
+            : "Guardar información";
+      }
+
+      if (botonCancelarLMS) {
+        botonCancelarLMS.disabled = guardandoEstructura;
+      }
+
+      if (botonRecargarLMS) {
+        botonRecargarLMS.disabled = guardandoEstructura;
+
+        botonRecargarLMS.classList.toggle("hidden", !lmsBloqueado);
+      }
+
+      formularioLMS?.setAttribute("aria-busy", String(guardandoEstructura));
+    }
+
+    // =================================================
+    // ABRIR FORMULARIO LMS
+    // =================================================
+
+    function abrirFormularioLMS(): void {
+      if (
+        !modalLMS ||
+        !formularioLMS ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        modalLMS.open
+      ) {
+        return;
+      }
+
+      if (detalleAcademicoActual.curso_semestre_id !== cursoActual.id) {
+        return;
+      }
+
+      const registro = detalleAcademicoActual.lms ?? null;
+
+      if (registro && registro.curso_semestre_id !== cursoActual.id) {
+        window.alert(
+          "La información LMS no corresponde al curso seleccionado.",
+        );
+
+        return;
+      }
+
+      contextoLMS = {
+        monitoreo_curso_id: detalleAcademicoActual.id,
+
+        curso_semestre_id: cursoActual.id,
+
+        registro: registro ? { ...registro } : null,
+      };
+
+      lmsBloqueado = false;
+
+      mostrarErrorLMS("");
+
+      formularioLMS.reset();
+
+      for (const campo of camposFormularioLMS) {
+        asignarValorCampoLMS(campo, registro?.[campo]);
+      }
+
+      const titulo = modalLMS.querySelector<HTMLElement>("[data-titulo-lms]");
+
+      const nombreCurso =
+        modalLMS.querySelector<HTMLElement>("[data-curso-lms]");
+
+      if (titulo) {
+        titulo.textContent = registro
+          ? "Editar información LMS"
+          : "Registrar información LMS";
+      }
+
+      if (nombreCurso) {
+        nombreCurso.textContent = cursoActual.etiqueta;
+      }
+
+      actualizarControlesLMS();
+
+      modalLMS.showModal();
+
+      obtenerCampoLMS("programa_curricular")?.focus();
+    }
+
+    // =================================================
+    // CANCELAR Y CERRAR FORMULARIO LMS
+    // =================================================
+
+    botonCancelarLMS?.addEventListener("click", () => {
+      if (!guardandoEstructura) {
+        modalLMS?.close();
+      }
+    });
+
+    modalLMS?.addEventListener("cancel", (evento) => {
+      if (guardandoEstructura) {
+        evento.preventDefault();
+      }
+    });
+
+    modalLMS?.addEventListener("close", () => {
+      contextoLMS = null;
+
+      lmsBloqueado = false;
+
+      formularioLMS?.reset();
+
+      mostrarErrorLMS("");
+
+      actualizarControlesLMS();
+    });
+
+    // =================================================
+    // GUARDAR INFORMACION LMS
+    // =================================================
+
+    formularioLMS?.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      if (
+        !contextoLMS ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        lmsBloqueado
+      ) {
+        return;
+      }
+
+      const contexto = contextoLMS;
+
+      const original = contexto.registro;
+
+      const detalle = detalleAcademicoActual;
+
+      const registroActual = detalle.lms ?? null;
+
+      // VERIFICAR IDENTIDAD DEL CURSO
+
+      if (
+        contexto.curso_semestre_id !== cursoActual.id ||
+        contexto.curso_semestre_id !== detalle.curso_semestre_id ||
+        contexto.monitoreo_curso_id !== detalle.id
+      ) {
+        lmsBloqueado = true;
+
+        mostrarErrorLMS("La información no corresponde al curso seleccionado.");
+
+        actualizarControlesLMS();
+
+        return;
+      }
+
+      // VERIFICAR VERSION DEL REGISTRO
+
+      if (
+        original?.id !== registroActual?.id ||
+        original?.updated_at !== registroActual?.updated_at
+      ) {
+        lmsBloqueado = true;
+
+        mostrarErrorLMS(
+          "La información LMS ha cambiado. Recargue los datos antes de continuar.",
+        );
+
+        actualizarControlesLMS();
+
+        return;
+      }
+
+      // PREPARAR DATOS DEL FORMULARIO
+
+      const datos: CrearMonitoreoLMS = {
+        curso_semestre_id: contexto.curso_semestre_id,
+      };
+
+      const cambios: ActualizarMonitoreoLMS = {};
+
+      for (const campo of camposFormularioLMS) {
+        const elemento = obtenerCampoLMS(campo);
+
+        if (!elemento) {
+          mostrarErrorLMS(
+            "No fue posible recuperar todos los campos del formulario.",
+          );
+
+          return;
+        }
+
+        const valorOriginal = original?.[campo] ?? null;
+
+        const esSelector = elemento instanceof HTMLSelectElement;
+
+        const valor = esSelector
+          ? elemento.value || null
+          : elemento.value.trim() || null;
+
+        const sinCambios =
+          original !== null && elemento.value === (valorOriginal ?? "");
+
+        // Conservar los valores existentes,
+        // incluso si son historicos o inactivos.
+
+        if (sinCambios) {
+          datos[campo] = valorOriginal;
+
+          continue;
+        }
+
+        // Validar nuevas selecciones LMS.
+
+        if (elemento instanceof HTMLSelectElement && valor !== null) {
+          const opcionSeleccionada = elemento.selectedOptions[0];
+
+          if (
+            !opcionSeleccionada ||
+            opcionSeleccionada.value !== valor ||
+            opcionSeleccionada.disabled ||
+            opcionSeleccionada.dataset.activo !== "true"
+          ) {
+            mostrarErrorLMS(
+              "Seleccione una opción oficial activa del catálogo LMS.",
+            );
+
+            elemento.focus();
+
+            return;
+          }
+        }
+
+        // Validar caracteres no permitidos.
+
+        if (valor?.includes("\0")) {
+          mostrarErrorLMS("La información contiene caracteres no permitidos.");
+
+          return;
+        }
+
+        datos[campo] = valor;
+
+        // Enviar solamente los campos modificados.
+
+        if (original && valor !== valorOriginal) {
+          cambios[campo] = valor;
+        }
+      }
+
+      // IMPEDIR ACTUALIZACIONES SIN CAMBIOS
+
+      if (original && Object.keys(cambios).length === 0) {
+        mostrarErrorLMS("No se detectaron cambios para guardar.");
+
+        return;
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      guardandoEstructura = true;
+
+      mostrarErrorLMS("");
+
+      actualizarControlesLMS();
+
+      actualizarEstructuraAcademica(detalle);
+
+      // EJECUTAR OPERACION
+
+      try {
+        const respuesta = original
+          ? await guardarMonitoreoLMS(
+              {
+                id: original.id,
+                updated_at: original.updated_at,
+              },
+              cambios,
+            )
+          : await registrarMonitoreoLMS(datos);
+
+        const registroGuardado = respuesta.datos;
+
+        if (
+          !registroGuardado?.id ||
+          registroGuardado.curso_semestre_id !== contexto.curso_semestre_id ||
+          (original && registroGuardado.id !== original.id)
+        ) {
+          throw new Error("RESPUESTA_LMS_INCONSISTENTE");
+        }
+
+        // ACTUALIZAR EL DETALLE LOCAL
+        // SIN REPETIR LA CONSULTA COMPLETA
+
+        if (
+          cursoActual?.id === cursoGuardado.id &&
+          detalleAcademicoActual?.id === contexto.monitoreo_curso_id
+        ) {
+          actualizarEstructuraAcademica({
+            ...detalleAcademicoActual,
+            lms: registroGuardado,
+          });
+
+          mostrarNotificacion(
+            respuesta.mensaje ||
+              (original
+                ? "Información LMS actualizada correctamente."
+                : "Información LMS registrada correctamente."),
+          );
+        }
+
+        modalLMS?.close();
+      } catch (error) {
+        // Ante una escritura no confirmada,
+        // solicitar recarga antes de reintentar.
+
+        lmsBloqueado = true;
+
+        const mensaje =
+          error instanceof ErrorClienteMonitoreo
+            ? error.message
+            : "No fue posible confirmar el guardado de la información LMS.";
+
+        mostrarErrorLMS(
+          `${mensaje} Recargue la información antes de continuar.`,
+        );
+      } finally {
+        guardandoEstructura = false;
+
+        actualizarControlesLMS();
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
+    });
+
+    // =================================================
+    // RECARGAR INFORMACION LMS
+    // =================================================
+
+    botonRecargarLMS?.addEventListener("click", () => {
+      if (guardandoEstructura || !cursoActual) {
+        return;
+      }
+
+      const curso = { ...cursoActual };
+
+      modalLMS?.close();
+
+      void consultarCurso(curso);
+    });
+
+    // =================================================
+    // RECIBIR ACCIONES DEL COMPONENTE LMS
+    // =================================================
+
+    document
+      .querySelector<HTMLElement>("#informacion-lms")
+      ?.addEventListener("monitoreo:lms-accion", (evento) => {
+        const solicitud = evento as CustomEvent<{
+          accion: string;
+          monitoreo_curso_id: string;
+          curso_semestre_id: string;
+          registro: MonitoreoLMS | null;
+        }>;
+
+        const datos = solicitud.detail;
+
+        if (
+          !datos ||
+          !cursoActual ||
+          !detalleAcademicoActual ||
+          guardandoEstructura ||
+          guardandoMonitoreo ||
+          datos.curso_semestre_id !== cursoActual.id ||
+          datos.monitoreo_curso_id !== detalleAcademicoActual.id
+        ) {
+          return;
+        }
+
+        if (datos.accion === "crear_lms" || datos.accion === "editar_lms") {
+          abrirFormularioLMS();
+        }
+      });
+
+    // =================================================
+    // GESTION DE SESIONES ACADEMICAS
+    // =================================================
+
+    const modalSesion =
+      document.querySelector<HTMLDialogElement>("#modal-sesion");
+
+    const formularioSesion = modalSesion?.querySelector<HTMLFormElement>(
+      "[data-formulario-sesion]",
+    );
+
+    const campoUnidadSesion =
+      modalSesion?.querySelector<HTMLSelectElement>('[name="unidad_id"]');
+
+    const campoNumeroSesion =
+      modalSesion?.querySelector<HTMLInputElement>('[name="numero"]');
+
+    const campoNombreSesion =
+      modalSesion?.querySelector<HTMLInputElement>('[name="nombre"]');
+
+    const campoTipoSesion = modalSesion?.querySelector<HTMLSelectElement>(
+      '[name="tipo_sesion"]',
+    );
+
+    const botonGuardarSesion = modalSesion?.querySelector<HTMLButtonElement>(
+      "[data-guardar-sesion]",
+    );
+
+    const botonCancelarSesion = modalSesion?.querySelector<HTMLButtonElement>(
+      "[data-cancelar-sesion]",
+    );
+
+    const botonRecargarSesion = modalSesion?.querySelector<HTMLButtonElement>(
+      "[data-recargar-sesion]",
+    );
+
+    const errorSesion = modalSesion?.querySelector<HTMLElement>(
+      "[data-error-sesion]",
+    );
+
+    const avisoEvaluacion = modalSesion?.querySelector<HTMLElement>(
+      "[data-aviso-evaluacion]",
+    );
+
+    let contextoSesion: {
+      monitoreo_curso_id: string;
+      curso_semestre_id: string;
+      sesion: SesionAcademica | null;
+    } | null = null;
+
+    let sesionBloqueada = false;
+
+    // =================================================
+    // MENSAJES Y CONTROLES
+    // =================================================
+
+    function mostrarErrorSesion(mensaje: string): void {
+      if (!errorSesion) {
+        return;
+      }
+
+      errorSesion.textContent = mensaje;
+
+      errorSesion.classList.toggle("hidden", !mensaje);
+    }
+
+    function actualizarAvisoEvaluacion(): void {
+      avisoEvaluacion?.classList.toggle(
+        "hidden",
+        campoTipoSesion?.value !== "evaluacion",
+      );
+    }
+
+    function actualizarControlesSesion(): void {
+      const bloqueado = guardandoEstructura || sesionBloqueada;
+
+      const campos = [
+        campoUnidadSesion,
+        campoNumeroSesion,
+        campoNombreSesion,
+        campoTipoSesion,
+      ];
+
+      for (const campo of campos) {
+        if (campo) {
+          campo.disabled = bloqueado;
+        }
+      }
+
+      if (botonGuardarSesion) {
+        botonGuardarSesion.disabled = bloqueado || !contextoSesion;
+
+        botonGuardarSesion.textContent = guardandoEstructura
+          ? "Guardando..."
+          : contextoSesion?.sesion
+            ? "Guardar cambios"
+            : "Crear sesión";
+      }
+
+      if (botonCancelarSesion) {
+        botonCancelarSesion.disabled = guardandoEstructura;
+      }
+
+      if (botonRecargarSesion) {
+        botonRecargarSesion.disabled = guardandoEstructura;
+
+        botonRecargarSesion.classList.toggle("hidden", !sesionBloqueada);
+      }
+
+      formularioSesion?.setAttribute("aria-busy", String(guardandoEstructura));
+    }
+
+    campoTipoSesion?.addEventListener("change", actualizarAvisoEvaluacion);
+
+    // =================================================
+    // ABRIR FORMULARIO DE SESION
+    // =================================================
+
+    function abrirFormularioSesion(
+      unidad: UnidadAcademica,
+      sesion: SesionAcademica | null,
+    ): void {
+      if (
+        !modalSesion ||
+        !campoUnidadSesion ||
+        !campoNumeroSesion ||
+        !campoNombreSesion ||
+        !campoTipoSesion ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        modalSesion.open
+      ) {
+        return;
+      }
+
+      const unidadActual = detalleAcademicoActual.unidades.find(
+        (registro) => registro.id === unidad.id && registro.activo,
+      );
+
+      if (!unidadActual) {
+        return;
+      }
+
+      if (
+        sesion &&
+        !unidadActual.sesiones.some(
+          (registro) =>
+            registro.id === sesion.id &&
+            registro.updated_at === sesion.updated_at &&
+            registro.activo,
+        )
+      ) {
+        return;
+      }
+
+      contextoSesion = {
+        monitoreo_curso_id: detalleAcademicoActual.id,
+
+        curso_semestre_id: cursoActual.id,
+
+        sesion: sesion ? { ...sesion } : null,
+      };
+
+      sesionBloqueada = false;
+
+      mostrarErrorSesion("");
+
+      // Mostrar solamente unidades activas.
+
+      const unidades = detalleAcademicoActual.unidades
+        .filter((registro) => registro.activo)
+        .sort((a, b) => a.numero - b.numero);
+
+      const fragmento = document.createDocumentFragment();
+
+      for (const registro of unidades) {
+        const etiqueta =
+          `Unidad ${registro.numero}` +
+          (registro.nombre ? ` - ${registro.nombre}` : "");
+
+        fragmento.append(new Option(etiqueta, registro.id));
+      }
+
+      campoUnidadSesion.replaceChildren(fragmento);
+
+      campoUnidadSesion.value = unidadActual.id;
+
+      // La numeracion es unica por curso,
+      // no solamente por unidad.
+
+      const numeros = detalleAcademicoActual.unidades.flatMap((registro) =>
+        registro.sesiones.map((elemento) => elemento.numero),
+      );
+
+      const siguienteNumero = Math.max(0, ...numeros) + 1;
+
+      campoNumeroSesion.value = String(sesion?.numero ?? siguienteNumero);
+
+      campoNombreSesion.value = sesion?.nombre ?? "";
+
+      campoTipoSesion.value = sesion?.tipo_sesion ?? "recursos";
+
+      const titulo = modalSesion.querySelector<HTMLElement>(
+        "[data-titulo-sesion]",
+      );
+
+      const nombreCurso = modalSesion.querySelector<HTMLElement>(
+        "[data-curso-sesion]",
+      );
+
+      if (titulo) {
+        titulo.textContent = sesion
+          ? "Editar sesión académica"
+          : "Nueva sesión académica";
+      }
+
+      if (nombreCurso) {
+        nombreCurso.textContent = cursoActual.etiqueta;
+      }
+
+      actualizarAvisoEvaluacion();
+
+      actualizarControlesSesion();
+
+      modalSesion.showModal();
+
+      campoNumeroSesion.focus();
+    }
+
+    // =================================================
+    // CANCELAR Y CERRAR
+    // =================================================
+
+    botonCancelarSesion?.addEventListener("click", () => {
+      if (!guardandoEstructura) {
+        modalSesion?.close();
+      }
+    });
+
+    modalSesion?.addEventListener("cancel", (evento) => {
+      if (guardandoEstructura) {
+        evento.preventDefault();
+      }
+    });
+
+    modalSesion?.addEventListener("close", () => {
+      contextoSesion = null;
+
+      sesionBloqueada = false;
+
+      formularioSesion?.reset();
+
+      mostrarErrorSesion("");
+
+      actualizarAvisoEvaluacion();
+
+      actualizarControlesSesion();
+    });
+
+    // =================================================
+    // GUARDAR SESION
+    // =================================================
+
+    formularioSesion?.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      if (
+        !contextoSesion ||
+        !campoUnidadSesion ||
+        !campoNumeroSesion ||
+        !campoNombreSesion ||
+        !campoTipoSesion ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        sesionBloqueada
+      ) {
+        return;
+      }
+
+      const contexto = contextoSesion;
+
+      if (
+        contexto.curso_semestre_id !== cursoActual.id ||
+        contexto.monitoreo_curso_id !== detalleAcademicoActual.id
+      ) {
+        sesionBloqueada = true;
+
+        mostrarErrorSesion("La sesión no corresponde al curso seleccionado.");
+
+        actualizarControlesSesion();
+
+        return;
+      }
+
+      const unidadId = campoUnidadSesion.value;
+
+      const numero = campoNumeroSesion.valueAsNumber;
+
+      const nombre = campoNombreSesion.value.trim() || null;
+
+      const tipo = campoTipoSesion.value;
+
+      if (!Number.isInteger(numero) || numero < 1 || numero > 2147483647) {
+        mostrarErrorSesion("Ingrese un número de sesión válido.");
+
+        return;
+      }
+
+      if (tipo !== "recursos" && tipo !== "evaluacion") {
+        mostrarErrorSesion("Seleccione un tipo de sesión válido.");
+
+        return;
+      }
+
+      if (nombre?.includes("\0")) {
+        mostrarErrorSesion("El nombre contiene caracteres no permitidos.");
+
+        return;
+      }
+
+      const unidadValida = detalleAcademicoActual.unidades.some(
+        (registro) => registro.id === unidadId && registro.activo,
+      );
+
+      if (!unidadValida) {
+        mostrarErrorSesion("Seleccione una unidad académica activa.");
+
+        return;
+      }
+
+      const sesiones = detalleAcademicoActual.unidades.flatMap(
+        (registro) => registro.sesiones,
+      );
+
+      const original = contexto.sesion;
+
+      const duplicado = sesiones.some(
+        (registro) =>
+          registro.numero === numero && registro.id !== original?.id,
+      );
+
+      if (duplicado) {
+        mostrarErrorSesion("Ya existe una sesión con ese número en el curso.");
+
+        return;
+      }
+
+      if (
+        original &&
+        !sesiones.some(
+          (registro) =>
+            registro.id === original.id &&
+            registro.updated_at === original.updated_at,
+        )
+      ) {
+        sesionBloqueada = true;
+
+        mostrarErrorSesion(
+          "La versión de la sesión ha cambiado. Recargue la información.",
+        );
+
+        actualizarControlesSesion();
+
+        return;
+      }
+
+      // La validacion definitiva de recursos y TI
+      // corresponde al servidor y sus restricciones.
+
+      if (
+        original &&
+        original.tipo_sesion === "recursos" &&
+        tipo === "evaluacion" &&
+        ((original.avance?.recursos_activos ?? 0) > 0 ||
+          original.avance?.responsable_ti_id)
+      ) {
+        mostrarErrorSesion(
+          "No puede convertir esta sesión en evaluación porque tiene recursos o un responsable TI asignado.",
+        );
+
+        return;
+      }
+
+      const cambios: {
+        unidad_id?: string;
+        numero?: number;
+        nombre?: string | null;
+        tipo_sesion?: "recursos" | "evaluacion";
+      } = {};
+
+      if (original) {
+        if (unidadId !== original.unidad_id) {
+          cambios.unidad_id = unidadId;
+        }
+
+        if (numero !== original.numero) {
+          cambios.numero = numero;
+        }
+
+        if (nombre !== original.nombre) {
+          cambios.nombre = nombre;
+        }
+
+        if (tipo !== original.tipo_sesion) {
+          cambios.tipo_sesion = tipo;
+        }
+
+        if (Object.keys(cambios).length === 0) {
+          mostrarErrorSesion("No se detectaron cambios para guardar.");
+
+          return;
+        }
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      guardandoEstructura = true;
+
+      mostrarErrorSesion("");
+
+      actualizarControlesSesion();
+
+      actualizarEstructuraAcademica(detalleAcademicoActual);
+
+      try {
+        const respuesta = original
+          ? await guardarSesionMonitoreo(
+              {
+                id: original.id,
+                updated_at: original.updated_at,
+              },
+              cambios,
+            )
+          : await registrarSesionMonitoreo({
+              monitoreo_curso_id: contexto.monitoreo_curso_id,
+
+              unidad_id: unidadId,
+              numero,
+              nombre,
+              tipo_sesion: tipo,
+            });
+
+        if (
+          !respuesta.datos?.id ||
+          respuesta.datos.monitoreo_curso_id !== contexto.monitoreo_curso_id ||
+          respuesta.datos.unidad_id !== unidadId ||
+          (original && respuesta.datos.id !== original.id)
+        ) {
+          throw new Error("RESPUESTA_SESION_INCONSISTENTE");
+        }
+
+        modalSesion?.close();
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+
+          if (cursoActual?.id === cursoGuardado.id) {
+            mostrarNotificacion(
+              respuesta.mensaje ||
+                (original
+                  ? "Sesión actualizada correctamente."
+                  : "Sesión registrada correctamente."),
+            );
+          }
+        }
+      } catch (error) {
+        // Reutilizar la clasificacion de errores
+        // implementada para las unidades.
+
+        sesionBloqueada = requiereRecargaUnidad(error);
+
+        const mensaje =
+          error instanceof ErrorClienteMonitoreo
+            ? error.message
+            : "No fue posible confirmar el guardado.";
+
+        mostrarErrorSesion(
+          sesionBloqueada
+            ? `${mensaje} Recargue la información antes de continuar.`
+            : mensaje,
+        );
+      } finally {
+        guardandoEstructura = false;
+
+        actualizarControlesSesion();
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
+    });
+
+    // =================================================
+    // RECARGAR DESPUES DE UN CONFLICTO
+    // =================================================
+
+    botonRecargarSesion?.addEventListener("click", () => {
+      if (guardandoEstructura || !cursoActual) {
+        return;
+      }
+
+      const curso = { ...cursoActual };
+
+      modalSesion?.close();
+
+      void consultarCurso(curso);
+    });
+
+    // =================================================
+    // CAMBIAR VIGENCIA DE SESION
+    // =================================================
+
+    async function cambiarVigenciaSesion(
+      unidad: UnidadAcademica,
+      sesion: SesionAcademica,
+      activo: boolean,
+    ): Promise<void> {
+      if (
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo
+      ) {
+        return;
+      }
+
+      const unidadActual = detalleAcademicoActual.unidades.find(
+        (registro) => registro.id === unidad.id && registro.activo,
+      );
+
+      const registro = unidadActual?.sesiones.find(
+        (elemento) => elemento.id === sesion.id,
+      );
+
+      if (
+        !registro ||
+        registro.updated_at !== sesion.updated_at ||
+        registro.activo === activo
+      ) {
+        return;
+      }
+
+      const accion = activo ? "reactivar" : "desactivar";
+
+      if (!window.confirm(`¿Desea ${accion} la sesión ${registro.numero}?`)) {
+        return;
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      guardandoEstructura = true;
+
+      actualizarEstructuraAcademica(detalleAcademicoActual);
+
+      try {
+        const respuesta = await cambiarVigenciaSesionMonitoreo(
+          {
+            id: registro.id,
+            updated_at: registro.updated_at,
+          },
+          activo,
+        );
+
+        if (
+          respuesta.datos?.id !== registro.id ||
+          respuesta.datos.activo !== activo
+        ) {
+          throw new Error("RESPUESTA_VIGENCIA_SESION_INCONSISTENTE");
+        }
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+
+          if (cursoActual?.id === cursoGuardado.id) {
+            mostrarNotificacion(
+              respuesta.mensaje ||
+                "Vigencia de sesión actualizada correctamente.",
+            );
+          }
+        }
+      } catch (error) {
+        window.alert(
+          error instanceof ErrorClienteMonitoreo
+            ? error.message
+            : "No fue posible confirmar la operación.",
+        );
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+        }
+      } finally {
+        guardandoEstructura = false;
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
+    }
+
+    // =================================================
+    // GESTION DE RECURSOS ACADEMICOS
+    // =================================================
+
+    interface OpcionRecursoFormulario {
+      id: string;
+      etiqueta: string;
+      activo: boolean;
+      codigo?: string;
+      tipo_personal?: string | null;
+    }
+
+    interface CatalogosFormularioRecurso {
+      disenadores: OpcionRecursoFormulario[];
+      tipos_recurso: OpcionRecursoFormulario[];
+      estados_recurso: OpcionRecursoFormulario[];
+    }
+
+    const modalRecurso =
+      document.querySelector<HTMLDialogElement>("#modal-recurso");
+
+    const formularioRecurso = modalRecurso?.querySelector<HTMLFormElement>(
+      "[data-formulario-recurso]",
+    );
+
+    const campoTipoRecurso = modalRecurso?.querySelector<HTMLSelectElement>(
+      '[name="tipo_recurso_id"]',
+    );
+
+    const campoNombreRecurso =
+      modalRecurso?.querySelector<HTMLInputElement>('[name="nombre"]');
+
+    const campoEnlaceRecurso =
+      modalRecurso?.querySelector<HTMLInputElement>('[name="enlace"]');
+
+    const campoEstadoRecurso = modalRecurso?.querySelector<HTMLSelectElement>(
+      '[name="estado_recurso_id"]',
+    );
+
+    const campoDisenadorRecurso =
+      modalRecurso?.querySelector<HTMLSelectElement>('[name="disenador_id"]');
+
+    const campoPersonalRecurso = modalRecurso?.querySelector<HTMLInputElement>(
+      '[name="tipo_personal"]',
+    );
+
+    const campoHorarioRecurso = modalRecurso?.querySelector<HTMLSelectElement>(
+      '[name="fuera_horario"]',
+    );
+
+    const botonGuardarRecurso = modalRecurso?.querySelector<HTMLButtonElement>(
+      "[data-guardar-recurso]",
+    );
+
+    const botonCancelarRecurso = modalRecurso?.querySelector<HTMLButtonElement>(
+      "[data-cancelar-recurso]",
+    );
+
+    const botonRecargarRecurso = modalRecurso?.querySelector<HTMLButtonElement>(
+      "[data-recargar-recurso]",
+    );
+
+    const errorRecurso = modalRecurso?.querySelector<HTMLElement>(
+      "[data-error-recurso]",
+    );
+
+    const avisoAprobacionRecurso = modalRecurso?.querySelector<HTMLElement>(
+      "[data-aviso-aprobacion-recurso]",
+    );
+
+    let contextoRecurso: {
+      monitoreo_curso_id: string;
+      curso_semestre_id: string;
+      sesion_id: string;
+      recurso: MonitoreoRecurso | null;
+    } | null = null;
+
+    let recursoBloqueado = false;
+
+    // =================================================
+    // RECUPERAR CATALOGOS
+    // =================================================
+
+    function obtenerCatalogosFormularioRecurso(): CatalogosFormularioRecurso {
+      const datos = JSON.parse(
+        estructuraAcademica!.dataset.catalogosRecursos ?? "{}",
+      ) as CatalogosFormularioRecurso;
+
+      if (
+        !Array.isArray(datos.disenadores) ||
+        !Array.isArray(datos.tipos_recurso) ||
+        !Array.isArray(datos.estados_recurso)
+      ) {
+        throw new Error("CATALOGOS_RECURSOS_INVALIDOS");
+      }
+
+      return datos;
+    }
+
+    // =================================================
+    // MENSAJES Y CONTROLES
+    // =================================================
+
+    function mostrarErrorRecurso(mensaje: string): void {
+      if (!errorRecurso) {
+        return;
+      }
+
+      errorRecurso.textContent = mensaje;
+
+      errorRecurso.classList.toggle("hidden", !mensaje);
+    }
+
+    function actualizarControlesRecurso(): void {
+      const bloqueado = guardandoEstructura || recursoBloqueado;
+
+      const campos = [
+        campoTipoRecurso,
+        campoNombreRecurso,
+        campoEnlaceRecurso,
+        campoDisenadorRecurso,
+      ];
+
+      for (const campo of campos) {
+        if (campo) {
+          campo.disabled = bloqueado;
+        }
+      }
+
+      // Permitir gestionar el estado de produccion
+      // durante la creacion y edicion del recurso.
+
+      if (campoEstadoRecurso) {
+        campoEstadoRecurso.disabled = bloqueado;
+      }
+
+      if (botonGuardarRecurso) {
+        botonGuardarRecurso.disabled = bloqueado || !contextoRecurso;
+
+        botonGuardarRecurso.textContent = guardandoEstructura
+          ? "Guardando..."
+          : contextoRecurso?.recurso
+            ? "Guardar cambios"
+            : "Crear recurso";
+      }
+
+      if (botonCancelarRecurso) {
+        botonCancelarRecurso.disabled = guardandoEstructura;
+      }
+
+      if (botonRecargarRecurso) {
+        botonRecargarRecurso.disabled = guardandoEstructura;
+
+        botonRecargarRecurso.classList.toggle("hidden", !recursoBloqueado);
+      }
+
+      formularioRecurso?.setAttribute("aria-busy", String(guardandoEstructura));
+
+      actualizarDisenadorRecurso();
+      actualizarAvisoAprobacionRecurso();
+    }
+
+    // =================================================
+    // CARGAR OPCIONES DE CATALOGO
+    // =================================================
+
+    function cargarOpcionesRecurso(
+      selector: HTMLSelectElement,
+      registros: OpcionRecursoFormulario[],
+      valorActual: string | null,
+      etiquetaInicial: string,
+    ): void {
+      const fragmento = document.createDocumentFragment();
+
+      fragmento.append(new Option(etiquetaInicial, ""));
+
+      let encontrado = false;
+
+      for (const registro of registros) {
+        if (!registro.activo && registro.id !== valorActual) {
+          continue;
+        }
+
+        const etiqueta = registro.activo
+          ? registro.etiqueta
+          : `${registro.etiqueta} (Inactivo)`;
+
+        fragmento.append(new Option(etiqueta, registro.id));
+
+        if (registro.id === valorActual) {
+          encontrado = true;
+        }
+      }
+
+      if (valorActual && !encontrado) {
+        fragmento.append(
+          new Option("Referencia histórica no disponible", valorActual),
+        );
+      }
+
+      selector.replaceChildren(fragmento);
+
+      selector.value = valorActual ?? "";
+    }
+
+    // =================================================
+    // ESTADOS PERMITIDOS PARA CREACION
+    // =================================================
+
+    function estadosInicialesRecurso(
+      registros: OpcionRecursoFormulario[],
+    ): OpcionRecursoFormulario[] {
+      return registros.filter(
+        (registro) =>
+          registro.activo &&
+          Boolean(registro.codigo) &&
+          registro.codigo !== "implementado" &&
+          registro.codigo !== "aprobado",
+      );
+    }
+
+    // =================================================
+    // ESTADOS DISPONIBLES PARA EDICION
+    // =================================================
+
+    function estadosProduccionRecurso(
+      registros: OpcionRecursoFormulario[],
+      estadoActualId: string,
+    ): OpcionRecursoFormulario[] {
+      return registros.filter(
+        (registro) =>
+          registro.codigo !== "implementado" &&
+          (registro.activo || registro.id === estadoActualId),
+      );
+    }
+
+    // =================================================
+    // CONDICION LABORAL DEL RECURSO
+    // =================================================
+
+    function actualizarDisenadorRecurso(reiniciarHorario = false): void {
+      if (
+        !campoDisenadorRecurso ||
+        !campoPersonalRecurso ||
+        !campoHorarioRecurso
+      ) {
+        return;
+      }
+
+      const disenadorId = campoDisenadorRecurso.value;
+
+      const original = contextoRecurso?.recurso;
+
+      let tipoPersonal = "";
+
+      if (disenadorId) {
+        if (original && original.disenador_id === disenadorId) {
+          tipoPersonal = original.tipo_personal ?? "";
+        } else {
+          const catalogos = obtenerCatalogosFormularioRecurso();
+
+          const disenador = catalogos.disenadores.find(
+            (registro) => registro.id === disenadorId && registro.activo,
+          );
+
+          tipoPersonal = disenador?.tipo_personal ?? "";
+        }
+      }
+
+      campoPersonalRecurso.value = tipoPersonal;
+
+      if (!disenadorId || reiniciarHorario) {
+        campoHorarioRecurso.value = "";
+      }
+
+      campoHorarioRecurso.disabled =
+        guardandoEstructura || recursoBloqueado || !disenadorId;
+
+      campoHorarioRecurso.required = Boolean(disenadorId);
+    }
+
+    // =================================================
+    // DETECTAR CAMBIO DE DISENADOR
+    // =================================================
+
+    campoDisenadorRecurso?.addEventListener("change", () => {
+      mostrarErrorRecurso("");
+
+      actualizarDisenadorRecurso(true);
+    });
+
+    // =================================================
+    // OBTENER CONDICION LABORAL VALIDADA
+    // =================================================
+
+    function obtenerCondicionLaboralRecurso(): CondicionLaboralRecurso {
+      if (!campoDisenadorRecurso || !campoHorarioRecurso) {
+        throw new Error("No fue posible recuperar los campos de asignación.");
+      }
+
+      const disenadorId = campoDisenadorRecurso.value;
+
+      if (!disenadorId) {
+        return {
+          disenador_id: null,
+          tipo_personal: null,
+          fuera_horario: null,
+        };
+      }
+
+      const original = contextoRecurso?.recurso;
+
+      const horario = campoHorarioRecurso.value;
+
+      if (horario !== "true" && horario !== "false") {
+        throw new Error("Indique si el trabajo se realiza fuera de horario.");
+      }
+
+      // Conservar una asignacion historica
+      // cuando no se han modificado sus datos.
+
+      if (
+        original &&
+        original.disenador_id === disenadorId &&
+        original.fuera_horario === (horario === "true") &&
+        original.tipo_personal !== null
+      ) {
+        return {
+          disenador_id: disenadorId,
+          tipo_personal: original.tipo_personal,
+          fuera_horario: horario === "true",
+        };
+      }
+
+      const catalogos = obtenerCatalogosFormularioRecurso();
+
+      const disenador = catalogos.disenadores.find(
+        (registro) => registro.id === disenadorId && registro.activo,
+      );
+
+      if (!disenador) {
+        throw new Error("Seleccione un diseñador activo.");
+      }
+
+      const tipo = disenador.tipo_personal;
+
+      if (tipo !== "Interno" && tipo !== "Externo") {
+        throw new Error("El diseñador no tiene un tipo de personal válido.");
+      }
+
+      return {
+        disenador_id: disenadorId,
+        tipo_personal: tipo,
+        fuera_horario: horario === "true",
+      };
+    }
+
+    // =================================================
+    // VALIDAR APROBACION DEL RECURSO
+    // =================================================
+
+    function actualizarAvisoAprobacionRecurso(): void {
+      if (!avisoAprobacionRecurso || !campoEstadoRecurso) {
+        return;
+      }
+
+      if (!contextoRecurso) {
+        avisoAprobacionRecurso.classList.add("hidden");
+
+        return;
+      }
+
+      let mostrarAviso = false;
+
+      try {
+        const catalogos = obtenerCatalogosFormularioRecurso();
+
+        const estado = catalogos.estados_recurso.find(
+          (registro) => registro.id === campoEstadoRecurso.value,
+        );
+
+        if (estado?.codigo === "aprobado") {
+          const condicion = obtenerCondicionLaboralRecurso();
+
+          mostrarAviso =
+            !condicion.disenador_id ||
+            condicion.tipo_personal === null ||
+            typeof condicion.fuera_horario !== "boolean";
+        }
+      } catch {
+        mostrarAviso = true;
+      }
+
+      avisoAprobacionRecurso.classList.toggle("hidden", !mostrarAviso);
+    }
+
+    // =================================================
+    // DETECTAR CAMBIOS PARA LA APROBACION
+    // =================================================
+
+    campoEstadoRecurso?.addEventListener(
+      "change",
+      actualizarAvisoAprobacionRecurso,
+    );
+
+    campoDisenadorRecurso?.addEventListener(
+      "change",
+      actualizarAvisoAprobacionRecurso,
+    );
+
+    campoHorarioRecurso?.addEventListener(
+      "change",
+      actualizarAvisoAprobacionRecurso,
+    );
+
+    // =================================================
+    // ABRIR FORMULARIO
+    // =================================================
+
+    function abrirFormularioRecurso(
+      unidad: UnidadAcademica,
+      sesion: SesionAcademica,
+      recurso: MonitoreoRecurso | null,
+    ): void {
+      if (
+        !modalRecurso ||
+        !campoTipoRecurso ||
+        !campoNombreRecurso ||
+        !campoEnlaceRecurso ||
+        !campoEstadoRecurso ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        modalRecurso.open
+      ) {
+        return;
+      }
+
+      const unidadActual = detalleAcademicoActual.unidades.find(
+        (registro) => registro.id === unidad.id && registro.activo,
+      );
+
+      const sesionActual = unidadActual?.sesiones.find(
+        (registro) =>
+          registro.id === sesion.id &&
+          registro.activo &&
+          registro.tipo_sesion === "recursos",
+      );
+
+      if (!sesionActual) {
+        return;
+      }
+
+      let registroActual: MonitoreoRecurso | null = null;
+
+      if (recurso) {
+        registroActual =
+          sesionActual.recursos.find(
+            (registro) =>
+              registro.id === recurso.id &&
+              registro.updated_at === recurso.updated_at &&
+              registro.activo,
+          ) ?? null;
+
+        if (!registroActual || registroActual.fecha_implementacion !== null) {
+          return;
+        }
+      }
+
+      let catalogos: CatalogosFormularioRecurso;
+
+      try {
+        catalogos = obtenerCatalogosFormularioRecurso();
+      } catch {
+        window.alert("No fue posible cargar los catálogos de recursos.");
+
+        return;
+      }
+
+      if (
+        registroActual &&
+        catalogos.estados_recurso.some(
+          (estado) =>
+            estado.id === registroActual!.estado_recurso_id &&
+            estado.codigo === "implementado",
+        )
+      ) {
+        return;
+      }
+
+      contextoRecurso = {
+        monitoreo_curso_id: detalleAcademicoActual.id,
+
+        curso_semestre_id: cursoActual.id,
+
+        sesion_id: sesionActual.id,
+
+        recurso: registroActual ? { ...registroActual } : null,
+      };
+
+      recursoBloqueado = false;
+
+      mostrarErrorRecurso("");
+
+      cargarOpcionesRecurso(
+        campoTipoRecurso,
+        catalogos.tipos_recurso,
+        registroActual?.tipo_recurso_id ?? null,
+        "Seleccione un tipo de recurso",
+      );
+
+      const estadosDisponibles = registroActual
+        ? estadosProduccionRecurso(
+            catalogos.estados_recurso,
+            registroActual.estado_recurso_id,
+          )
+        : estadosInicialesRecurso(catalogos.estados_recurso);
+
+      const estadoInicial = estadosDisponibles.find(
+        (registro) => registro.codigo === "sin_materiales",
+      );
+
+      cargarOpcionesRecurso(
+        campoEstadoRecurso,
+        estadosDisponibles,
+        registroActual?.estado_recurso_id ?? estadoInicial?.id ?? null,
+        "Seleccione un estado",
+      );
+
+      campoNombreRecurso.value = registroActual?.nombre ?? "";
+
+      campoEnlaceRecurso.value = registroActual?.enlace ?? "";
+
+      // =================================================
+      // CARGAR ASIGNACION DEL DISENADOR
+      // =================================================
+
+      if (
+        !campoDisenadorRecurso ||
+        !campoPersonalRecurso ||
+        !campoHorarioRecurso
+      ) {
+        return;
+      }
+
+      const disenadoresDisponibles = catalogos.disenadores.filter(
+        (registro) =>
+          (registro.activo &&
+            (registro.tipo_personal === "Interno" ||
+              registro.tipo_personal === "Externo")) ||
+          registro.id === registroActual?.disenador_id,
+      );
+
+      cargarOpcionesRecurso(
+        campoDisenadorRecurso,
+        disenadoresDisponibles,
+        registroActual?.disenador_id ?? null,
+        "Sin asignar",
+      );
+
+      campoHorarioRecurso.value =
+        registroActual?.fuera_horario === null ||
+        registroActual?.fuera_horario === undefined
+          ? ""
+          : String(registroActual.fuera_horario);
+
+      actualizarDisenadorRecurso();
+
+      const titulo = modalRecurso.querySelector<HTMLElement>(
+        "[data-titulo-recurso]",
+      );
+
+      const nombreCurso = modalRecurso.querySelector<HTMLElement>(
+        "[data-curso-recurso]",
+      );
+
+      const nombreSesion = modalRecurso.querySelector<HTMLElement>(
+        "[data-sesion-recurso]",
+      );
+
+      if (titulo) {
+        titulo.textContent = registroActual
+          ? "Editar recurso académico"
+          : "Nuevo recurso académico";
+      }
+
+      if (nombreCurso) {
+        nombreCurso.textContent = cursoActual.etiqueta;
+      }
+
+      if (nombreSesion) {
+        nombreSesion.textContent =
+          `Unidad ${unidadActual!.numero} · ` + `Sesión ${sesionActual.numero}`;
+      }
+
+      actualizarControlesRecurso();
+
+      modalRecurso.showModal();
+
+      campoTipoRecurso.focus();
+    }
+
+    // =================================================
+    // CANCELAR Y CERRAR
+    // =================================================
+
+    botonCancelarRecurso?.addEventListener("click", () => {
+      if (!guardandoEstructura) {
+        modalRecurso?.close();
+      }
+    });
+
+    modalRecurso?.addEventListener("cancel", (evento) => {
+      if (guardandoEstructura) {
+        evento.preventDefault();
+      }
+    });
+
+    modalRecurso?.addEventListener("close", () => {
+      contextoRecurso = null;
+
+      recursoBloqueado = false;
+
+      formularioRecurso?.reset();
+
+      mostrarErrorRecurso("");
+
+      actualizarControlesRecurso();
+    });
+
+    // =================================================
+    // GUARDAR RECURSO
+    // =================================================
+
+    formularioRecurso?.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      if (
+        !contextoRecurso ||
+        !campoTipoRecurso ||
+        !campoNombreRecurso ||
+        !campoEnlaceRecurso ||
+        !campoEstadoRecurso ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        recursoBloqueado
+      ) {
+        return;
+      }
+
+      const contexto = contextoRecurso;
+
+      const original = contexto.recurso;
+
+      if (
+        contexto.curso_semestre_id !== cursoActual.id ||
+        contexto.monitoreo_curso_id !== detalleAcademicoActual.id
+      ) {
+        recursoBloqueado = true;
+
+        mostrarErrorRecurso("El recurso no corresponde al curso seleccionado.");
+
+        actualizarControlesRecurso();
+
+        return;
+      }
+
+      const sesionActual = detalleAcademicoActual.unidades
+        .filter((unidad) => unidad.activo)
+        .flatMap((unidad) => unidad.sesiones)
+        .find(
+          (sesion) =>
+            sesion.id === contexto.sesion_id &&
+            sesion.activo &&
+            sesion.tipo_sesion === "recursos",
+        );
+
+      if (!sesionActual) {
+        recursoBloqueado = true;
+
+        mostrarErrorRecurso("La sesión ya no está disponible.");
+
+        actualizarControlesRecurso();
+
+        return;
+      }
+
+      if (
+        original &&
+        !sesionActual.recursos.some(
+          (registro) =>
+            registro.id === original.id &&
+            registro.updated_at === original.updated_at &&
+            registro.activo &&
+            registro.fecha_implementacion === null,
+        )
+      ) {
+        recursoBloqueado = true;
+
+        mostrarErrorRecurso(
+          "La versión del recurso ha cambiado. Recargue la información.",
+        );
+
+        actualizarControlesRecurso();
+
+        return;
+      }
+
+      const tipoId = campoTipoRecurso.value;
+
+      const nombre = campoNombreRecurso.value.trim();
+
+      const enlace = campoEnlaceRecurso.value.trim() || null;
+
+      const estadoId = campoEstadoRecurso.value;
+
+      if (!tipoId || !nombre || !estadoId) {
+        mostrarErrorRecurso("Complete los campos obligatorios.");
+
+        return;
+      }
+
+      if (nombre.includes("\0")) {
+        mostrarErrorRecurso("El nombre contiene caracteres no permitidos.");
+
+        return;
+      }
+
+      if (enlace) {
+        try {
+          const url = new URL(enlace);
+
+          if (url.protocol !== "https:" && url.protocol !== "http:") {
+            throw new Error("ENLACE_INVALIDO");
+          }
+        } catch {
+          mostrarErrorRecurso("Ingrese un enlace HTTP o HTTPS válido.");
+
+          return;
+        }
+      }
+
+      let catalogos: CatalogosFormularioRecurso;
+
+      try {
+        catalogos = obtenerCatalogosFormularioRecurso();
+      } catch {
+        mostrarErrorRecurso("No fue posible recuperar los catálogos.");
+
+        return;
+      }
+
+      const tipoPermitido =
+        tipoId === original?.tipo_recurso_id ||
+        catalogos.tipos_recurso.some(
+          (registro) => registro.id === tipoId && registro.activo,
+        );
+
+      if (!tipoPermitido) {
+        mostrarErrorRecurso("Seleccione un tipo de recurso activo.");
+
+        return;
+      }
+
+      if (
+        !original &&
+        !estadosInicialesRecurso(catalogos.estados_recurso).some(
+          (registro) => registro.id === estadoId,
+        )
+      ) {
+        mostrarErrorRecurso("Seleccione un estado inicial permitido.");
+
+        return;
+      }
+
+      // =================================================
+      // VALIDAR ASIGNACION Y CONDICION LABORAL
+      // =================================================
+
+      let condicionLaboral: CondicionLaboralRecurso;
+
+      try {
+        condicionLaboral = obtenerCondicionLaboralRecurso();
+      } catch (error) {
+        mostrarErrorRecurso(
+          error instanceof Error
+            ? error.message
+            : "La condición laboral no es válida.",
+        );
+
+        return;
+      }
+
+      // =================================================
+      // VALIDAR ESTADO DE PRODUCCION
+      // =================================================
+
+      const estadoSeleccionado = catalogos.estados_recurso.find(
+        (registro) => registro.id === estadoId,
+      );
+
+      if (estadoSeleccionado?.codigo === "implementado") {
+        mostrarErrorRecurso(
+          "La implementación debe realizarse mediante el despliegue TI.",
+        );
+
+        return;
+      }
+
+      const estadoSinCambios = original?.estado_recurso_id === estadoId;
+
+      if (
+        !estadoSinCambios &&
+        (!estadoSeleccionado || !estadoSeleccionado.activo)
+      ) {
+        mostrarErrorRecurso("Seleccione un estado de producción activo.");
+
+        return;
+      }
+
+      if (
+        estadoSeleccionado?.codigo === "aprobado" &&
+        (!condicionLaboral.disenador_id ||
+          condicionLaboral.tipo_personal === null ||
+          typeof condicionLaboral.fuera_horario !== "boolean")
+      ) {
+        mostrarErrorRecurso(
+          "Debe asignar un diseñador y completar su condición laboral antes de aprobar el recurso.",
+        );
+
+        actualizarAvisoAprobacionRecurso();
+
+        return;
+      }
+
+      // Preparar solamente los campos modificados.
+
+      let cambios: ActualizarMonitoreoRecurso = {};
+
+      if (original) {
+        if (tipoId !== original.tipo_recurso_id) {
+          cambios.tipo_recurso_id = tipoId;
+        }
+
+        if (nombre !== original.nombre) {
+          cambios.nombre = nombre;
+        }
+
+        if (enlace !== original.enlace) {
+          cambios.enlace = enlace;
+        }
+
+        if (estadoId !== original.estado_recurso_id) {
+          cambios.estado_recurso_id = estadoId;
+        }
+
+        // Detectar cambios en la asignacion del disenador.
+
+        const cambioAsignacion =
+          condicionLaboral.disenador_id !== original.disenador_id ||
+          condicionLaboral.tipo_personal !== original.tipo_personal ||
+          condicionLaboral.fuera_horario !== original.fuera_horario;
+
+        if (cambioAsignacion) {
+          cambios = {
+            ...cambios,
+            ...condicionLaboral,
+          };
+        }
+
+        if (Object.keys(cambios).length === 0) {
+          mostrarErrorRecurso("No se detectaron cambios para guardar.");
+
+          return;
+        }
+      }
+
+      const datos: CrearMonitoreoRecurso = {
+        curso_semestre_id: contexto.curso_semestre_id,
+
+        sesion_id: contexto.sesion_id,
+
+        tipo_recurso_id: tipoId,
+
+        nombre,
+
+        enlace,
+
+        estado_recurso_id: estadoId,
+
+        ...condicionLaboral,
+      };
+
+      const cursoGuardado = { ...cursoActual };
+
+      guardandoEstructura = true;
+
+      mostrarErrorRecurso("");
+
+      actualizarControlesRecurso();
+
+      actualizarEstructuraAcademica(detalleAcademicoActual);
+
+      try {
+        const respuesta = original
+          ? await guardarRecursoMonitoreo(
+              {
+                id: original.id,
+                updated_at: original.updated_at,
+              },
+              cambios,
+            )
+          : await registrarRecursoMonitoreo(datos);
+
+        if (
+          !respuesta.datos?.id ||
+          respuesta.datos.curso_semestre_id !== contexto.curso_semestre_id ||
+          respuesta.datos.sesion_id !== contexto.sesion_id ||
+          (original && respuesta.datos.id !== original.id)
+        ) {
+          throw new Error("RESPUESTA_RECURSO_INCONSISTENTE");
+        }
+
+        modalRecurso?.close();
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+
+          if (cursoActual?.id === cursoGuardado.id) {
+            mostrarNotificacion(
+              respuesta.mensaje ||
+                (original
+                  ? "Recurso actualizado correctamente."
+                  : "Recurso registrado correctamente."),
+            );
+          }
+        }
+      } catch (error) {
+        recursoBloqueado = requiereRecargaUnidad(error);
+
+        const mensaje =
+          error instanceof ErrorClienteMonitoreo
+            ? error.message
+            : "No fue posible confirmar el guardado.";
+
+        mostrarErrorRecurso(
+          recursoBloqueado
+            ? `${mensaje} Recargue la información antes de continuar.`
+            : mensaje,
+        );
+      } finally {
+        guardandoEstructura = false;
+
+        actualizarControlesRecurso();
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
+    });
+
+    // =================================================
+    // RECARGAR DESPUES DE UN CONFLICTO
+    // =================================================
+
+    botonRecargarRecurso?.addEventListener("click", () => {
+      if (guardandoEstructura || !cursoActual) {
+        return;
+      }
+
+      const curso = { ...cursoActual };
+
+      modalRecurso?.close();
+
+      void consultarCurso(curso);
+    });
+
+    // =================================================
+    // CAMBIAR VIGENCIA DEL RECURSO
+    // =================================================
+
+    async function cambiarVigenciaRecurso(
+      unidad: UnidadAcademica,
+      sesion: SesionAcademica,
+      recurso: MonitoreoRecurso,
+      activo: boolean,
+    ): Promise<void> {
+      if (
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        guardandoEstructura ||
+        guardandoMonitoreo
+      ) {
+        return;
+      }
+
+      const unidadActual = detalleAcademicoActual.unidades.find(
+        (registro) => registro.id === unidad.id && registro.activo,
+      );
+
+      const sesionActual = unidadActual?.sesiones.find(
+        (registro) =>
+          registro.id === sesion.id &&
+          registro.activo &&
+          registro.tipo_sesion === "recursos",
+      );
+
+      const registro = sesionActual?.recursos.find(
+        (elemento) => elemento.id === recurso.id,
+      );
+
+      if (
+        !registro ||
+        registro.updated_at !== recurso.updated_at ||
+        registro.activo === activo ||
+        registro.fecha_implementacion !== null
+      ) {
+        return;
+      }
+
+      let catalogos: CatalogosFormularioRecurso;
+
+      try {
+        catalogos = obtenerCatalogosFormularioRecurso();
+      } catch {
+        window.alert("No fue posible verificar el estado del recurso.");
+
+        return;
+      }
+
+      const estado = catalogos.estados_recurso.find(
+        (elemento) => elemento.id === registro.estado_recurso_id,
+      );
+
+      if (!estado || estado.codigo === "implementado") {
+        return;
+      }
+
+      const accion = activo ? "reactivar" : "desactivar";
+
+      if (
+        !window.confirm(`¿Desea ${accion} el recurso "${registro.nombre}"?`)
+      ) {
+        return;
+      }
+
+      const cursoGuardado = { ...cursoActual };
+
+      guardandoEstructura = true;
+
+      actualizarEstructuraAcademica(detalleAcademicoActual);
+
+      try {
+        const respuesta = await cambiarVigenciaRecursoMonitoreo(
+          {
+            id: registro.id,
+            updated_at: registro.updated_at,
+          },
+          activo,
+        );
+
+        if (
+          respuesta.datos?.id !== registro.id ||
+          respuesta.datos.activo !== activo ||
+          respuesta.datos.sesion_id !== sesion.id
+        ) {
+          throw new Error("RESPUESTA_VIGENCIA_RECURSO_INCONSISTENTE");
+        }
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+
+          if (cursoActual?.id === cursoGuardado.id) {
+            mostrarNotificacion(
+              respuesta.mensaje ||
+                "Vigencia del recurso actualizada correctamente.",
+            );
+          }
+        }
+      } catch (error) {
+        window.alert(
+          error instanceof ErrorClienteMonitoreo
+            ? error.message
+            : "No fue posible confirmar la operación.",
+        );
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+        }
+      } finally {
+        guardandoEstructura = false;
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
+    }
+
+    // =================================================
+    // RECIBIR ACCIONES DE LA ESTRUCTURA
+    // =================================================
+
+    estructuraAcademica.addEventListener(
+      "monitoreo:estructura-accion",
+      (evento) => {
+        const solicitud = evento as CustomEvent<AccionEstructuraAcademica>;
+
+        const datos = solicitud.detail;
+
+        if (
+          !datos ||
+          !cursoActual ||
+          !detalleAcademicoActual ||
+          guardandoEstructura ||
+          guardandoMonitoreo ||
+          datos.curso_semestre_id !== cursoActual.id ||
+          datos.monitoreo_curso_id !== detalleAcademicoActual.id
+        ) {
+          return;
+        }
+
+        switch (datos.accion) {
+          // UNIDADES
+
+          case "crear_unidad":
+            abrirFormularioUnidad(null);
+
+            break;
+
+          case "editar_unidad":
+            if (datos.unidad?.activo) {
+              abrirFormularioUnidad(datos.unidad);
+            }
+
+            break;
+
+          case "cambiar_vigencia_unidad":
+            if (datos.unidad && typeof datos.activo === "boolean") {
+              void cambiarVigenciaUnidad(datos.unidad, datos.activo);
+            }
+
+            break;
+
+          // SESIONES
+
+          case "crear_sesion":
+            if (datos.unidad?.activo) {
+              abrirFormularioSesion(datos.unidad, null);
+            }
+
+            break;
+
+          case "editar_sesion":
+            if (datos.unidad?.activo && datos.sesion?.activo) {
+              abrirFormularioSesion(datos.unidad, datos.sesion);
+            }
+
+            break;
+
+          case "cambiar_vigencia_sesion":
+            if (
+              datos.unidad &&
+              datos.sesion &&
+              typeof datos.activo === "boolean"
+            ) {
+              void cambiarVigenciaSesion(
+                datos.unidad,
+                datos.sesion,
+                datos.activo,
+              );
+            }
+            break;
+
+          // RECURSOS ACADEMICOS
+
+          case "crear_recurso":
+            if (
+              datos.unidad?.activo &&
+              datos.sesion?.activo &&
+              datos.sesion.tipo_sesion === "recursos"
+            ) {
+              abrirFormularioRecurso(datos.unidad, datos.sesion, null);
+            }
+
+            break;
+
+          case "editar_recurso":
+            if (
+              datos.unidad?.activo &&
+              datos.sesion?.activo &&
+              datos.sesion.tipo_sesion === "recursos" &&
+              datos.recurso?.activo
+            ) {
+              abrirFormularioRecurso(datos.unidad, datos.sesion, datos.recurso);
+            }
+
+            break;
+
+          case "cambiar_vigencia_recurso":
+            if (
+              datos.unidad &&
+              datos.sesion &&
+              datos.recurso &&
+              typeof datos.activo === "boolean"
+            ) {
+              void cambiarVigenciaRecurso(
+                datos.unidad,
+                datos.sesion,
+                datos.recurso,
+                datos.activo,
+              );
+            }
+
+            break;
+
+          // DESPLIEGUE TI
+
+          case "asignar_ti":
+            if (
+              datos.unidad?.activo &&
+              datos.sesion?.activo &&
+              datos.sesion.tipo_sesion === "recursos"
+            ) {
+              abrirFormularioTI(datos.unidad, datos.sesion);
+            }
+
+            break;
+
+          // IMPLEMENTACION INDIVIDUAL
+
+          case "implementar_recurso":
+            if (
+              datos.unidad?.activo &&
+              datos.sesion?.activo &&
+              datos.sesion.tipo_sesion === "recursos" &&
+              datos.recurso?.activo
+            ) {
+              void ejecutarImplementacionAcademica(
+                datos.unidad,
+                datos.sesion,
+                datos.recurso,
+              );
+            }
+
+            break;
+
+          // IMPLEMENTACION COMPLETA
+
+          case "implementar_sesion":
+            if (
+              datos.unidad?.activo &&
+              datos.sesion?.activo &&
+              datos.sesion.tipo_sesion === "recursos"
+            ) {
+              void ejecutarImplementacionAcademica(
+                datos.unidad,
+                datos.sesion,
+                null,
+              );
+            }
+
+            break;
+        }
+      },
+    );
+
+    // =================================================
+    // 8. CAMBIOS DE FILTROS
+    // =================================================
+
+    componenteFiltros.addEventListener("monitoreo:filtros-cambio", () => {
+      limpiarResultado();
+
+      mostrarTexto(
+        "monitoreo-mensaje-inicial",
+        "Seleccione un curso y presione Consultar curso.",
+      );
+    });
+
+    // =================================================
+    // 9. EVENTO DE CONSULTA
+    // =================================================
+
+    componenteFiltros.addEventListener("monitoreo:consultar", (evento) => {
+      const consulta = evento as CustomEvent<EventoConsultaMonitoreo>;
+
+      const curso = consulta.detail?.curso;
+
+      if (!curso) {
+        limpiarResultado();
+        return;
+      }
+
+      void consultarCurso(curso);
+    });
+
+    // =================================================
+    // 10. REINTENTAR CONSULTA
+    // =================================================
+
+    botonReintentar.addEventListener("click", () => {
+      if (cursoActual) {
+        void consultarCurso(cursoActual);
+      }
+    });
+
+    // =================================================
+    // 10.1. INICIALIZAR SINCRONIZACION AUTOMATICA
+    // =================================================
+
+    inicializarActualizacionMonitoreo(
+      pagina,
+
+      {
+        tieneContexto: () =>
+          cursoActual !== null &&
+          (estadoConsultaActual === "sin-registro" ||
+            estadoConsultaActual === "con-registro"),
+
+        puedeActualizar: puedeSincronizarCurso,
+
+        actualizar: sincronizarCurso,
+      },
+    );
+  }
+
+  // ===================================================
+  // 11. INICIALIZACION
+  // ===================================================
+
+  inicializarPaginaMonitoreo();
+
+  document.addEventListener("astro:page-load", inicializarPaginaMonitoreo);
+</script>

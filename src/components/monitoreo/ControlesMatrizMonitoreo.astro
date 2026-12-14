@@ -1,0 +1,209 @@
+---
+// =====================================================
+// SIMRA - MONITOREO MATRICIAL
+// CONTROLES DE VISUALIZACION
+// =====================================================
+
+const claseCampo =
+  "block w-full rounded-lg border border-slate-300 " +
+  "bg-white px-3 py-2 text-sm text-slate-700 " +
+  "disabled:bg-slate-100 disabled:opacity-50";
+
+const claseBoton =
+  "rounded-md border border-slate-300 bg-white " +
+  "px-3 py-1.5 text-xs font-medium text-slate-700 " +
+  "hover:bg-slate-100 disabled:opacity-50";
+---
+
+<div id="controles-visualizacion-matricial" class="space-y-4">
+  <div>
+    <h2 class="text-base font-semibold text-slate-800">
+      Visualización de la matriz
+    </h2>
+
+    <p class="mt-1 text-sm text-slate-500">
+      Configure las unidades, sesiones y columnas visibles.
+    </p>
+  </div>
+
+  <fieldset id="matricial-controles-fieldset" class="space-y-4" disabled>
+    <!-- ============================================= -->
+    <!-- 1. UNIDADES Y MODO DE VISUALIZACION           -->
+    <!-- ============================================= -->
+
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div>
+        <label
+          for="matricial-unidad-visible"
+          class="mb-1 block text-sm font-medium text-slate-700"
+        >
+          Unidad académica
+        </label>
+
+        <select id="matricial-unidad-visible" class={claseCampo}>
+          <option value="">Todas las unidades</option>
+        </select>
+      </div>
+
+      <div>
+        <label
+          for="matricial-modo-visual"
+          class="mb-1 block text-sm font-medium text-slate-700"
+        >
+          Modo de visualización
+        </label>
+
+        <select id="matricial-modo-visual" class={claseCampo}>
+          <option value="detallado">Detallada tipo Excel</option>
+
+          <option value="compacto">Compacta por sesión</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- ============================================= -->
+    <!-- 2. SESIONES VISIBLES                         -->
+    <!-- ============================================= -->
+
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-sm font-medium text-slate-700">
+          Sesiones visibles
+        </span>
+
+        <span id="matricial-contador-sesiones" class="text-xs text-slate-500">
+          0 sesiones seleccionadas
+        </span>
+      </div>
+
+      <div id="matricial-selector-sesiones" class="flex flex-wrap gap-2">
+        <span class="text-sm text-slate-400">
+          Consulte los cursos para recuperar sus sesiones.
+        </span>
+      </div>
+
+      <div id="matricial-grupos-sesiones" class="flex flex-wrap gap-2"></div>
+
+      <div class="flex flex-wrap gap-2">
+        <button id="matricial-sesiones-todas" type="button" class={claseBoton}>
+          Todas
+        </button>
+
+        <button
+          id="matricial-sesiones-primeras"
+          type="button"
+          class={claseBoton}
+        >
+          Primeras cuatro
+        </button>
+
+        <button
+          id="matricial-sesiones-ninguna"
+          type="button"
+          class={claseBoton}
+        >
+          Ocultar todas
+        </button>
+      </div>
+    </div>
+
+    <!-- ============================================= -->
+    <!-- 3. GRUPOS DE COLUMNAS                        -->
+    <!-- ============================================= -->
+
+    <div class="flex flex-wrap gap-x-6 gap-y-3 border-t border-slate-200 pt-4">
+      <label class="flex items-center gap-2 text-sm text-slate-700">
+        <input
+          id="matricial-mostrar-generales"
+          type="checkbox"
+          class="rounded border-slate-300"
+          checked
+        />
+        Datos generales
+      </label>
+
+      <label class="flex items-center gap-2 text-sm text-slate-700">
+        <input
+          id="matricial-mostrar-lms"
+          type="checkbox"
+          class="rounded border-slate-300"
+        />
+        Despliegue y LMS
+      </label>
+
+      <label class="flex items-center gap-2 text-sm text-slate-700">
+        <input
+          id="matricial-mostrar-inactivos"
+          type="checkbox"
+          class="rounded border-slate-300"
+        />
+        Mostrar inactivos
+      </label>
+    </div>
+
+    <!-- ============================================= -->
+    <!-- 4. ANCHO GENERAL DE COLUMNAS                 -->
+    <!-- ============================================= -->
+
+    <div class="space-y-2">
+      <div class="flex items-center justify-between">
+        <label
+          for="matricial-ancho-columnas"
+          class="text-sm font-medium text-slate-700"
+        >
+          Ancho general de columnas
+        </label>
+
+        <output
+          id="matricial-ancho-valor"
+          for="matricial-ancho-columnas"
+          class="text-sm text-slate-500"
+        >
+          120 px
+        </output>
+      </div>
+
+      <input
+        id="matricial-ancho-columnas"
+        type="range"
+        min="80"
+        max="320"
+        step="10"
+        value="120"
+        class="w-full accent-blue-600"
+      />
+
+      <div class="flex justify-between text-xs text-slate-400">
+        <span>Compacto</span>
+        <span>Amplio</span>
+      </div>
+    </div>
+
+    <!-- ============================================= -->
+    <!-- 5. RESTABLECER CONFIGURACION                 -->
+    <!-- ============================================= -->
+
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+      <span class="text-xs text-slate-500">
+        Los cambios de visualización no modifican los datos.
+      </span>
+
+      <button
+        id="matricial-restaurar-columnas"
+        type="button"
+        class={claseBoton}
+        disabled
+      >
+        Restaurar columnas ocultas
+      </button>
+
+      <button
+        id="matricial-restablecer-visual"
+        type="button"
+        class={claseBoton}
+      >
+        Restablecer visualización
+      </button>
+    </div>
+  </fieldset>
+</div>

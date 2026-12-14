@@ -1,0 +1,687 @@
+---
+// =====================================================
+// SIMRA - MONITOREO MATRICIAL
+// ETAPA 31.4.11
+// COMPONENTE VISUAL TIPO EXCEL
+// =====================================================
+---
+
+<div id="componente-matriz-monitoreo" class="simra-matriz">
+  <!-- =============================================== -->
+  <!-- 1. BARRA SUPERIOR                               -->
+  <!-- =============================================== -->
+
+  <div class="matriz-barra-superior">
+    <div class="matriz-informacion">
+      <span id="matriz-total-visible" class="matriz-contador">
+        0 cursos visibles
+      </span>
+
+      <span id="matriz-total-columnas" class="matriz-contador">
+        0 columnas
+      </span>
+
+      <button
+        id="matriz-exportar-excel"
+        type="button"
+        class="matriz-boton"
+        title="Exportar todos los cursos de los filtros actuales"
+        disabled
+      >
+        Exportar Excel
+      </button>
+    </div>
+
+    <div
+      id="matriz-estado-guardado"
+      class="matriz-estado-guardado"
+      role="status"
+      aria-live="polite"
+    >
+      Sin modificaciones
+    </div>
+  </div>
+
+  <!-- =============================================== -->
+  <!-- 2. CONTENEDOR DE DESPLAZAMIENTO                  -->
+  <!-- =============================================== -->
+
+  <div
+    id="matriz-contenedor-scroll"
+    class="matriz-contenedor-scroll"
+    tabindex="0"
+    aria-label="Matriz de monitoreo académico"
+  >
+    <!-- ESTADO VACIO -->
+
+    <div id="matriz-estado-vacio" class="matriz-estado-vacio">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="36"
+        height="36"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <rect x="3" y="3" width="18" height="18" rx="2" />
+        <path d="M3 9h18" />
+        <path d="M3 15h18" />
+        <path d="M9 3v18" />
+        <path d="M15 3v18" />
+      </svg>
+
+      <p id="matriz-mensaje-vacio" class="matriz-mensaje-vacio">
+        No hay cursos consultados.
+      </p>
+
+      <p class="matriz-descripcion-vacio">
+        Seleccione los filtros académicos para visualizar la información.
+      </p>
+    </div>
+
+    <!-- TABLA PRINCIPAL -->
+
+    <table
+      id="tabla-monitoreo-matricial"
+      class="matriz-tabla"
+      hidden
+      aria-label="Monitoreo matricial de cursos"
+    >
+      <colgroup id="matriz-columnas"></colgroup>
+
+      <thead id="matriz-encabezados"></thead>
+
+      <tbody id="matriz-cuerpo"></tbody>
+    </table>
+  </div>
+
+  <!-- =============================================== -->
+  <!-- 3. PAGINACION                                   -->
+  <!-- =============================================== -->
+
+  <div id="matriz-paginacion" class="matriz-paginacion" hidden>
+    <span
+      id="matriz-informacion-pagina"
+      class="matriz-contador"
+      aria-live="polite"
+    >
+      Página 0 de 0
+    </span>
+
+    <div class="matriz-acciones-paginacion">
+      <button
+        id="matriz-pagina-primera"
+        type="button"
+        class="matriz-boton"
+        title="Primera página"
+        disabled
+      >
+        Primera
+      </button>
+
+      <button
+        id="matriz-pagina-anterior"
+        type="button"
+        class="matriz-boton"
+        disabled
+      >
+        Anterior
+      </button>
+
+      <button
+        id="matriz-pagina-siguiente"
+        type="button"
+        class="matriz-boton"
+        disabled
+      >
+        Siguiente
+      </button>
+
+      <button
+        id="matriz-pagina-ultima"
+        type="button"
+        class="matriz-boton"
+        title="Última página"
+        disabled
+      >
+        Última
+      </button>
+    </div>
+  </div>
+</div>
+
+<style is:global>
+  /* =================================================
+               1. CONFIGURACION GENERAL
+               ================================================= */
+
+  .simra-matriz {
+    --matriz-borde: #cbd5e1;
+    --matriz-ancho-columna: 120px;
+    --matriz-ancho-curso: 240px;
+    --matriz-ancho-emp: 100px;
+    --matriz-offset-curso: 100px;
+    --matriz-alto-encabezado-grupo: 34px;
+
+    width: 100%;
+    min-width: 0;
+    font-size: 12px;
+    color: #334155;
+  }
+
+  .simra-matriz [hidden] {
+    display: none !important;
+  }
+
+  /* =================================================
+               2. BARRA SUPERIOR
+               ================================================= */
+
+  .simra-matriz .matriz-barra-superior {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+  }
+
+  .simra-matriz .matriz-informacion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .simra-matriz .matriz-contador {
+    color: #64748b;
+    font-size: 12px;
+  }
+
+  .simra-matriz .matriz-estado-guardado {
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .simra-matriz .matriz-estado-guardado[data-estado="guardando"] {
+    color: #2563eb;
+  }
+
+  .simra-matriz .matriz-estado-guardado[data-estado="guardado"] {
+    color: #15803d;
+  }
+
+  .simra-matriz .matriz-estado-guardado[data-estado="error"] {
+    color: #b91c1c;
+  }
+
+  /* =================================================
+               3. CONTENEDOR DE DESPLAZAMIENTO
+               ================================================= */
+
+  .simra-matriz .matriz-contenedor-scroll {
+    position: relative;
+    width: 100%;
+    max-width: 100%;
+    max-height: 65vh;
+    min-height: 180px;
+    overflow: auto;
+    isolation: isolate;
+    background: #ffffff;
+  }
+
+  .simra-matriz .matriz-contenedor-scroll:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: -2px;
+  }
+
+  /* =================================================
+               4. TABLA PRINCIPAL
+               ================================================= */
+
+  .simra-matriz .matriz-tabla {
+    width: max-content;
+    min-width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    background: #ffffff;
+  }
+
+  .simra-matriz .matriz-tabla th,
+  .simra-matriz .matriz-tabla td {
+    box-sizing: border-box;
+    border-right: 1px solid var(--matriz-borde);
+    border-bottom: 1px solid var(--matriz-borde);
+    padding: 6px 8px;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+  }
+
+  .simra-matriz .matriz-tabla th {
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .simra-matriz .matriz-tabla td {
+    background-color: #ffffff;
+    line-height: 1.4;
+  }
+
+  /* =================================================
+               5. ENCABEZADOS FIJOS
+               ================================================= */
+
+  .simra-matriz .matriz-tabla thead tr:first-child th {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    height: var(--matriz-alto-encabezado-grupo);
+    padding-top: 0;
+    padding-bottom: 0;
+    white-space: nowrap;
+  }
+
+  .simra-matriz .matriz-tabla thead tr:nth-child(2) th {
+    position: sticky;
+    top: var(--matriz-alto-encabezado-grupo);
+    z-index: 29;
+    min-height: 36px;
+    background: #f1f5f9;
+  }
+
+  /* =================================================
+               6. GRUPOS DE COLUMNAS
+               ================================================= */
+
+  .simra-matriz .matriz-grupo-general {
+    background: #dbeafe;
+    color: #1e3a8a;
+  }
+
+  .simra-matriz .matriz-grupo-sesion {
+    background: #dcfce7;
+    color: #166534;
+  }
+
+  .simra-matriz .matriz-grupo-lms {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  .simra-matriz .matriz-fin-grupo {
+    border-right: 2px solid #94a3b8 !important;
+  }
+
+  /* =================================================
+               7. COLUMNAS FIJAS
+               ================================================= */
+
+  .simra-matriz .matriz-columna-emp {
+    position: sticky;
+    left: 0;
+    z-index: 20;
+    width: var(--matriz-ancho-emp);
+    min-width: var(--matriz-ancho-emp);
+    max-width: var(--matriz-ancho-emp);
+    background: #f8fafc;
+  }
+
+  .simra-matriz .matriz-columna-curso {
+    position: sticky;
+    left: var(--matriz-offset-curso);
+    z-index: 21;
+    width: var(--matriz-ancho-curso);
+    min-width: var(--matriz-ancho-curso);
+    max-width: var(--matriz-ancho-curso);
+    background: #f8fafc;
+    box-shadow: 2px 0 3px rgb(15 23 42 / 8%);
+  }
+
+  .simra-matriz .matriz-tabla thead .matriz-columna-emp,
+  .simra-matriz .matriz-tabla thead .matriz-columna-curso {
+    z-index: 40;
+    background: #dbeafe;
+  }
+
+  .simra-matriz[data-general="false"] {
+    --matriz-offset-curso: 0px;
+  }
+
+  .simra-matriz .matriz-nombre-curso {
+    font-weight: 600;
+    color: #1e40af;
+  }
+
+  .simra-matriz .matriz-tabla tbody td.matriz-columna-emp,
+  .simra-matriz .matriz-tabla tbody td.matriz-columna-curso {
+    background-color: #f8fafc;
+  }
+
+  /* =================================================
+               8. FILAS Y AGRUPACIONES
+               ================================================= */
+
+  .simra-matriz .matriz-inicio-curso > td {
+    border-top: 2px solid #94a3b8;
+  }
+
+  .simra-matriz .matriz-celda-agrupada {
+    vertical-align: middle;
+  }
+
+  .simra-matriz .matriz-celda-centro {
+    text-align: center;
+  }
+
+  .simra-matriz .matriz-celda-secundaria {
+    color: #64748b;
+    font-size: 11px;
+  }
+
+  .simra-matriz .matriz-docentes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .simra-matriz .matriz-docente {
+    padding: 3px 0;
+  }
+
+  .simra-matriz .matriz-docente + .matriz-docente {
+    border-top: 1px solid #e2e8f0;
+  }
+
+  /* =================================================
+               9. CELDAS ESPECIALES
+               ================================================= */
+
+  .simra-matriz td.matriz-no-aplica {
+    background: #f1f5f9;
+    color: #94a3b8;
+    text-align: center;
+  }
+
+  .simra-matriz td.matriz-evaluacion {
+    background: #ede9fe;
+    color: #6d28d9;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .simra-matriz td.matriz-sin-recursos {
+    background: #fffbeb;
+    color: #92400e;
+    text-align: center;
+  }
+
+  .simra-matriz td.matriz-sin-monitoreo {
+    background: #fff7ed;
+    color: #9a3412;
+    text-align: center;
+  }
+
+  .simra-matriz td.matriz-inactivo {
+    background: #f1f5f9;
+    color: #64748b;
+  }
+
+  /* =================================================
+               10. CONTROLES EDITABLES
+               ================================================= */
+
+  .simra-matriz .matriz-select,
+  .simra-matriz .matriz-textarea {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-width: 0;
+    padding: 5px 6px;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .simra-matriz .matriz-select:hover,
+  .simra-matriz .matriz-textarea:hover {
+    border-color: #94a3b8;
+  }
+
+  .simra-matriz .matriz-select:focus,
+  .simra-matriz .matriz-textarea:focus {
+    outline: 2px solid #2563eb;
+    outline-offset: -1px;
+    background: #ffffff;
+  }
+
+  .simra-matriz .matriz-select:disabled,
+  .simra-matriz .matriz-textarea:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+
+  .simra-matriz .matriz-textarea {
+    min-height: 48px;
+    max-height: 240px;
+    resize: vertical;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+  }
+
+  .simra-matriz .matriz-textarea::placeholder {
+    color: #94a3b8;
+    font-size: 11px;
+  }
+
+  .simra-matriz .matriz-textarea:disabled {
+    opacity: 1;
+    color: #475569;
+  }
+
+  /* =================================================
+               11. REDIMENSIONAMIENTO DE COLUMNAS
+               ================================================= */
+
+  .simra-matriz .matriz-redimensionador {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 7px;
+    cursor: col-resize;
+    touch-action: none;
+    z-index: 45;
+    border-right: 2px solid transparent;
+  }
+
+  .simra-matriz .matriz-tabla thead tr:nth-child(2) th {
+    padding-right: 12px;
+  }
+
+  .simra-matriz .matriz-redimensionador:hover,
+  .simra-matriz .matriz-redimensionador[data-activo="true"] {
+    background: #2563eb;
+  }
+
+  .simra-matriz.matriz-redimensionando {
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  /* =================================================
+               12. ESTADO VACIO
+               ================================================= */
+
+  .simra-matriz .matriz-estado-vacio {
+    display: flex;
+    min-height: 180px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 32px 16px;
+    text-align: center;
+    color: #94a3b8;
+  }
+
+  .simra-matriz .matriz-mensaje-vacio {
+    font-size: 14px;
+    font-weight: 600;
+    color: #475569;
+  }
+
+  .simra-matriz .matriz-descripcion-vacio {
+    font-size: 12px;
+    color: #64748b;
+  }
+
+  /* =================================================
+               13. PAGINACION
+               ================================================= */
+
+  .simra-matriz .matriz-paginacion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px;
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
+  }
+
+  .simra-matriz .matriz-acciones-paginacion {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .simra-matriz .matriz-boton {
+    padding: 6px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    background: #ffffff;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .simra-matriz .matriz-boton:hover:not(:disabled) {
+    background: #eff6ff;
+    border-color: #93c5fd;
+    color: #1d4ed8;
+  }
+
+  .simra-matriz .matriz-boton:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+
+  /* =================================================
+       14. AVANCE COMPACTO POR SESION
+       ================================================= */
+
+  .simra-matriz .matriz-avances-compactos {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .simra-matriz .matriz-avance-compacto {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    padding: 7px 4px;
+    border-radius: 4px;
+    text-align: center;
+  }
+
+  .simra-matriz .matriz-avance-titulo {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .simra-matriz .matriz-avance-detalle {
+    font-size: 10px;
+    line-height: 1.3;
+  }
+
+  .simra-matriz .matriz-avance-compacto[data-avance="completo"] {
+    background: #dcfce7;
+    color: #166534;
+  }
+
+  .simra-matriz .matriz-avance-compacto[data-avance="parcial"] {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  .simra-matriz .matriz-avance-compacto[data-avance="pendiente"] {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+
+  .simra-matriz .matriz-avance-compacto[data-avance="evaluacion"] {
+    background: #ede9fe;
+    color: #6d28d9;
+  }
+
+  .simra-matriz .matriz-avance-compacto[data-avance="sin-recursos"] {
+    background: #fffbeb;
+    color: #92400e;
+  }
+
+  .simra-matriz .matriz-avance-compacto[data-avance="sin-avance"] {
+    background: #f1f5f9;
+    color: #475569;
+  }
+
+  .simra-matriz .matriz-avance-inactivo {
+    opacity: 0.65;
+    border: 1px dashed #94a3b8;
+  }
+
+  /* =================================================
+     15. EDICION DE CONDICION LABORAL
+     ================================================= */
+
+  .simra-matriz .matriz-editar-horario {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 5px;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    background: #f8fafc;
+    color: #2563eb;
+    font-size: 10px;
+    line-height: 1.4;
+    cursor: pointer;
+  }
+
+  .simra-matriz .matriz-editar-horario:hover {
+    background: #dbeafe;
+    border-color: #93c5fd;
+  }
+
+  .simra-matriz .matriz-editar-horario:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+</style>

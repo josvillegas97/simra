@@ -1,0 +1,241 @@
+---
+interface Props {
+  id?: string;
+}
+
+const { id = "modal-recurso" } = Astro.props;
+
+const claseCampo =
+  "block w-full rounded-lg border border-slate-300 " +
+  "bg-white px-3 py-2 text-sm text-slate-700 " +
+  "focus:border-blue-500 focus:outline-none " +
+  "disabled:bg-slate-100";
+
+const claseEtiqueta = "mb-1 block text-sm font-medium text-slate-700";
+---
+
+<dialog
+  id={id}
+  aria-labelledby={`${id}-titulo`}
+  class="m-auto w-[calc(100%-2rem)] max-w-xl
+         rounded-xl border border-slate-200 bg-white
+         p-0 shadow-xl backdrop:bg-black/50"
+>
+  <form data-formulario-recurso>
+    <div class="border-b border-slate-200 px-6 py-5">
+      <h2
+        id={`${id}-titulo`}
+        data-titulo-recurso
+        class="text-lg font-semibold text-slate-800"
+      >
+        Nuevo recurso académico
+      </h2>
+
+      <p data-curso-recurso class="mt-1 text-sm text-slate-500"></p>
+
+      <p data-sesion-recurso class="mt-1 text-sm font-medium text-blue-700"></p>
+    </div>
+
+    <div
+      class="max-h-[65vh] space-y-4
+             overflow-y-auto px-6 py-5"
+    >
+      <div
+        data-error-recurso
+        role="alert"
+        class="hidden rounded-lg border border-red-200
+               bg-red-50 p-3 text-sm text-red-700"
+      ></div>
+
+      <!-- TIPO DE RECURSO -->
+
+      <div>
+        <label for={`${id}-tipo`} class={claseEtiqueta}>
+          Tipo de recurso *
+        </label>
+
+        <select
+          id={`${id}-tipo`}
+          name="tipo_recurso_id"
+          required
+          class={claseCampo}
+        >
+          <option value="">Seleccione un tipo de recurso</option>
+        </select>
+      </div>
+
+      <!-- NOMBRE -->
+
+      <div>
+        <label for={`${id}-nombre`} class={claseEtiqueta}>
+          Nombre del recurso *
+        </label>
+
+        <input
+          id={`${id}-nombre`}
+          name="nombre"
+          type="text"
+          required
+          autocomplete="off"
+          placeholder="Ingrese el nombre del recurso"
+          class={claseCampo}
+        />
+      </div>
+
+      <!-- ENLACE -->
+
+      <div>
+        <label for={`${id}-enlace`} class={claseEtiqueta}>
+          Enlace del recurso
+        </label>
+
+        <input
+          id={`${id}-enlace`}
+          name="enlace"
+          type="url"
+          placeholder="https://..."
+          class={claseCampo}
+        />
+
+        <p class="mt-1 text-xs text-slate-500">
+          Puede registrar el enlace posteriormente.
+        </p>
+      </div>
+
+      <!-- ASIGNACION DE DISENADOR -->
+
+      <div class="space-y-4 border-t border-slate-200 pt-4">
+        <h3 class="text-sm font-semibold text-slate-800">
+          Asignación de diseñador
+        </h3>
+
+        <div>
+          <label for={`${id}-disenador`} class={claseEtiqueta}>
+            Diseñador
+          </label>
+
+          <select id={`${id}-disenador`} name="disenador_id" class={claseCampo}>
+            <option value="">Sin asignar</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label for={`${id}-personal`} class={claseEtiqueta}>
+              Tipo de personal
+            </label>
+
+            <input
+              id={`${id}-personal`}
+              name="tipo_personal"
+              type="text"
+              readonly
+              class={`${claseCampo} bg-slate-100`}
+              placeholder="Sin asignar"
+            />
+
+            <p class="mt-1 text-xs text-slate-500">
+              Determinado por el diseñador seleccionado.
+            </p>
+          </div>
+
+          <div>
+            <label for={`${id}-horario`} class={claseEtiqueta}>
+              ¿Fuera de horario?
+            </label>
+
+            <select
+              id={`${id}-horario`}
+              name="fuera_horario"
+              disabled
+              class={claseCampo}
+            >
+              <option value="">Seleccione una opción</option>
+
+              <option value="false">No</option>
+
+              <option value="true">Sí</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- ESTADO DE PRODUCCION -->
+
+      <div>
+        <label for={`${id}-estado`} class={claseEtiqueta}>
+          Estado de producción *
+        </label>
+
+        <select
+          id={`${id}-estado`}
+          name="estado_recurso_id"
+          required
+          class={claseCampo}
+        >
+          <option value="">Seleccione un estado</option>
+        </select>
+
+        <p class="mt-1 text-xs text-slate-500">
+          Para aprobar un recurso debe asignar un diseñador. La implementación
+          se gestiona mediante el despliegue TI.
+        </p>
+
+        <div
+          data-aviso-aprobacion-recurso
+          role="status"
+          class="mt-2 hidden rounded-lg border border-amber-200
+           bg-amber-50 p-3 text-xs text-amber-800"
+        >
+          Debe asignar un diseñador y completar su condición laboral antes de
+          aprobar el recurso.
+        </div>
+      </div>
+
+      <div
+        class="rounded-lg border border-blue-100
+               bg-blue-50 p-3 text-xs text-blue-800"
+      >
+        El registro de recursos académicos no genera automáticamente trabajos ni
+        pagos económicos.
+      </div>
+    </div>
+
+    <!-- ACCIONES -->
+
+    <div
+      class="flex flex-wrap justify-end gap-2
+             border-t border-slate-200
+             bg-slate-50 px-6 py-4"
+    >
+      <button
+        type="button"
+        data-recargar-recurso
+        class="hidden rounded-lg border border-amber-300
+               px-4 py-2 text-sm font-medium text-amber-700"
+      >
+        Recargar información
+      </button>
+
+      <button
+        type="button"
+        data-cancelar-recurso
+        class="rounded-lg border border-slate-300
+               bg-white px-4 py-2 text-sm text-slate-700
+               disabled:opacity-50"
+      >
+        Cancelar
+      </button>
+
+      <button
+        type="submit"
+        data-guardar-recurso
+        class="rounded-lg bg-blue-600 px-4 py-2
+               text-sm font-medium text-white
+               hover:bg-blue-700 disabled:opacity-50"
+      >
+        Guardar recurso
+      </button>
+    </div>
+  </form>
+</dialog>

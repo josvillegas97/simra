@@ -1,0 +1,1462 @@
+---
+// =====================================================
+// SIMRA - MONITOREO ACADEMICO
+// ETAPA 31.4.6 - ESTRUCTURA ACADEMICA
+// MIGRACION 051
+// =====================================================
+
+import type { listarCatalogosRecursosMonitoreo } from "../../services/monitoreo-recursos.server";
+
+import type { listarResponsablesTIDespliegue } from "../../services/monitoreo-despliegue.server";
+
+type CatalogosRecursos = Awaited<
+  ReturnType<typeof listarCatalogosRecursosMonitoreo>
+>;
+
+type CatalogoResponsablesTI = Awaited<
+  ReturnType<typeof listarResponsablesTIDespliegue>
+>;
+
+interface Props {
+  id?: string;
+  catalogosRecursos: CatalogosRecursos;
+  responsablesTI: CatalogoResponsablesTI;
+}
+
+const {
+  id = "estructura-academica",
+  catalogosRecursos,
+  responsablesTI,
+} = Astro.props;
+
+// Transferir solamente informacion necesaria
+// para la visualizacion de recursos.
+
+function obtenerNombreDisenador(registro: object): string {
+  const datos = registro as Record<string, unknown>;
+
+  const nombre = [datos.nombres, datos.apellidos]
+    .filter((valor) => typeof valor === "string" && valor.trim() !== "")
+    .join(" ");
+
+  if (nombre) {
+    return nombre;
+  }
+
+  if (typeof datos.nombre === "string" && datos.nombre.trim()) {
+    return datos.nombre;
+  }
+
+  return "Diseñador sin nombre registrado";
+}
+
+const catalogosVisuales = {
+  disenadores: catalogosRecursos.disenadores.map((registro) => ({
+    id: registro.id,
+    etiqueta: obtenerNombreDisenador(registro),
+    activo: registro.activo,
+    tipo_personal: registro.tipo_personal,
+  })),
+
+  tipos_recurso: catalogosRecursos.tipos_recurso.map((registro) => ({
+    id: registro.id,
+    etiqueta: registro.nombre,
+    activo: registro.activo,
+  })),
+
+  estados_recurso: catalogosRecursos.estados_recurso.map((registro) => ({
+    id: registro.id,
+    etiqueta: registro.nombre,
+    activo: registro.activo,
+    codigo: registro.codigo,
+    color: registro.color,
+  })),
+};
+
+const responsablesTIVisuales = responsablesTI.map((registro) => ({
+  id: registro.id,
+
+  etiqueta:
+    `${registro.nombres ?? ""} ${registro.apellidos ?? ""}`.trim() ||
+    "Responsable TI sin nombre",
+
+  activo: registro.activo,
+}));
+---
+
+<section
+  id={id}
+  data-estructura-academica
+  data-catalogos-recursos={JSON.stringify(catalogosVisuales)}
+  data-responsables-ti={JSON.stringify(responsablesTIVisuales)}
+  class="rounded-lg border border-slate-200 p-5"
+>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h3 class="text-base font-semibold text-slate-800">
+        Estructura académica
+      </h3>
+
+      <p class="mt-1 text-sm text-slate-500">
+        Gestión de unidades y sesiones del curso.
+      </p>
+    </div>
+
+    <button
+      type="button"
+      data-nueva-unidad
+      disabled
+      class="rounded-lg bg-blue-600 px-4 py-2
+             text-sm font-medium text-white
+             hover:bg-blue-700 disabled:opacity-50
+             disabled:cursor-not-allowed"
+    >
+      + Nueva unidad
+    </button>
+  </div>
+
+  <!-- FILTRO DE VIGENCIA -->
+
+  <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+    <p
+      data-resumen-estructura
+      class="text-sm text-slate-500"
+      aria-live="polite"
+    >
+      0 unidades · 0 sesiones
+    </p>
+
+    <label class="flex items-center gap-2 text-sm text-slate-600">
+      <input
+        type="checkbox"
+        data-mostrar-inactivos
+        class="rounded border-slate-300 accent-blue-600"
+      />
+      Mostrar registros inactivos
+    </label>
+  </div>
+
+  <!-- CONTENEDOR DINAMICO -->
+
+  <div data-listado-unidades class="mt-4 space-y-4"></div>
+
+  <!-- ESTADO VACIO -->
+
+  <div
+    data-estructura-vacia
+    class="mt-4 rounded-lg border border-dashed
+           border-slate-300 bg-slate-50 px-5 py-8
+           text-center"
+  >
+    <p class="font-medium text-slate-700">Sin unidades registradas</p>
+
+    <p class="mt-2 text-sm text-slate-500">
+      Las unidades y sesiones académicas aparecerán en esta sección.
+    </p>
+  </div>
+</section>
+
+<script>
+  // ===================================================
+  // 1. TIPOS
+  // ===================================================
+
+  import type { MonitoreoCursoDetalle } from "../../types/monitoreo";
+
+  type UnidadDetalle = MonitoreoCursoDetalle["unidades"][number];
+
+  type SesionDetalle = UnidadDetalle["sesiones"][number];
+
+  type RecursoDetalle = SesionDetalle["recursos"][number];
+
+  interface OpcionCatalogoRecurso {
+    id: string;
+    etiqueta: string;
+    activo: boolean;
+    codigo?: string;
+    color?: string | null;
+    tipo_personal?: string | null;
+  }
+
+  interface CatalogosVisualesRecursos {
+    disenadores: OpcionCatalogoRecurso[];
+    tipos_recurso: OpcionCatalogoRecurso[];
+    estados_recurso: OpcionCatalogoRecurso[];
+  }
+
+  interface OpcionResponsableTI {
+    id: string;
+    etiqueta: string;
+    activo: boolean;
+  }
+
+  interface EstadoEstructura {
+    detalle: MonitoreoCursoDetalle | null;
+    permitirEdicion?: boolean;
+  }
+
+  // ===================================================
+  // 2. INICIALIZAR COMPONENTE
+  // ===================================================
+
+  function inicializarEstructura(raiz: HTMLElement): void {
+    if (raiz.dataset.inicializado === "true") {
+      return;
+    }
+
+    const listado = raiz.querySelector<HTMLElement>("[data-listado-unidades]");
+
+    const resumen = raiz.querySelector<HTMLElement>(
+      "[data-resumen-estructura]",
+    );
+
+    const estadoVacio = raiz.querySelector<HTMLElement>(
+      "[data-estructura-vacia]",
+    );
+
+    const botonNuevaUnidad = raiz.querySelector<HTMLButtonElement>(
+      "[data-nueva-unidad]",
+    );
+
+    const mostrarInactivos = raiz.querySelector<HTMLInputElement>(
+      "[data-mostrar-inactivos]",
+    );
+
+    if (
+      !listado ||
+      !resumen ||
+      !estadoVacio ||
+      !botonNuevaUnidad ||
+      !mostrarInactivos
+    ) {
+      return;
+    }
+
+    raiz.dataset.inicializado = "true";
+
+    let catalogosRecursos: CatalogosVisualesRecursos = {
+      disenadores: [],
+      tipos_recurso: [],
+      estados_recurso: [],
+    };
+
+    try {
+      const datos = JSON.parse(
+        raiz.dataset.catalogosRecursos ?? "{}",
+      ) as CatalogosVisualesRecursos;
+
+      if (
+        Array.isArray(datos.disenadores) &&
+        Array.isArray(datos.tipos_recurso) &&
+        Array.isArray(datos.estados_recurso)
+      ) {
+        catalogosRecursos = datos;
+      }
+    } catch (error) {
+      console.error(
+        "No fue posible recuperar los catálogos de recursos.",
+        error,
+      );
+    }
+
+    // =================================================
+    // RECUPERAR CATALOGO DE RESPONSABLES TI
+    // =================================================
+
+    let responsablesTI: OpcionResponsableTI[] = [];
+
+    try {
+      const datos = JSON.parse(raiz.dataset.responsablesTi ?? "[]");
+
+      if (Array.isArray(datos)) {
+        responsablesTI = datos.filter(
+          (registro) =>
+            registro !== null &&
+            typeof registro === "object" &&
+            typeof registro.id === "string" &&
+            typeof registro.etiqueta === "string" &&
+            typeof registro.activo === "boolean",
+        );
+      }
+    } catch (error) {
+      console.error(
+        "No fue posible recuperar el catálogo de responsables TI.",
+        error,
+      );
+    }
+
+    let detalleActual: MonitoreoCursoDetalle | null = null;
+
+    let permitirEdicion = false;
+
+    const unidadesAbiertas = new Set<string>();
+
+    // =================================================
+    // 3. UTILIDADES DOM
+    // =================================================
+
+    function crearElemento<K extends keyof HTMLElementTagNameMap>(
+      etiqueta: K,
+      clase = "",
+      texto = "",
+    ): HTMLElementTagNameMap[K] {
+      const elemento = document.createElement(etiqueta);
+
+      elemento.className = clase;
+
+      if (texto) {
+        elemento.textContent = texto;
+      }
+
+      return elemento;
+    }
+
+    function crearBoton(
+      texto: string,
+      accion: () => void,
+      habilitado = permitirEdicion,
+    ): HTMLButtonElement {
+      const boton = crearElemento(
+        "button",
+        "rounded-md border border-blue-200 " +
+          "bg-white px-3 py-1.5 text-xs " +
+          "font-medium text-blue-700 " +
+          "hover:bg-blue-50 disabled:opacity-40 " +
+          "disabled:cursor-not-allowed",
+        texto,
+      );
+
+      boton.type = "button";
+
+      boton.disabled = !habilitado;
+
+      boton.addEventListener("click", accion);
+
+      return boton;
+    }
+
+    function emitirAccion(accion: string, datos: object = {}): void {
+      if (!detalleActual || !permitirEdicion) {
+        return;
+      }
+
+      raiz.dispatchEvent(
+        new CustomEvent("monitoreo:estructura-accion", {
+          bubbles: true,
+          detail: {
+            accion,
+
+            monitoreo_curso_id: detalleActual.id,
+
+            curso_semestre_id: detalleActual.curso_semestre_id,
+
+            ...datos,
+          },
+        }),
+      );
+    }
+
+    // =================================================
+    // 4. ESTADOS DE SESION
+    // =================================================
+
+    function obtenerEstadoSesion(sesion: SesionDetalle): {
+      texto: string;
+      clase: string;
+    } {
+      if (!sesion.activo) {
+        return {
+          texto: "Inactiva",
+          clase: "bg-slate-100 text-slate-500",
+        };
+      }
+
+      if (sesion.tipo_sesion === "evaluacion") {
+        return {
+          texto: "Evaluación",
+          clase: "bg-violet-50 text-violet-700",
+        };
+      }
+
+      switch (sesion.avance?.estado_despliegue) {
+        case "finalizado":
+          return {
+            texto: "Finalizado",
+            clase: "bg-green-50 text-green-700",
+          };
+
+        case "en_despliegue":
+          return {
+            texto: "En despliegue",
+            clase: "bg-blue-50 text-blue-700",
+          };
+
+        default:
+          return {
+            texto: "Pendiente",
+            clase: "bg-amber-50 text-amber-700",
+          };
+      }
+    }
+
+    // =================================================
+    // VISUALIZACION DE RECURSOS ACADEMICOS
+    // =================================================
+
+    function obtenerEtiquetaRecurso(
+      registros: OpcionCatalogoRecurso[],
+      id: string | null,
+      etiquetaVacia = "Sin asignar",
+    ): string {
+      if (!id) {
+        return etiquetaVacia;
+      }
+
+      const registro = registros.find((elemento) => elemento.id === id);
+
+      if (!registro) {
+        return "Referencia no disponible";
+      }
+
+      return registro.activo
+        ? registro.etiqueta
+        : `${registro.etiqueta} (Inactivo)`;
+    }
+
+    // =================================================
+    // VALIDAR ENLACES
+    // =================================================
+
+    function obtenerEnlaceSeguro(enlace: string | null): string | null {
+      if (!enlace) {
+        return null;
+      }
+
+      try {
+        const url = new URL(enlace);
+
+        if (url.protocol !== "https:" && url.protocol !== "http:") {
+          return null;
+        }
+
+        return url.href;
+      } catch {
+        return null;
+      }
+    }
+
+    // =================================================
+    // FORMATEAR FECHA DE IMPLEMENTACION
+    // =================================================
+
+    function formatearFechaImplementacion(fecha: string | null): string {
+      if (!fecha) {
+        return "Sin implementar";
+      }
+
+      const valor = new Date(fecha);
+
+      if (Number.isNaN(valor.getTime())) {
+        return "Fecha no disponible";
+      }
+
+      return new Intl.DateTimeFormat("es-PE", {
+        dateStyle: "short",
+        timeStyle: "short",
+        timeZone: "America/Lima",
+      }).format(valor);
+    }
+
+    // =================================================
+    // CREAR CAMPO INFORMATIVO
+    // =================================================
+
+    function crearCampoRecurso(etiqueta: string, valor: string): HTMLElement {
+      const campo = crearElemento("div", "min-w-0");
+
+      campo.append(
+        crearElemento("p", "text-xs text-slate-500", etiqueta),
+
+        crearElemento(
+          "p",
+          "mt-1 break-words text-sm " + "font-medium text-slate-700",
+          valor,
+        ),
+      );
+
+      return campo;
+    }
+
+    // =================================================
+    // RENDERIZAR RECURSO INDIVIDUAL
+    // =================================================
+
+    function renderizarRecurso(
+      recurso: RecursoDetalle,
+      sesion: SesionDetalle,
+      unidad: UnidadDetalle,
+    ): HTMLElement {
+      const tarjeta = crearElemento(
+        "article",
+        "rounded-lg border border-slate-200 " + "bg-white p-4",
+      );
+
+      tarjeta.dataset.recursoId = recurso.id;
+
+      const tipo = obtenerEtiquetaRecurso(
+        catalogosRecursos.tipos_recurso,
+        recurso.tipo_recurso_id,
+        "Sin tipo",
+      );
+
+      const disenador = obtenerEtiquetaRecurso(
+        catalogosRecursos.disenadores,
+        recurso.disenador_id,
+      );
+
+      const estado = catalogosRecursos.estados_recurso.find(
+        (registro) => registro.id === recurso.estado_recurso_id,
+      );
+
+      const etiquetaEstado = obtenerEtiquetaRecurso(
+        catalogosRecursos.estados_recurso,
+        recurso.estado_recurso_id,
+        "Sin estado",
+      );
+
+      const implementado =
+        estado?.codigo === "implementado" ||
+        recurso.fecha_implementacion !== null;
+
+      // ENCABEZADO
+
+      const encabezado = crearElemento(
+        "div",
+        "flex flex-wrap items-start " + "justify-between gap-3",
+      );
+
+      const informacion = crearElemento("div", "min-w-0 flex-1");
+
+      informacion.append(
+        crearElemento(
+          "p",
+          "text-xs font-semibold uppercase " + "tracking-wide text-blue-600",
+          tipo,
+        ),
+
+        crearElemento(
+          "h6",
+          "mt-1 break-words text-sm " + "font-semibold text-slate-800",
+          recurso.nombre,
+        ),
+      );
+
+      const estados = crearElemento("div", "flex flex-wrap items-center gap-2");
+
+      const indicadorEstado = crearElemento(
+        "span",
+        "rounded-md border px-2 py-1 " + "text-xs font-medium",
+        etiquetaEstado,
+      );
+
+      const color =
+        estado?.color && /^#[0-9a-fA-F]{6}$/.test(estado.color)
+          ? estado.color
+          : "#64748b";
+
+      indicadorEstado.style.color = color;
+
+      indicadorEstado.style.borderColor = color;
+
+      estados.append(indicadorEstado);
+
+      if (!recurso.activo) {
+        estados.append(
+          crearElemento(
+            "span",
+            "rounded-md bg-slate-100 px-2 py-1 " +
+              "text-xs font-medium text-slate-500",
+            "Inactivo",
+          ),
+        );
+      }
+
+      encabezado.append(informacion, estados);
+
+      tarjeta.append(encabezado);
+
+      // INFORMACION DEL RECURSO
+
+      const datos = crearElemento(
+        "div",
+        "mt-3 grid grid-cols-1 gap-3 " +
+          "border-t border-slate-100 pt-3 " +
+          "sm:grid-cols-2 lg:grid-cols-4",
+      );
+
+      const condicionHorario =
+        recurso.fuera_horario === null
+          ? "Sin asignar"
+          : recurso.fuera_horario
+            ? "Fuera de horario"
+            : "Horario regular";
+
+      datos.append(
+        crearCampoRecurso("Diseñador", disenador),
+
+        crearCampoRecurso(
+          "Tipo de personal",
+          recurso.tipo_personal ?? "Sin asignar",
+        ),
+
+        crearCampoRecurso("Condición laboral", condicionHorario),
+
+        crearCampoRecurso(
+          "Fecha de implementación",
+          formatearFechaImplementacion(recurso.fecha_implementacion),
+        ),
+      );
+
+      tarjeta.append(datos);
+
+      // ACCIONES
+
+      const acciones = crearElemento(
+        "div",
+        "mt-4 flex flex-wrap items-center " + "justify-end gap-2",
+      );
+
+      const enlaceSeguro = obtenerEnlaceSeguro(recurso.enlace);
+
+      if (enlaceSeguro) {
+        const enlace = crearElemento(
+          "a",
+          "rounded-md border border-blue-200 " +
+            "px-3 py-1.5 text-xs font-medium " +
+            "text-blue-700 hover:bg-blue-50",
+          "Ver enlace",
+        );
+
+        enlace.href = enlaceSeguro;
+
+        enlace.target = "_blank";
+
+        enlace.rel = "noopener noreferrer";
+
+        acciones.append(enlace);
+      } else {
+        acciones.append(
+          crearElemento(
+            "span",
+            "mr-auto text-xs text-slate-400",
+            recurso.enlace ? "Enlace no válido" : "Sin enlace registrado",
+          ),
+        );
+      }
+
+      if (implementado) {
+        acciones.append(
+          crearElemento(
+            "span",
+            "rounded-md bg-green-50 px-3 py-1.5 " +
+              "text-xs font-medium text-green-700",
+            "Recurso protegido",
+          ),
+        );
+      } else {
+        // Las operaciones se habilitaran
+        // en los siguientes pasos.
+
+        acciones.append(
+          crearBoton(
+            "Editar recurso",
+
+            () =>
+              emitirAccion("editar_recurso", {
+                unidad,
+                sesion,
+                recurso,
+              }),
+
+            permitirEdicion &&
+              unidad.activo &&
+              sesion.activo &&
+              recurso.activo &&
+              !implementado,
+          ),
+
+          crearBoton(
+            recurso.activo ? "Desactivar" : "Reactivar",
+
+            () =>
+              emitirAccion("cambiar_vigencia_recurso", {
+                unidad,
+                sesion,
+                recurso,
+                activo: !recurso.activo,
+              }),
+
+            permitirEdicion && unidad.activo && sesion.activo && !implementado,
+          ),
+        );
+      }
+
+      // =================================================
+      // IMPLEMENTACION INDIVIDUAL DEL RECURSO
+      // =================================================
+
+      if (recurso.activo && !implementado && estado?.codigo === "aprobado") {
+        const puedeImplementar =
+          permitirEdicion &&
+          unidad.activo &&
+          sesion.activo &&
+          sesion.tipo_sesion === "recursos" &&
+          sesion.despliegue !== null &&
+          sesion.avance !== null &&
+          sesion.avance.activo &&
+          sesion.avance.responsable_ti_id !== null &&
+          sesion.despliegue.responsable_ti_id ===
+            sesion.avance.responsable_ti_id &&
+          sesion.avance.recursos_aprobados > 0;
+
+        acciones.append(
+          crearBoton(
+            "Implementar recurso",
+
+            () =>
+              emitirAccion("implementar_recurso", {
+                unidad,
+                sesion,
+                recurso,
+              }),
+
+            puedeImplementar,
+          ),
+        );
+      }
+
+      tarjeta.append(acciones);
+
+      return tarjeta;
+    }
+
+    // =================================================
+    // RENDERIZAR RECURSOS DE UNA SESION
+    // =================================================
+
+    function renderizarRecursosSesion(
+      sesion: SesionDetalle,
+      unidad: UnidadDetalle,
+    ): HTMLElement {
+      const contenedor = crearElemento(
+        "section",
+        "mt-4 space-y-3 border-t " + "border-slate-200 pt-4",
+      );
+
+      const recursos = [...sesion.recursos]
+        .filter((recurso) => mostrarInactivos!.checked || recurso.activo)
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+
+      const encabezado = crearElemento(
+        "div",
+        "flex flex-wrap items-center " + "justify-between gap-2",
+      );
+
+      encabezado.append(
+        crearElemento(
+          "h6",
+          "text-sm font-semibold text-slate-700",
+          `Recursos académicos (${recursos.length})`,
+        ),
+
+        crearBoton(
+          "+ Nuevo recurso",
+
+          () =>
+            emitirAccion("crear_recurso", {
+              unidad,
+              sesion,
+            }),
+
+          permitirEdicion &&
+            unidad.activo &&
+            sesion.activo &&
+            sesion.tipo_sesion === "recursos",
+        ),
+      );
+
+      contenedor.append(encabezado);
+
+      if (recursos.length === 0) {
+        contenedor.append(
+          crearElemento(
+            "p",
+            "rounded-lg border border-dashed " +
+              "border-slate-200 bg-white p-4 " +
+              "text-center text-sm text-slate-500",
+            "Sin recursos académicos disponibles.",
+          ),
+        );
+      } else {
+        for (const recurso of recursos) {
+          contenedor.append(renderizarRecurso(recurso, sesion, unidad));
+        }
+      }
+
+      return contenedor;
+    }
+
+    // =================================================
+    // DESPLIEGUE TI POR SESION
+    // =================================================
+
+    function obtenerNombreResponsableTI(responsableId: string | null): string {
+      if (!responsableId) {
+        return "Sin asignar";
+      }
+
+      const responsable = responsablesTI.find(
+        (registro) => registro.id === responsableId,
+      );
+
+      if (!responsable) {
+        return "Referencia histórica no disponible";
+      }
+
+      return responsable.activo
+        ? responsable.etiqueta
+        : `${responsable.etiqueta} (Inactivo)`;
+    }
+
+    // =================================================
+    // RENDERIZAR PANEL DE DESPLIEGUE TI
+    // =================================================
+
+    function renderizarDespliegueTI(
+      sesion: SesionDetalle,
+      unidad: UnidadDetalle,
+    ): HTMLElement {
+      const panel = crearElemento(
+        "section",
+        "mt-4 space-y-4 rounded-lg border " + "border-slate-200 bg-white p-4",
+      );
+
+      panel.dataset.despliegueSesionId = sesion.id;
+
+      const avance = sesion.avance;
+
+      const despliegue = sesion.despliegue;
+
+      const responsableId =
+        despliegue?.responsable_ti_id ?? avance?.responsable_ti_id ?? null;
+
+      const tieneTI = responsableId !== null;
+
+      const activos = avance?.recursos_activos ?? 0;
+
+      const aprobados = avance?.recursos_aprobados ?? 0;
+
+      const implementados = avance?.recursos_implementados ?? 0;
+
+      const pendientes = Math.max(0, activos - aprobados - implementados);
+
+      const porcentaje =
+        activos > 0
+          ? Math.min(100, Math.round((implementados / activos) * 100))
+          : 0;
+
+      // ENCABEZADO
+
+      const encabezado = crearElemento(
+        "div",
+        "flex flex-wrap items-center " + "justify-between gap-2",
+      );
+
+      encabezado.append(
+        crearElemento(
+          "h6",
+          "text-sm font-semibold text-slate-800",
+          "Despliegue TI",
+        ),
+      );
+
+      const estado = obtenerEstadoSesion(sesion);
+
+      encabezado.append(
+        crearElemento(
+          "span",
+          "rounded-md px-2 py-1 text-xs " + `font-medium ${estado.clase}`,
+          estado.texto,
+        ),
+      );
+
+      panel.append(encabezado);
+
+      // RESPONSABLE TI
+
+      const bloqueResponsable = crearElemento(
+        "div",
+        "flex flex-wrap items-center " + "justify-between gap-3",
+      );
+
+      const informacion = crearElemento("div", "min-w-0 flex-1");
+
+      informacion.append(
+        crearElemento("p", "text-xs text-slate-500", "Responsable TI"),
+
+        crearElemento(
+          "p",
+          "mt-1 break-words text-sm " + "font-semibold text-slate-800",
+          obtenerNombreResponsableTI(responsableId),
+        ),
+      );
+
+      if (despliegue?.fecha_asignacion) {
+        informacion.append(
+          crearElemento(
+            "p",
+            "mt-1 text-xs text-slate-500",
+            "Asignado: " +
+              formatearFechaImplementacion(despliegue.fecha_asignacion),
+          ),
+        );
+      }
+
+      bloqueResponsable.append(informacion);
+
+      if (!tieneTI) {
+        bloqueResponsable.append(
+          crearBoton(
+            "Asignar TI",
+
+            () =>
+              emitirAccion("asignar_ti", {
+                unidad,
+                sesion,
+              }),
+
+            permitirEdicion &&
+              unidad.activo &&
+              sesion.activo &&
+              sesion.tipo_sesion === "recursos" &&
+              avance !== null &&
+              avance.activo &&
+              aprobados > 0 &&
+              responsablesTI.some((registro) => registro.activo),
+          ),
+        );
+      } else {
+        bloqueResponsable.append(
+          crearElemento(
+            "span",
+            "rounded-md bg-blue-50 px-3 py-1.5 " +
+              "text-xs font-medium text-blue-700",
+            "Responsable asignado",
+          ),
+        );
+      }
+
+      panel.append(bloqueResponsable);
+
+      // INDICADORES DE DESPLIEGUE
+
+      if (!avance) {
+        panel.append(
+          crearElemento(
+            "p",
+            "rounded-md bg-amber-50 p-3 " + "text-xs text-amber-700",
+            "No se dispone de información " +
+              "actualizada del avance de esta sesión.",
+          ),
+        );
+
+        return panel;
+      }
+
+      const indicadores = crearElemento(
+        "div",
+        "grid grid-cols-2 gap-2 " +
+          "border-t border-slate-100 pt-3 " +
+          "sm:grid-cols-4",
+      );
+
+      const valores = [
+        {
+          etiqueta: "Recursos activos",
+          valor: activos,
+          clase: "text-slate-800",
+        },
+        {
+          etiqueta: "Aprobados",
+          valor: aprobados,
+          clase: "text-blue-700",
+        },
+        {
+          etiqueta: "Implementados",
+          valor: implementados,
+          clase: "text-green-700",
+        },
+        {
+          etiqueta: "Pendientes",
+          valor: pendientes,
+          clase: "text-amber-700",
+        },
+      ];
+
+      for (const indicador of valores) {
+        const tarjeta = crearElemento(
+          "div",
+          "rounded-md border border-slate-100 " + "bg-slate-50 p-3",
+        );
+
+        tarjeta.append(
+          crearElemento("p", "text-xs text-slate-500", indicador.etiqueta),
+
+          crearElemento(
+            "p",
+            "mt-1 text-xl font-semibold " + indicador.clase,
+            String(indicador.valor),
+          ),
+        );
+
+        indicadores.append(tarjeta);
+      }
+
+      panel.append(indicadores);
+
+      // BARRA DE AVANCE
+
+      const bloqueAvance = crearElemento("div", "space-y-2");
+
+      const tituloAvance = crearElemento(
+        "div",
+        "flex items-center justify-between gap-2",
+      );
+
+      tituloAvance.append(
+        crearElemento(
+          "p",
+          "text-xs font-medium text-slate-600",
+          "Avance de implementación",
+        ),
+
+        crearElemento(
+          "span",
+          "text-sm font-semibold text-slate-800",
+          `${porcentaje}%`,
+        ),
+      );
+
+      const barra = crearElemento(
+        "div",
+        "h-2 overflow-hidden rounded-full bg-slate-200",
+      );
+
+      barra.setAttribute("role", "progressbar");
+
+      barra.setAttribute("aria-label", "Avance de implementación");
+
+      barra.setAttribute("aria-valuemin", "0");
+
+      barra.setAttribute("aria-valuemax", "100");
+
+      barra.setAttribute("aria-valuenow", String(porcentaje));
+
+      const progreso = crearElemento("div", "h-full rounded-full bg-green-600");
+
+      progreso.style.width = `${porcentaje}%`;
+
+      barra.append(progreso);
+
+      bloqueAvance.append(
+        tituloAvance,
+        barra,
+
+        crearElemento(
+          "p",
+          "text-xs text-slate-500",
+          `${implementados} de ${activos} ` + "recursos implementados",
+        ),
+      );
+
+      panel.append(bloqueAvance);
+
+      // MENSAJES DE DISPONIBILIDAD
+
+      let mensaje = "";
+
+      if (!unidad.activo || !sesion.activo) {
+        mensaje = "La unidad o sesión se encuentra inactiva.";
+      } else if (activos === 0) {
+        mensaje = "Registre recursos académicos para iniciar el despliegue.";
+      } else if (implementados === activos) {
+        mensaje = "Todos los recursos activos están implementados.";
+      } else if (!tieneTI && aprobados === 0) {
+        mensaje =
+          "Debe existir al menos un recurso aprobado " +
+          "para asignar un responsable TI.";
+      } else if (!tieneTI) {
+        mensaje = "Asigne un responsable TI para iniciar la implementación.";
+      } else if (pendientes > 0) {
+        mensaje =
+          "Existen recursos pendientes de aprobación. " +
+          "La implementación completa aún no está disponible.";
+      } else {
+        mensaje = "La sesión dispone de recursos listos para implementar.";
+      }
+
+      panel.append(
+        crearElemento(
+          "p",
+          "rounded-md bg-slate-50 p-3 " + "text-xs text-slate-600",
+          mensaje,
+        ),
+      );
+
+      // ACCIONES DE IMPLEMENTACION
+
+      if (activos > 0 && implementados < activos) {
+        const acciones = crearElemento(
+          "div",
+          "flex flex-wrap justify-end gap-2",
+        );
+
+        const puedeImplementarSesion =
+          permitirEdicion &&
+          unidad.activo &&
+          sesion.activo &&
+          sesion.tipo_sesion === "recursos" &&
+          avance.activo &&
+          tieneTI &&
+          despliegue !== null &&
+          despliegue.responsable_ti_id === avance.responsable_ti_id &&
+          aprobados > 0 &&
+          pendientes === 0;
+
+        acciones.append(
+          crearBoton(
+            "Implementar sesión completa",
+
+            () =>
+              emitirAccion("implementar_sesion", {
+                unidad,
+                sesion,
+              }),
+
+            puedeImplementarSesion,
+          ),
+        );
+
+        panel.append(acciones);
+      }
+
+      return panel;
+    }
+
+    // =================================================
+    // 5. RENDERIZAR SESION
+    // =================================================
+
+    function renderizarSesion(
+      sesion: SesionDetalle,
+      unidad: UnidadDetalle,
+    ): HTMLElement {
+      const tarjeta = crearElemento(
+        "article",
+        "rounded-lg border border-slate-200 " + "bg-slate-50 p-4",
+      );
+
+      tarjeta.dataset.sesionId = sesion.id;
+
+      const encabezado = crearElemento(
+        "div",
+        "flex flex-wrap items-center " + "justify-between gap-2",
+      );
+
+      const titulo = crearElemento(
+        "h5",
+        "text-sm font-semibold text-slate-800",
+        `Sesión ${sesion.numero}` +
+          (sesion.nombre ? ` - ${sesion.nombre}` : ""),
+      );
+
+      const estado = obtenerEstadoSesion(sesion);
+
+      const etiquetaEstado = crearElemento(
+        "span",
+        "rounded-md px-2 py-1 text-xs " + `font-medium ${estado.clase}`,
+        estado.texto,
+      );
+
+      encabezado.append(titulo, etiquetaEstado);
+
+      tarjeta.append(encabezado);
+
+      let descripcion = "";
+
+      if (sesion.tipo_sesion === "evaluacion") {
+        descripcion =
+          "Sesión de evaluación. " + "No requiere recursos ni responsable TI.";
+      } else {
+        const recursos = sesion.avance?.recursos_activos ?? 0;
+
+        const aprobados = sesion.avance?.recursos_aprobados ?? 0;
+
+        const implementados = sesion.avance?.recursos_implementados ?? 0;
+
+        descripcion =
+          recursos > 0
+            ? `${recursos} recursos activos · ` +
+              `${aprobados} aprobados · ` +
+              `${implementados} implementados`
+            : "Sin recursos registrados.";
+      }
+
+      tarjeta.append(
+        crearElemento("p", "mt-2 text-xs text-slate-500", descripcion),
+      );
+
+      const acciones = crearElemento(
+        "div",
+        "mt-3 flex flex-wrap justify-end gap-2",
+      );
+
+      acciones.append(
+        crearBoton(
+          "Editar sesión",
+          () =>
+            emitirAccion("editar_sesion", {
+              unidad,
+              sesion,
+            }),
+          permitirEdicion && unidad.activo && sesion.activo,
+        ),
+
+        crearBoton(
+          sesion.activo ? "Desactivar" : "Reactivar",
+
+          () =>
+            emitirAccion("cambiar_vigencia_sesion", {
+              unidad,
+              sesion,
+              activo: !sesion.activo,
+            }),
+
+          permitirEdicion && unidad.activo,
+        ),
+      );
+
+      tarjeta.append(acciones);
+
+      // Mostrar despliegue TI y recursos solamente
+      // en sesiones destinadas a la produccion academica.
+
+      if (sesion.tipo_sesion === "recursos") {
+        tarjeta.append(
+          renderizarDespliegueTI(sesion, unidad),
+          renderizarRecursosSesion(sesion, unidad),
+        );
+      }
+
+      return tarjeta;
+    }
+
+    // =================================================
+    // 6. RENDERIZAR UNIDAD
+    // ===================================================
+
+    function renderizarUnidad(unidad: UnidadDetalle): HTMLElement {
+      const tarjeta = crearElemento(
+        "details",
+        "rounded-lg border border-slate-200 " + "bg-white",
+      );
+
+      tarjeta.dataset.unidadId = unidad.id;
+
+      tarjeta.open = unidadesAbiertas.has(unidad.id);
+
+      tarjeta.addEventListener("toggle", () => {
+        if (!tarjeta.isConnected) {
+          return;
+        }
+
+        if (tarjeta.open) {
+          unidadesAbiertas.add(unidad.id);
+        } else {
+          unidadesAbiertas.delete(unidad.id);
+        }
+      });
+
+      const sesiones = [...unidad.sesiones]
+        .filter((sesion) => mostrarInactivos!.checked || sesion.activo)
+        .sort((a, b) => a.numero - b.numero);
+
+      const encabezado = crearElemento(
+        "summary",
+        "cursor-pointer rounded-lg " +
+          "bg-slate-50 px-4 py-3 " +
+          "font-medium text-slate-800",
+      );
+
+      encabezado.append(
+        crearElemento(
+          "span",
+          "text-sm font-semibold",
+          `Unidad ${unidad.numero}` +
+            (unidad.nombre ? ` - ${unidad.nombre}` : ""),
+        ),
+      );
+
+      encabezado.append(
+        crearElemento(
+          "span",
+          "ml-3 text-xs font-normal text-slate-500",
+          `${sesiones.length} sesiones` + (unidad.activo ? "" : " · Inactiva"),
+        ),
+      );
+
+      tarjeta.append(encabezado);
+
+      const contenido = crearElemento(
+        "div",
+        "space-y-3 border-t border-slate-200 p-4",
+      );
+
+      const acciones = crearElemento("div", "flex flex-wrap justify-end gap-2");
+
+      acciones.append(
+        crearBoton(
+          "Editar unidad",
+          () => emitirAccion("editar_unidad", { unidad }),
+          permitirEdicion && unidad.activo,
+        ),
+
+        crearBoton(
+          unidad.activo ? "Desactivar" : "Reactivar",
+
+          () =>
+            emitirAccion("cambiar_vigencia_unidad", {
+              unidad,
+              activo: !unidad.activo,
+            }),
+        ),
+
+        crearBoton(
+          "+ Nueva sesión",
+          () => emitirAccion("crear_sesion", { unidad }),
+          permitirEdicion && unidad.activo,
+        ),
+      );
+
+      contenido.append(acciones);
+
+      if (sesiones.length === 0) {
+        contenido.append(
+          crearElemento(
+            "p",
+            "rounded-lg border border-dashed " +
+              "border-slate-200 p-4 text-center " +
+              "text-sm text-slate-500",
+            "Sin sesiones disponibles.",
+          ),
+        );
+      } else {
+        for (const sesion of sesiones) {
+          contenido.append(renderizarSesion(sesion, unidad));
+        }
+      }
+
+      tarjeta.append(contenido);
+
+      return tarjeta;
+    }
+
+    // =================================================
+    // 7. RENDERIZAR ESTRUCTURA COMPLETA
+    // =================================================
+
+    function renderizar(): void {
+      listado!.replaceChildren();
+
+      botonNuevaUnidad!.disabled = !detalleActual || !permitirEdicion;
+
+      const unidades = [...(detalleActual?.unidades ?? [])]
+        .filter((unidad) => mostrarInactivos!.checked || unidad.activo)
+        .sort((a, b) => a.numero - b.numero);
+
+      const totalSesiones = unidades.reduce(
+        (total, unidad) =>
+          total +
+          unidad.sesiones.filter(
+            (sesion) => mostrarInactivos!.checked || sesion.activo,
+          ).length,
+        0,
+      );
+
+      resumen!.textContent =
+        `${unidades.length} unidades · ` + `${totalSesiones} sesiones`;
+
+      estadoVacio!.classList.toggle("hidden", unidades.length > 0);
+
+      const fragmento = document.createDocumentFragment();
+
+      for (const unidad of unidades) {
+        fragmento.append(renderizarUnidad(unidad));
+      }
+
+      listado!.append(fragmento);
+    }
+
+    // =================================================
+    // 8. EVENTOS
+    // =================================================
+
+    botonNuevaUnidad.addEventListener("click", () =>
+      emitirAccion("crear_unidad"),
+    );
+
+    mostrarInactivos.addEventListener("change", renderizar);
+
+    raiz.addEventListener("monitoreo:estructura-actualizar", (evento) => {
+      const solicitud = evento as CustomEvent<EstadoEstructura>;
+
+      const nuevoDetalle = solicitud.detail?.detalle ?? null;
+
+      if (nuevoDetalle?.id !== detalleActual?.id) {
+        unidadesAbiertas.clear();
+
+        mostrarInactivos!.checked = false;
+
+        const primeraUnidad = nuevoDetalle?.unidades
+          .filter((unidad) => unidad.activo)
+          .sort((a, b) => a.numero - b.numero)[0];
+
+        if (primeraUnidad) {
+          unidadesAbiertas.add(primeraUnidad.id);
+        }
+      }
+
+      detalleActual = nuevoDetalle;
+
+      permitirEdicion = solicitud.detail?.permitirEdicion === true;
+
+      renderizar();
+    });
+
+    renderizar();
+  }
+
+  // ===================================================
+  // 9. INICIALIZACION
+  // ===================================================
+
+  function inicializarComponentes(): void {
+    document
+      .querySelectorAll<HTMLElement>("[data-estructura-academica]")
+      .forEach(inicializarEstructura);
+  }
+
+  inicializarComponentes();
+
+  document.addEventListener("astro:page-load", inicializarComponentes);
+</script>

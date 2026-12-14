@@ -1,0 +1,190 @@
+---
+// =====================================================
+// SIMRA - MONITOREO MATRICIAL
+// MODAL DE CONDICION LABORAL DEL DISENADOR
+// =====================================================
+---
+
+<dialog
+  id="modal-disenador-matricial"
+  aria-labelledby="matricial-disenador-titulo"
+  class="m-auto w-full max-w-lg rounded-xl
+         border border-slate-200 bg-white p-0
+         shadow-xl backdrop:bg-slate-900/50"
+>
+  <form id="formulario-disenador-matricial" class="space-y-4">
+    <!-- =========================================== -->
+    <!-- 1. ENCABEZADO                               -->
+    <!-- =========================================== -->
+
+    <div class="border-b border-slate-200 px-5 py-4">
+      <h2
+        id="matricial-disenador-titulo"
+        class="text-lg font-semibold text-slate-800"
+      >
+        Confirmar asignación de diseñador
+      </h2>
+
+      <p
+        id="matricial-disenador-descripcion"
+        class="mt-1 text-sm text-slate-500"
+      >
+        Confirme la condición laboral correspondiente.
+      </p>
+    </div>
+
+    <!-- =========================================== -->
+    <!-- 2. INFORMACION DEL RECURSO                  -->
+    <!-- =========================================== -->
+
+    <div class="space-y-4 px-5">
+      <div
+        class="space-y-3 rounded-lg border
+               border-slate-200 bg-slate-50 p-3"
+      >
+        <div>
+          <p class="text-xs text-slate-500">Curso</p>
+
+          <p
+            id="matricial-disenador-curso"
+            class="text-sm font-medium text-slate-800"
+          >
+            —
+          </p>
+        </div>
+
+        <div>
+          <p class="text-xs text-slate-500">Recurso</p>
+
+          <p
+            id="matricial-disenador-recurso"
+            class="text-sm font-medium text-slate-800"
+          >
+            —
+          </p>
+        </div>
+
+        <div>
+          <p class="text-xs text-slate-500">Diseñador</p>
+
+          <p
+            id="matricial-disenador-nombre"
+            class="text-sm font-medium text-slate-800"
+          >
+            —
+          </p>
+        </div>
+      </div>
+
+      <!-- ========================================= -->
+      <!-- 3. TIPO DE PERSONAL                       -->
+      <!-- ========================================= -->
+
+      <div id="matricial-disenador-condicion">
+        <p class="text-sm font-medium text-slate-700">Tipo de personal</p>
+
+        <p
+          id="matricial-disenador-tipo"
+          class="mt-1 rounded-md border
+                 border-slate-200 bg-slate-50
+                 px-3 py-2 text-sm text-slate-700"
+        >
+          —
+        </p>
+
+        <p class="mt-1 text-xs text-slate-500">
+          Información recuperada del catálogo oficial.
+        </p>
+      </div>
+
+      <!-- ========================================= -->
+      <!-- 4. TRABAJO FUERA DE HORARIO               -->
+      <!-- ========================================= -->
+
+      <fieldset id="matricial-disenador-horario" class="space-y-3" hidden>
+        <legend class="mb-2 text-sm font-medium text-slate-700">
+          ¿Trabajará fuera del horario laboral?
+        </legend>
+
+        <label
+          class="flex cursor-pointer items-center
+                 gap-3 rounded-lg border
+                 border-slate-200 p-3"
+        >
+          <input
+            type="radio"
+            name="matricial-fuera-horario"
+            value="false"
+            class="accent-blue-600"
+          />
+
+          <span class="text-sm text-slate-700">
+            No, dentro del horario laboral
+          </span>
+        </label>
+
+        <label
+          class="flex cursor-pointer items-center
+                 gap-3 rounded-lg border
+                 border-slate-200 p-3"
+        >
+          <input
+            type="radio"
+            name="matricial-fuera-horario"
+            value="true"
+            class="accent-blue-600"
+          />
+
+          <span class="text-sm text-slate-700">
+            Sí, fuera del horario laboral
+          </span>
+        </label>
+      </fieldset>
+
+      <!-- ========================================= -->
+      <!-- 5. MENSAJES                               -->
+      <!-- ========================================= -->
+
+      <p
+        id="matricial-disenador-aviso"
+        class="rounded-md border border-amber-200
+               bg-amber-50 p-3 text-sm text-amber-800"
+        role="status"
+        hidden
+      ></p>
+    </div>
+
+    <!-- =========================================== -->
+    <!-- 6. ACCIONES                                 -->
+    <!-- =========================================== -->
+
+    <div
+      class="flex justify-end gap-2 border-t
+             border-slate-200 px-5 py-4"
+    >
+      <button
+        id="matricial-disenador-cancelar"
+        type="button"
+        class="rounded-lg border border-slate-300
+               bg-white px-4 py-2 text-sm
+               font-medium text-slate-700
+               hover:bg-slate-100"
+      >
+        Cancelar
+      </button>
+
+      <button
+        id="matricial-disenador-confirmar"
+        type="submit"
+        class="rounded-lg bg-blue-600 px-4 py-2
+               text-sm font-medium text-white
+               hover:bg-blue-700
+               disabled:cursor-not-allowed
+               disabled:opacity-50"
+        disabled
+      >
+        Confirmar asignación
+      </button>
+    </div>
+  </form>
+</dialog>

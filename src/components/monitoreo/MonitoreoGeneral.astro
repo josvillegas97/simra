@@ -1,0 +1,975 @@
+---
+// =====================================================
+// SIMRA - MONITOREO ACADEMICO
+// ETAPA 31.4.5.2 - MONITOREO GENERAL
+// MIGRACION 051
+// =====================================================
+
+import type {
+  EmpresaRecurso,
+  DisenadorInstruccional,
+  EstadoMonitoreo,
+} from "../../types/monitoreo-catalogos";
+
+// =====================================================
+// 1. PROPIEDADES
+// =====================================================
+
+interface Props {
+  empresas: EmpresaRecurso[];
+  disenadoresInstruccionales: DisenadorInstruccional[];
+  estadosMDI: EstadoMonitoreo[];
+  id?: string;
+}
+
+const {
+  empresas,
+  disenadoresInstruccionales,
+  estadosMDI,
+  id = "monitoreo-general",
+} = Astro.props;
+
+// =====================================================
+// 2. PREPARAR CATALOGOS
+// =====================================================
+
+const catalogos = {
+  empresas: empresas.map((registro) => ({
+    id: registro.id,
+    etiqueta: `${registro.codigo} - ${registro.nombre}`,
+    activo: registro.activo,
+  })),
+
+  di: disenadoresInstruccionales.map((registro) => ({
+    id: registro.id,
+    etiqueta: `${registro.apellidos}, ${registro.nombres}`,
+    activo: registro.activo,
+  })),
+
+  estados_mdi: estadosMDI.map((registro) => ({
+    id: registro.id,
+    etiqueta: registro.nombre,
+    activo: registro.activo,
+    codigo: registro.codigo,
+    color: registro.color,
+    orden: registro.orden,
+  })),
+};
+
+const claseCampo =
+  "block w-full rounded-lg border border-gray-300 " +
+  "bg-white px-3 py-2 text-sm text-gray-700 " +
+  "focus:border-blue-500 focus:outline-none " +
+  "focus:ring-2 focus:ring-blue-100 " +
+  "disabled:cursor-not-allowed disabled:bg-gray-100";
+
+const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
+---
+
+<div id={id} data-monitoreo-general data-catalogos={JSON.stringify(catalogos)}>
+  <!-- =================================================
+       3. MODAL
+       ================================================= -->
+
+  <dialog
+    data-modal-monitoreo
+    aria-labelledby={`${id}-titulo`}
+    class="m-auto w-[calc(100%-2rem)] max-w-2xl
+           rounded-xl border border-slate-200 bg-white
+           p-0 shadow-xl backdrop:bg-black/50"
+  >
+    <!-- ENCABEZADO -->
+
+    <div
+      class="flex items-start justify-between gap-4
+             border-b border-slate-200 px-6 py-5"
+    >
+      <div>
+        <h2
+          id={`${id}-titulo`}
+          data-titulo-monitoreo
+          class="text-lg font-semibold text-slate-800"
+        >
+          Monitoreo académico
+        </h2>
+
+        <p data-nombre-curso class="mt-1 text-sm text-slate-500"></p>
+      </div>
+
+      <button
+        type="button"
+        data-cerrar-monitoreo
+        aria-label="Cerrar formulario"
+        class="rounded-lg p-2 text-slate-500
+               hover:bg-slate-100
+               disabled:cursor-not-allowed
+               disabled:opacity-50"
+      >
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- =================================================
+         4. FORMULARIO
+         ================================================= -->
+
+    <form data-formulario-monitoreo>
+      <div
+        class="max-h-[65vh] space-y-5
+               overflow-y-auto px-6 py-5"
+      >
+        <!-- MENSAJES GENERALES -->
+
+        <div
+          data-error-monitoreo
+          role="alert"
+          class="hidden rounded-lg border
+                 border-red-200 bg-red-50
+                 p-4 text-sm text-red-700"
+        ></div>
+
+        <div
+          data-aviso-monitoreo
+          role="status"
+          class="hidden rounded-lg border
+                 border-amber-200 bg-amber-50
+                 p-4 text-sm text-amber-800"
+        ></div>
+
+        <!-- EMPRESA -->
+
+        <div>
+          <label for={`${id}-empresa`} class={claseEtiqueta}>
+            Empresa responsable (EMP)
+          </label>
+
+          <select
+            id={`${id}-empresa`}
+            name="empresa_id"
+            data-campo-monitoreo="empresa_id"
+            class={claseCampo}
+            aria-describedby={`${id}-error-empresa`}
+          >
+            <option value="">Sin asignar</option>
+
+            {catalogos.empresas
+              .filter((registro) => registro.activo)
+              .map((registro) => (
+                <option value={registro.id}>{registro.etiqueta}</option>
+              ))}
+          </select>
+
+          <p
+            id={`${id}-error-empresa`}
+            data-error-campo="empresa_id"
+            class="mt-1 hidden text-xs text-red-600"
+          ></p>
+        </div>
+
+        <!-- DISENADOR INSTRUCCIONAL -->
+
+        <div>
+          <label for={`${id}-di`} class={claseEtiqueta}>
+            Diseñador instruccional (DI)
+          </label>
+
+          <select
+            id={`${id}-di`}
+            name="di_id"
+            data-campo-monitoreo="di_id"
+            class={claseCampo}
+            aria-describedby={`${id}-error-di`}
+          >
+            <option value="">Sin asignar</option>
+
+            {catalogos.di
+              .filter((registro) => registro.activo)
+              .map((registro) => (
+                <option value={registro.id}>{registro.etiqueta}</option>
+              ))}
+          </select>
+
+          <p
+            id={`${id}-error-di`}
+            data-error-campo="di_id"
+            class="mt-1 hidden text-xs text-red-600"
+          ></p>
+        </div>
+
+        <!-- ESTADO MDI -->
+
+        <div>
+          <label for={`${id}-mdi`} class={claseEtiqueta}>
+            Estado MDI
+          </label>
+
+          <select
+            id={`${id}-mdi`}
+            name="estado_mdi_id"
+            data-campo-monitoreo="estado_mdi_id"
+            class={claseCampo}
+            aria-describedby={`${id}-error-mdi`}
+          >
+            <option value="">Sin estado asignado</option>
+
+            {catalogos.estados_mdi
+              .filter((registro) => registro.activo)
+              .map((registro) => (
+                <option value={registro.id}>{registro.etiqueta}</option>
+              ))}
+          </select>
+
+          <p
+            id={`${id}-error-mdi`}
+            data-error-campo="estado_mdi_id"
+            class="mt-1 hidden text-xs text-red-600"
+          ></p>
+        </div>
+
+        <!-- OBSERVACIONES -->
+
+        <div>
+          <label for={`${id}-observaciones`} class={claseEtiqueta}>
+            Observaciones de monitoreo
+          </label>
+
+          <textarea
+            id={`${id}-observaciones`}
+            name="observacion_monitoreo"
+            data-campo-monitoreo="observacion_monitoreo"
+            rows="4"
+            class={`${claseCampo} resize-y`}
+            placeholder="Ingrese las observaciones del curso..."
+            aria-describedby={`${id}-error-observaciones`}
+          ></textarea>
+
+          <p
+            id={`${id}-error-observaciones`}
+            data-error-campo="observacion_monitoreo"
+            class="mt-1 hidden text-xs text-red-600"
+          ></p>
+        </div>
+
+        <p class="text-xs text-slate-500">
+          Las asignaciones son opcionales y pueden completarse posteriormente.
+        </p>
+      </div>
+
+      <!-- =================================================
+           5. ACCIONES
+           ================================================= -->
+
+      <div
+        class="flex flex-wrap items-center justify-end
+               gap-3 border-t border-slate-200
+               bg-slate-50 px-6 py-4"
+      >
+        <button
+          type="button"
+          data-recargar-monitoreo
+          class="hidden rounded-lg border border-amber-300
+                 bg-white px-4 py-2 text-sm font-medium
+                 text-amber-800 hover:bg-amber-50
+                 disabled:opacity-50"
+        >
+          Recargar información
+        </button>
+
+        <button
+          type="button"
+          data-cancelar-monitoreo
+          class="rounded-lg border border-slate-300
+                 bg-white px-4 py-2 text-sm font-medium
+                 text-slate-700 hover:bg-slate-100
+                 disabled:opacity-50"
+        >
+          Cancelar
+        </button>
+
+        <button
+          type="submit"
+          data-guardar-monitoreo
+          disabled
+          class="inline-flex items-center gap-2
+                 rounded-lg bg-blue-600 px-4 py-2
+                 text-sm font-medium text-white
+                 hover:bg-blue-700
+                 disabled:cursor-not-allowed
+                 disabled:opacity-50"
+        >
+          <span
+            data-spinner-monitoreo
+            class="hidden h-4 w-4 animate-spin
+                   rounded-full border-2
+                   border-white/40 border-t-white"
+            aria-hidden="true"
+          ></span>
+
+          <span data-texto-guardar>Guardar monitoreo</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+</div>
+
+<script>
+  // ===================================================
+  // 6. TIPOS DEL COMPONENTE
+  // ===================================================
+
+  interface OpcionCatalogo {
+    id: string;
+    etiqueta: string;
+    activo: boolean;
+  }
+
+  interface CatalogosGenerales {
+    empresas: OpcionCatalogo[];
+    di: OpcionCatalogo[];
+    estados_mdi: OpcionCatalogo[];
+  }
+
+  interface DatosFormulario {
+    empresa_id: string | null;
+    di_id: string | null;
+    estado_mdi_id: string | null;
+    observacion_monitoreo: string | null;
+  }
+
+  interface RegistroGeneral extends DatosFormulario {
+    id: string;
+    curso_semestre_id: string;
+    updated_at: string;
+  }
+
+  interface AperturaFormulario {
+    curso_semestre_id: string;
+    nombre_curso: string;
+    registro: RegistroGeneral | null;
+  }
+
+  interface EstadoFormulario {
+    guardando?: boolean;
+    bloquearGuardado?: boolean;
+    error?: string;
+    aviso?: string;
+    errores?: Record<string, string>;
+    permitirRecarga?: boolean;
+  }
+
+  // ===================================================
+  // 7. INICIALIZAR COMPONENTE
+  // ===================================================
+
+  function inicializarMonitoreoGeneral(raiz: HTMLElement): void {
+    if (raiz.dataset.inicializado === "true") {
+      return;
+    }
+
+    const modal = raiz.querySelector<HTMLDialogElement>(
+      "[data-modal-monitoreo]",
+    );
+
+    const formulario = raiz.querySelector<HTMLFormElement>(
+      "[data-formulario-monitoreo]",
+    );
+
+    const empresa = raiz.querySelector<HTMLSelectElement>(
+      '[data-campo-monitoreo="empresa_id"]',
+    );
+
+    const di = raiz.querySelector<HTMLSelectElement>(
+      '[data-campo-monitoreo="di_id"]',
+    );
+
+    const mdi = raiz.querySelector<HTMLSelectElement>(
+      '[data-campo-monitoreo="estado_mdi_id"]',
+    );
+
+    const observacion = raiz.querySelector<HTMLTextAreaElement>(
+      '[data-campo-monitoreo="observacion_monitoreo"]',
+    );
+
+    const botonGuardar = raiz.querySelector<HTMLButtonElement>(
+      "[data-guardar-monitoreo]",
+    );
+
+    const botonCancelar = raiz.querySelector<HTMLButtonElement>(
+      "[data-cancelar-monitoreo]",
+    );
+
+    const botonCerrar = raiz.querySelector<HTMLButtonElement>(
+      "[data-cerrar-monitoreo]",
+    );
+
+    const botonRecargar = raiz.querySelector<HTMLButtonElement>(
+      "[data-recargar-monitoreo]",
+    );
+
+    if (
+      !modal ||
+      !formulario ||
+      !empresa ||
+      !di ||
+      !mdi ||
+      !observacion ||
+      !botonGuardar ||
+      !botonCancelar ||
+      !botonCerrar ||
+      !botonRecargar
+    ) {
+      return;
+    }
+
+    let catalogos: CatalogosGenerales;
+
+    try {
+      catalogos = JSON.parse(
+        raiz.dataset.catalogos ?? "{}",
+      ) as CatalogosGenerales;
+
+      if (
+        !Array.isArray(catalogos.empresas) ||
+        !Array.isArray(catalogos.di) ||
+        !Array.isArray(catalogos.estados_mdi)
+      ) {
+        return;
+      }
+    } catch {
+      return;
+    }
+
+    raiz.dataset.inicializado = "true";
+
+    // =================================================
+    // 8. ESTADO INTERNO
+    // =================================================
+
+    let contexto: AperturaFormulario | null = null;
+
+    let guardando = false;
+
+    let bloqueado = false;
+
+    let recargaDisponible = false;
+
+    let focoAnterior: HTMLElement | null = null;
+
+    // =================================================
+    // 9. MENSAJES
+    // =================================================
+
+    function mostrarMensaje(selector: string, texto: string): void {
+      const elemento = raiz.querySelector<HTMLElement>(selector);
+
+      if (!elemento) {
+        return;
+      }
+
+      elemento.textContent = texto;
+
+      elemento.classList.toggle("hidden", !texto);
+    }
+
+    function limpiarErroresCampos(): void {
+      raiz
+        .querySelectorAll<HTMLElement>("[data-error-campo]")
+        .forEach((elemento) => {
+          elemento.textContent = "";
+          elemento.classList.add("hidden");
+        });
+
+      raiz
+        .querySelectorAll<HTMLElement>("[data-campo-monitoreo]")
+        .forEach((elemento) => {
+          elemento.removeAttribute("aria-invalid");
+        });
+    }
+
+    function mostrarErroresCampos(errores: Record<string, string>): void {
+      limpiarErroresCampos();
+
+      const campos = raiz.querySelectorAll<HTMLElement>(
+        "[data-campo-monitoreo]",
+      );
+
+      const mensajes = raiz.querySelectorAll<HTMLElement>("[data-error-campo]");
+
+      for (const campo of campos) {
+        const nombre = campo.dataset.campoMonitoreo ?? "";
+
+        if (!Object.prototype.hasOwnProperty.call(errores, nombre)) {
+          continue;
+        }
+
+        const texto = errores[nombre];
+
+        if (typeof texto !== "string" || !texto) {
+          continue;
+        }
+
+        campo.setAttribute("aria-invalid", "true");
+
+        for (const mensaje of mensajes) {
+          if (mensaje.dataset.errorCampo === nombre) {
+            mensaje.textContent = texto;
+
+            mensaje.classList.remove("hidden");
+          }
+        }
+      }
+    }
+
+    // =================================================
+    // 10. OPCIONES ACTIVAS E HISTORICAS
+    // =================================================
+
+    function cargarOpciones(
+      selector: HTMLSelectElement,
+      registros: OpcionCatalogo[],
+      valorActual: string | null,
+      etiquetaInicial: string,
+    ): void {
+      const fragmento = document.createDocumentFragment();
+
+      fragmento.append(new Option(etiquetaInicial, ""));
+
+      let encontrado = false;
+
+      for (const registro of registros) {
+        if (!registro.activo && registro.id !== valorActual) {
+          continue;
+        }
+
+        const etiqueta = registro.activo
+          ? registro.etiqueta
+          : `${registro.etiqueta} (Inactivo)`;
+
+        const opcion = new Option(etiqueta, registro.id);
+
+        fragmento.append(opcion);
+
+        if (registro.id === valorActual) {
+          encontrado = true;
+        }
+      }
+
+      // Conservar una referencia historica
+      // aunque no aparezca en el catalogo recibido.
+
+      if (valorActual && !encontrado) {
+        fragmento.append(
+          new Option("Referencia histórica no disponible", valorActual),
+        );
+      }
+
+      selector.replaceChildren(fragmento);
+
+      selector.value = valorActual ?? "";
+    }
+
+    // =================================================
+    // 11. ESTADO DE LOS CONTROLES
+    // ===================================================
+
+    function actualizarControles(): void {
+      empresa!.disabled = guardando || bloqueado;
+
+      di!.disabled = guardando || bloqueado;
+
+      mdi!.disabled = guardando || bloqueado;
+
+      observacion!.disabled = guardando || bloqueado;
+
+      botonGuardar!.disabled = guardando || bloqueado || contexto === null;
+
+      botonCancelar!.disabled = guardando;
+
+      botonCerrar!.disabled = guardando;
+
+      botonRecargar!.disabled = guardando;
+
+      botonRecargar!.classList.toggle("hidden", !recargaDisponible);
+
+      raiz
+        .querySelector<HTMLElement>("[data-spinner-monitoreo]")
+        ?.classList.toggle("hidden", !guardando);
+
+      formulario!.setAttribute("aria-busy", String(guardando));
+
+      const textoGuardar = raiz.querySelector<HTMLElement>(
+        "[data-texto-guardar]",
+      );
+
+      if (textoGuardar) {
+        textoGuardar.textContent = guardando
+          ? "Guardando..."
+          : contexto?.registro
+            ? "Guardar cambios"
+            : "Iniciar monitoreo";
+      }
+    }
+
+    // =================================================
+    // 12. ABRIR FORMULARIO
+    // =================================================
+
+    function abrirFormulario(datos: AperturaFormulario): void {
+      if (guardando || modal!.open || !datos?.curso_semestre_id) {
+        return;
+      }
+
+      if (
+        datos.registro &&
+        datos.registro.curso_semestre_id !== datos.curso_semestre_id
+      ) {
+        return;
+      }
+
+      contexto = {
+        curso_semestre_id: datos.curso_semestre_id,
+        nombre_curso: datos.nombre_curso,
+        registro: datos.registro ? { ...datos.registro } : null,
+      };
+
+      guardando = false;
+
+      bloqueado = false;
+
+      recargaDisponible = false;
+
+      const registro = contexto.registro;
+
+      limpiarErroresCampos();
+
+      mostrarMensaje("[data-error-monitoreo]", "");
+
+      mostrarMensaje("[data-aviso-monitoreo]", "");
+
+      cargarOpciones(
+        empresa!,
+        catalogos.empresas,
+        registro?.empresa_id ?? null,
+        "Sin asignar",
+      );
+
+      cargarOpciones(di!, catalogos.di, registro?.di_id ?? null, "Sin asignar");
+
+      cargarOpciones(
+        mdi!,
+        catalogos.estados_mdi,
+        registro?.estado_mdi_id ?? null,
+        "Sin estado asignado",
+      );
+
+      observacion!.value = registro?.observacion_monitoreo ?? "";
+
+      const titulo = raiz.querySelector<HTMLElement>("[data-titulo-monitoreo]");
+
+      if (titulo) {
+        titulo.textContent = registro
+          ? "Editar monitoreo académico"
+          : "Iniciar monitoreo académico";
+      }
+
+      const nombreCurso = raiz.querySelector<HTMLElement>(
+        "[data-nombre-curso]",
+      );
+
+      if (nombreCurso) {
+        nombreCurso.textContent = contexto.nombre_curso;
+      }
+
+      actualizarControles();
+
+      focoAnterior =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+
+      modal!.showModal();
+
+      empresa!.focus();
+    }
+
+    // =================================================
+    // 13. CERRAR FORMULARIO
+    // =================================================
+
+    function cerrarFormulario(): void {
+      if (guardando) {
+        return;
+      }
+
+      if (modal!.open) {
+        modal!.close();
+      }
+    }
+
+    modal.addEventListener("close", () => {
+      contexto = null;
+
+      guardando = false;
+
+      bloqueado = false;
+
+      recargaDisponible = false;
+
+      formulario.reset();
+
+      limpiarErroresCampos();
+
+      mostrarMensaje("[data-error-monitoreo]", "");
+
+      mostrarMensaje("[data-aviso-monitoreo]", "");
+
+      actualizarControles();
+
+      if (focoAnterior?.isConnected) {
+        focoAnterior.focus();
+      }
+
+      focoAnterior = null;
+    });
+
+    modal.addEventListener("cancel", (evento) => {
+      if (guardando) {
+        evento.preventDefault();
+      }
+    });
+
+    botonCancelar.addEventListener("click", cerrarFormulario);
+
+    botonCerrar.addEventListener("click", cerrarFormulario);
+
+    // =================================================
+    // 14. VALIDAR SELECCIONES
+    // =================================================
+
+    function seleccionPermitida(
+      registros: OpcionCatalogo[],
+      valor: string | null,
+      original: string | null,
+    ): boolean {
+      if (valor === null) {
+        return true;
+      }
+
+      // Permitir conservar una referencia historica.
+
+      if (valor === original) {
+        return true;
+      }
+
+      return registros.some(
+        (registro) => registro.id === valor && registro.activo,
+      );
+    }
+
+    // =================================================
+    // 15. SOLICITAR GUARDADO
+    // =================================================
+
+    formulario.addEventListener("submit", (evento) => {
+      evento.preventDefault();
+
+      if (!contexto || guardando || bloqueado) {
+        return;
+      }
+
+      limpiarErroresCampos();
+
+      mostrarMensaje("[data-error-monitoreo]", "");
+
+      const datos: DatosFormulario = {
+        empresa_id: empresa.value || null,
+        di_id: di.value || null,
+        estado_mdi_id: mdi.value || null,
+        observacion_monitoreo: observacion.value.trim() || null,
+      };
+
+      const original = contexto.registro;
+
+      const errores: Record<string, string> = {};
+
+      if (
+        !seleccionPermitida(
+          catalogos.empresas,
+          datos.empresa_id,
+          original?.empresa_id ?? null,
+        )
+      ) {
+        errores.empresa_id = "Seleccione una empresa activa.";
+      }
+
+      if (
+        !seleccionPermitida(catalogos.di, datos.di_id, original?.di_id ?? null)
+      ) {
+        errores.di_id = "Seleccione un diseñador instruccional activo.";
+      }
+
+      if (
+        !seleccionPermitida(
+          catalogos.estados_mdi,
+          datos.estado_mdi_id,
+          original?.estado_mdi_id ?? null,
+        )
+      ) {
+        errores.estado_mdi_id = "Seleccione un estado MDI activo.";
+      }
+
+      if (datos.observacion_monitoreo?.includes("\0")) {
+        errores.observacion_monitoreo =
+          "La observación contiene caracteres no permitidos.";
+      }
+
+      if (Object.keys(errores).length > 0) {
+        mostrarErroresCampos(errores);
+
+        mostrarMensaje(
+          "[data-error-monitoreo]",
+          "Revise los campos del formulario.",
+        );
+
+        return;
+      }
+
+      // El componente no ejecuta directamente la API.
+      // La pagina procesara la solicitud.
+
+      guardando = true;
+
+      actualizarControles();
+
+      const solicitud = new CustomEvent("monitoreo:general-guardar", {
+        bubbles: true,
+        cancelable: true,
+        detail: {
+          curso_semestre_id: contexto.curso_semestre_id,
+
+          registro: original ? { ...original } : null,
+
+          datos: { ...datos },
+        },
+      });
+
+      const atendida = !raiz.dispatchEvent(solicitud);
+
+      // La pagina debera llamar preventDefault()
+      // cuando atienda el evento de guardado.
+
+      if (!atendida) {
+        guardando = false;
+
+        actualizarControles();
+
+        mostrarMensaje(
+          "[data-aviso-monitoreo]",
+          "La operación de guardado todavía no está habilitada.",
+        );
+      }
+    });
+
+    // =================================================
+    // 16. RECARGAR INFORMACION
+    // =================================================
+
+    botonRecargar.addEventListener("click", () => {
+      if (!contexto || guardando || !recargaDisponible) {
+        return;
+      }
+
+      raiz.dispatchEvent(
+        new CustomEvent("monitoreo:general-recargar", {
+          bubbles: true,
+          detail: {
+            curso_semestre_id: contexto.curso_semestre_id,
+          },
+        }),
+      );
+    });
+
+    // =================================================
+    // 17. EVENTOS RECIBIDOS DESDE LA PAGINA
+    // =================================================
+
+    raiz.addEventListener("monitoreo:general-abrir", (evento) => {
+      const solicitud = evento as CustomEvent<AperturaFormulario>;
+
+      abrirFormulario(solicitud.detail);
+    });
+
+    raiz.addEventListener("monitoreo:general-estado", (evento) => {
+      if (!contexto || !modal!.open) {
+        return;
+      }
+
+      const solicitud = evento as CustomEvent<EstadoFormulario>;
+
+      const estado = solicitud.detail;
+
+      if (!estado) {
+        return;
+      }
+
+      if (typeof estado.guardando === "boolean") {
+        guardando = estado.guardando;
+      }
+
+      if (typeof estado.bloquearGuardado === "boolean") {
+        bloqueado = estado.bloquearGuardado;
+      }
+
+      if (typeof estado.permitirRecarga === "boolean") {
+        recargaDisponible = estado.permitirRecarga;
+      }
+
+      if (estado.error !== undefined) {
+        mostrarMensaje("[data-error-monitoreo]", estado.error);
+      }
+
+      if (estado.aviso !== undefined) {
+        mostrarMensaje("[data-aviso-monitoreo]", estado.aviso);
+      }
+
+      if (estado.errores !== undefined) {
+        mostrarErroresCampos(estado.errores);
+      }
+
+      actualizarControles();
+    });
+
+    raiz.addEventListener("monitoreo:general-cerrar", () => {
+      cerrarFormulario();
+    });
+
+    actualizarControles();
+  }
+
+  // ===================================================
+  // 18. INICIALIZACION
+  // ===================================================
+
+  function inicializarComponentes(): void {
+    document
+      .querySelectorAll<HTMLElement>("[data-monitoreo-general]")
+      .forEach(inicializarMonitoreoGeneral);
+  }
+
+  inicializarComponentes();
+
+  document.addEventListener("astro:page-load", inicializarComponentes);
+</script>

@@ -1,0 +1,3703 @@
+---
+// =====================================================
+// SIMRA - MONITOREO MATRICIAL
+// ETAPA 31.4.11
+// =====================================================
+
+import AdminLayout from "../../../layouts/AdminLayout.astro";
+import FiltrosMatriciales from "../../../components/monitoreo/FiltrosMatriciales.astro";
+import MatrizMonitoreo from "../../../components/monitoreo/MatrizMonitoreo.astro";
+import ControlesMatrizMonitoreo from "../../../components/monitoreo/ControlesMatrizMonitoreo.astro";
+import ResumenMatrizMonitoreo from "../../../components/monitoreo/ResumenMatrizMonitoreo.astro";
+import ModalDisenadorMatricial from "../../../components/monitoreo/ModalDisenadorMatricial.astro";
+import ModalBorradorMatricial from "../../../components/monitoreo/ModalBorradorMatricial.astro";
+import type { CatalogosFiltrosMonitoreo } from "../../../lib/monitoreo-filtros";
+import type { CatalogosRenderizadoMatricial } from "../../../types/monitoreo-matricial";
+
+// =====================================================
+// 1. PROTECCION DEL ENTORNO
+// =====================================================
+
+export const prerender = false;
+
+const monitoreoDisponible =
+  import.meta.env.DEV && import.meta.env.MODE === "test";
+
+if (!monitoreoDisponible) {
+  return new Response(
+    "Monitoreo Académico solo está disponible en SIMRA-TEST.",
+    {
+      status: 403,
+    },
+  );
+}
+
+Astro.response.headers.set("Cache-Control", "no-store");
+
+Astro.response.headers.set("X-Content-Type-Options", "nosniff");
+
+// =====================================================
+// 2. ESTADO INICIAL DE CATALOGOS
+// =====================================================
+
+let catalogos: CatalogosFiltrosMonitoreo = {
+  facultades: [],
+  escuelas: [],
+  semestres: [],
+  cursos: [],
+  cursosSemestre: [],
+};
+
+let catalogosMatriz: CatalogosRenderizadoMatricial = {
+  empresas: [],
+  tipos_recurso: [],
+  estados_mdi: [],
+  estados_recurso: [],
+
+  disenadores_instruccionales: [],
+  disenadores: [],
+  responsables_ti: [],
+
+  programas_curriculares: [],
+  planificaciones_base: [],
+  ciclos_lms: [],
+};
+
+let cargaCorrecta = false;
+
+let mensajeError = "";
+
+// =====================================================
+// 3. CARGAR CATALOGOS INSTITUCIONALES
+// =====================================================
+
+try {
+  const [servicioFiltros, servicioCatalogos] = await Promise.all([
+    import("../../../services/monitoreo-filtros.server"),
+
+    import("../../../services/monitoreo-catalogos.server"),
+  ]);
+
+  const [
+    catalogosInstitucionales,
+    catalogosAcademicos,
+    catalogosPersonal,
+    catalogosLMS,
+  ] = await Promise.all([
+    servicioFiltros.listarCatalogosFiltrosMonitoreo(),
+
+    servicioCatalogos.listarCatalogosAcademicosMonitoreo(false),
+
+    servicioCatalogos.listarCatalogosPersonalMonitoreo(false),
+
+    servicioCatalogos.listarCatalogosLMSMonitoreo(false),
+  ]);
+
+  catalogos = catalogosInstitucionales;
+
+  catalogosMatriz = {
+    ...catalogosAcademicos,
+
+    ...catalogosPersonal,
+
+    ...catalogosLMS,
+  };
+
+  cargaCorrecta = true;
+} catch (error) {
+  console.error("[SIMRA-TEST] Error al cargar filtros matriciales:", error);
+
+  mensajeError =
+    "No fue posible cargar los catálogos académicos. " +
+    "Actualice la página e inténtelo nuevamente.";
+
+  Astro.response.status = 503;
+}
+---
+
+<AdminLayout
+  titulo="Monitoreo matricial"
+  seccion="Monitoreo Académico"
+  descripcion="Seguimiento y gestión matricial de la producción académica, sesiones, recursos y despliegue LMS."
+>
+  <div
+    id="pagina-monitoreo-matricial"
+    data-catalogos-matriz={JSON.stringify(catalogosMatriz)}
+    class="min-w-0 space-y-4"
+  >
+    <!-- =========================================== -->
+    <!-- 1. FILTROS ACADEMICOS                       -->
+    <!-- =========================================== -->
+
+    {!cargaCorrecta && (
+      <section
+        role="alert"
+        class="rounded-xl border border-red-200
+             bg-red-50 p-4"
+      >
+        <h2 class="font-semibold text-red-800">Error de carga</h2>
+
+        <p class="mt-2 text-sm text-red-700">{mensajeError}</p>
+
+        <a
+          href="/monitoreo/matricial"
+          class="mt-3 inline-block rounded-lg
+               border border-red-200 bg-white
+               px-4 py-2 text-sm text-red-700"
+        >
+          Volver a intentar
+        </a>
+      </section>
+    )}
+
+    <section
+      id="contenedor-filtros-matricial"
+      class="rounded-xl border border-slate-200 bg-white p-4"
+    >
+      <FiltrosMatriciales catalogos={catalogos} cargaCorrecta={cargaCorrecta} />
+    </section>
+
+    <!-- =========================================== -->
+    <!-- 2. CONTROLES DE VISUALIZACION               -->
+    <!-- =========================================== -->
+
+    <section
+      id="contenedor-controles-matricial"
+      class="rounded-xl border border-slate-200 bg-white p-4"
+    >
+      <ControlesMatrizMonitoreo />
+    </section>
+
+    <!-- =========================================== -->
+    <!-- 3. NOTIFICACIONES                           -->
+    <!-- =========================================== -->
+
+    <div
+      id="notificacion-matricial"
+      role="status"
+      aria-live="polite"
+      class="hidden rounded-lg border p-3 text-sm"
+    ></div>
+
+    <!-- =========================================== -->
+    <!-- 4. MATRIZ DE MONITOREO                      -->
+    <!-- =========================================== -->
+
+    <section
+      id="contenedor-matriz-monitoreo"
+      class="min-w-0 rounded-xl border border-slate-200 bg-white"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 p-4">
+        <h2 class="text-base font-semibold text-slate-800">
+          Matriz de monitoreo académico
+        </h2>
+
+        <span id="cantidad-cursos-matricial" class="text-sm text-slate-500">
+          0 cursos
+        </span>
+
+        <span
+          id="matriz-contador-borradores"
+          role="status"
+          aria-live="polite"
+          hidden
+        ></span>
+      </div>
+
+      <div id="matriz-monitoreo" class="min-w-0 max-w-full">
+        <MatrizMonitoreo />
+      </div>
+    </section>
+
+    <!-- =========================================== -->
+    <!-- 5. RESUMEN DE MONITOREO                     -->
+    <!-- =========================================== -->
+
+    <section
+      id="contenedor-resumen-matricial"
+      class="rounded-xl border border-slate-200 bg-white p-4"
+    >
+      <ResumenMatrizMonitoreo />
+    </section>
+
+    <!-- =========================================== -->
+    <!-- 6. MODAL DE CONDICION LABORAL               -->
+    <!-- =========================================== -->
+
+    <ModalDisenadorMatricial />
+    <!-- =========================================== -->
+    <!-- 7. MODAL DE RESOLUCION DE BORRADORES         -->
+    <!-- =========================================== -->
+
+    <ModalBorradorMatricial />
+  </div>
+</AdminLayout>
+
+<script>
+  // ===================================================
+  // SIMRA - CONTROLADOR DEL MONITOREO MATRICIAL
+  // ===================================================
+
+  import type {
+    CatalogosFiltrosMonitoreo,
+    CampoFiltroAcademico,
+    OpcionFiltroMonitoreo,
+  } from "../../../lib/monitoreo-filtros";
+
+  import type {
+    ResultadoConsultaMatricial,
+    CatalogosRenderizadoMatricial,
+    EstructuraVisualMatricial,
+    ConfiguracionVisualMatricial,
+  } from "../../../types/monitoreo-matricial";
+
+  import {
+    crearFiltrosAcademicosVacios,
+    actualizarFiltroAcademico,
+    obtenerOpcionesFiltrosMonitoreo,
+  } from "../../../lib/monitoreo-filtros";
+
+  import { consultarMonitoreoMatricial } from "../../../lib/monitoreo-api";
+
+  import { inicializarActualizacionMonitoreo } from "../../../lib/monitoreo-sincronizacion";
+
+  import {
+    construirEstructuraVisualMatricial,
+    crearConfiguracionVisualMatricial,
+  } from "../../../lib/monitoreo-matricial";
+
+  import { renderizarMatrizMonitoreo } from "../../../lib/monitoreo-matricial-render";
+
+  import {
+    generarExcelMonitoreoMatricial,
+    descargarExcelMonitoreoMatricial,
+  } from "../../../lib/exportar-monitoreo-matricial";
+
+  import { inicializarEdicionMatricial } from "../../../lib/monitoreo-matricial-edicion";
+
+  import { restaurarControlMatricial } from "../../../lib/monitoreo-matricial-controles";
+
+  import { inicializarVisualizacionMatricial } from "../../../lib/monitoreo-matricial-visualizacion";
+
+  import type {
+    ControladorVisualizacionMatricial,
+    TipoCambioVisualizacionMatricial,
+  } from "../../../lib/monitoreo-matricial-visualizacion";
+
+  import { inicializarColumnasMatriciales } from "../../../lib/monitoreo-matricial-redimension";
+
+  import {
+    establecerAnchoIndividualMatricial,
+    restablecerAnchoIndividualMatricial,
+    restaurarTodasColumnasMatriciales,
+  } from "../../../lib/monitoreo-matricial-columnas";
+
+  import {
+    leerPreferenciasVisualesMatriciales,
+    guardarPreferenciasVisualesMatriciales,
+    eliminarPreferenciasVisualesMatriciales,
+    adaptarPreferenciasVisualesMatriciales,
+    combinarPreferenciasVisualesMatriciales,
+  } from "../../../lib/monitoreo-matricial-preferencias";
+
+  import { calcularIndicadoresMatriciales } from "../../../lib/monitoreo-matricial-indicadores";
+
+  import type {
+    CambioCeldaMatricial,
+    ControlEditableMatricial,
+  } from "../../../lib/monitoreo-matricial-controles";
+
+  import {
+    guardarCursoMatricial,
+    aplicarGuardadoCursoMatricial,
+    esCampoCursoMatricial,
+    guardarTipoRecursoMatricial,
+    guardarDisenadorMatricial,
+    guardarCondicionLaboralMatricial,
+    esCampoRecursoMatricial,
+    guardarResponsableTIMatricial,
+    esCampoDespliegueMatricial,
+    guardarEstadoProduccionMatricial,
+    implementarRecursoMatricial,
+    guardarLMSMatricial,
+    aplicarGuardadoLMSMatricial,
+    esCampoLMSMatricial,
+    validarCatalogoLMSMatricial,
+    clasificarErrorGuardadoMatricial,
+    bloquearControlesGuardadoMatricial,
+  } from "../../../lib/monitoreo-matricial-guardado";
+
+  import { solicitarCondicionDisenadorMatricial } from "../../../lib/monitoreo-matricial-disenador";
+
+  import {
+    crearAdministradorBorradoresMatriciales,
+    esCampoObservacionMatricial,
+    evaluarEstadoBorradorMatricial,
+  } from "../../../lib/monitoreo-matricial-borradores";
+
+  import type {
+    IdentidadBorradorMatricial,
+    EstadoBorradorMatricial,
+  } from "../../../lib/monitoreo-matricial-borradores";
+  import type { CondicionAsignacionMatricial } from "../../../lib/monitoreo-matricial-guardado";
+
+  // ===================================================
+  // 1. INICIALIZAR PAGINA
+  // ===================================================
+
+  function inicializarPaginaMatricial(): void {
+    const raiz = document.querySelector<HTMLElement>(
+      "#pagina-monitoreo-matricial",
+    );
+
+    if (!raiz || raiz.dataset.inicializado === "true") {
+      return;
+    }
+
+    raiz.dataset.inicializado = "true";
+
+    const contenedorFiltros = raiz.querySelector<HTMLElement>(
+      "#filtros-matriciales",
+    );
+
+    if (!contenedorFiltros || contenedorFiltros.dataset.disponible !== "true") {
+      return;
+    }
+
+    // ===============================================
+    // 2. RECUPERAR CONTROLES
+    // ===============================================
+
+    const formulario = raiz.querySelector<HTMLFormElement>(
+      "#formulario-filtros-matricial",
+    );
+
+    const botonConsultar = raiz.querySelector<HTMLButtonElement>(
+      "#matricial-consultar",
+    );
+
+    const botonLimpiar = raiz.querySelector<HTMLButtonElement>(
+      "#matricial-limpiar-filtros",
+    );
+
+    const cantidadDisponibles = raiz.querySelector<HTMLElement>(
+      "#matricial-cursos-disponibles",
+    );
+
+    const cantidadCursos = raiz.querySelector<HTMLElement>(
+      "#cantidad-cursos-matricial",
+    );
+
+    const notificacion = raiz.querySelector<HTMLElement>(
+      "#notificacion-matricial",
+    );
+
+    const contenedorMatriz =
+      raiz.querySelector<HTMLElement>("#matriz-monitoreo");
+
+    const componenteMatriz = raiz.querySelector<HTMLElement>(
+      "#componente-matriz-monitoreo",
+    );
+
+    const paginacion = raiz.querySelector<HTMLElement>("#matriz-paginacion");
+
+    const informacionPagina = raiz.querySelector<HTMLElement>(
+      "#matriz-informacion-pagina",
+    );
+
+    const botonPrimera = raiz.querySelector<HTMLButtonElement>(
+      "#matriz-pagina-primera",
+    );
+
+    const botonAnterior = raiz.querySelector<HTMLButtonElement>(
+      "#matriz-pagina-anterior",
+    );
+
+    const botonSiguiente = raiz.querySelector<HTMLButtonElement>(
+      "#matriz-pagina-siguiente",
+    );
+
+    const botonUltima = raiz.querySelector<HTMLButtonElement>(
+      "#matriz-pagina-ultima",
+    );
+
+    const contenedorScroll = raiz.querySelector<HTMLElement>(
+      "#matriz-contenedor-scroll",
+    );
+
+    const botonRestaurarColumnas = raiz.querySelector<HTMLButtonElement>(
+      "#matricial-restaurar-columnas",
+    );
+
+    const botonExportarExcel = raiz.querySelector<HTMLButtonElement>(
+      "#matriz-exportar-excel",
+    );
+
+    if (
+      !formulario ||
+      !botonConsultar ||
+      !botonLimpiar ||
+      !cantidadDisponibles ||
+      !cantidadCursos ||
+      !notificacion ||
+      !contenedorMatriz ||
+      !componenteMatriz ||
+      !paginacion ||
+      !informacionPagina ||
+      !botonPrimera ||
+      !botonAnterior ||
+      !botonSiguiente ||
+      !botonUltima ||
+      !contenedorScroll
+    ) {
+      return;
+    }
+
+    // ===============================================
+    // 3. RECUPERAR CATALOGOS
+    // ===============================================
+
+    let catalogos: CatalogosFiltrosMonitoreo;
+
+    let catalogosMatriz: CatalogosRenderizadoMatricial;
+
+    try {
+      catalogos = JSON.parse(
+        contenedorFiltros.dataset.catalogos ?? "{}",
+      ) as CatalogosFiltrosMonitoreo;
+
+      catalogosMatriz = JSON.parse(
+        raiz.dataset.catalogosMatriz ?? "{}",
+      ) as CatalogosRenderizadoMatricial;
+    } catch {
+      notificacion.textContent = "No fue posible recuperar los catálogos.";
+
+      notificacion.classList.remove("hidden");
+
+      return;
+    }
+
+    // ===============================================
+    // 4. ESTADO DEL MONITOREO MATRICIAL
+    // ===============================================
+
+    let filtros = crearFiltrosAcademicosVacios();
+
+    let controladorConsulta: AbortController | null = null;
+
+    let controladorExportacion: AbortController | null = null;
+
+    let consultando = false;
+
+    let guardandoMatricial = false;
+
+    // Indica que la matriz requiere recuperar
+    // información oficial antes de permitir nuevas escrituras.
+
+    let requiereRecuperacionMatricial = false;
+
+    // Proteccion adicional cuando el servidor
+    // rechaza una operacion por falta de permisos.
+
+    let escrituraDenegadaMatricial = false;
+
+    // Administrador de observaciones pendientes.
+    // Los borradores permanecen en memoria durante
+    // la ejecucion de la pagina matricial.
+
+    const administradorBorradoresMatriciales =
+      crearAdministradorBorradoresMatriciales();
+
+    // Controles bloqueados preventivamente durante
+    // la recuperación de información oficial.
+
+    const controlesBloqueadosRecuperacion = new Map<
+      HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement,
+      boolean
+    >();
+
+    let resultadoActual: ResultadoConsultaMatricial | null = null;
+
+    let estructuraActual: EstructuraVisualMatricial | null = null;
+
+    let configuracionVisual: ConfiguracionVisualMatricial | null = null;
+
+    let preferenciasVisuales: ConfiguracionVisualMatricial | null =
+      leerPreferenciasVisualesMatriciales();
+
+    let controladorVisualizacion: ControladorVisualizacionMatricial | null =
+      null;
+
+    const campos: CampoFiltroAcademico[] = [
+      "semestre_id",
+      "facultad_id",
+      "escuela_id",
+      "curso_semestre_id",
+    ];
+
+    // ===============================================
+    // 5. FUNCIONES AUXILIARES
+    // ===============================================
+
+    // ===================================================
+    // 5.1. CONTROLAR BOTON DE EXPORTACION
+    // ===================================================
+
+    function actualizarBotonExportacionMatricial(): void {
+      if (!botonExportarExcel) {
+        return;
+      }
+
+      botonExportarExcel.disabled = Boolean(
+        !resultadoActual ||
+        !configuracionVisual ||
+        !filtros.semestre_id ||
+        (resultadoActual?.total_cursos_filtrados ?? 0) === 0 ||
+        consultando ||
+        guardandoMatricial ||
+        requiereRecuperacionMatricial ||
+        escrituraDenegadaMatricial ||
+        controladorExportacion,
+      );
+
+      botonExportarExcel.textContent = controladorExportacion
+        ? "Exportando..."
+        : "Exportar Excel";
+    }
+
+    // ===================================================
+    // 5.2. CANCELAR EXPORTACION
+    // ===================================================
+
+    function cancelarExportacionMatricial(): void {
+      controladorExportacion?.abort();
+    }
+
+    // ===================================================
+    // 5.3. EXPORTAR MONITOREO MATRICIAL
+    // ===================================================
+
+    async function exportarMonitoreoMatricial(): Promise<void> {
+      if (
+        !botonExportarExcel ||
+        botonExportarExcel.disabled ||
+        !resultadoActual ||
+        !configuracionVisual ||
+        !filtros.semestre_id ||
+        consultando ||
+        guardandoMatricial ||
+        controladorExportacion
+      ) {
+        return;
+      }
+
+      // Conservar los filtros actuales.
+
+      const filtrosExportacion = {
+        ...filtros,
+      };
+
+      // Conservar la configuracion visual actual.
+
+      const configuracionExportacion: ConfiguracionVisualMatricial = {
+        ...configuracionVisual,
+
+        unidades_visibles: [...configuracionVisual.unidades_visibles],
+
+        sesiones_visibles: [...configuracionVisual.sesiones_visibles],
+
+        columnas_ocultas: [...configuracionVisual.columnas_ocultas],
+
+        anchos_individuales: {
+          ...configuracionVisual.anchos_individuales,
+        },
+      };
+
+      const controlador = new AbortController();
+
+      controladorExportacion = controlador;
+
+      actualizarBotonExportacionMatricial();
+
+      mostrarNotificacion(
+        "Preparando la exportación del monitoreo académico...",
+        "info",
+      );
+
+      function exportacionVigente(): boolean {
+        return Boolean(
+          raiz?.isConnected &&
+          !controlador.signal.aborted &&
+          controladorExportacion === controlador &&
+          !consultando &&
+          !guardandoMatricial &&
+          !requiereRecuperacionMatricial &&
+          !escrituraDenegadaMatricial &&
+          JSON.stringify(filtros) === JSON.stringify(filtrosExportacion) &&
+          JSON.stringify(configuracionVisual) ===
+            JSON.stringify(configuracionExportacion),
+        );
+      }
+
+      try {
+        const resultado = await generarExcelMonitoreoMatricial(
+          filtrosExportacion,
+
+          configuracionExportacion,
+
+          catalogosMatriz,
+
+          controlador.signal,
+        );
+
+        if (!exportacionVigente()) {
+          return;
+        }
+
+        const semestre = catalogos.semestres.find(
+          (registro) => registro.id === filtrosExportacion.semestre_id,
+        );
+
+        const codigoSemestre = (semestre?.codigo ?? "semestre").replace(
+          /[^A-Za-z0-9._-]/g,
+          "_",
+        );
+
+        const fecha = new Intl.DateTimeFormat("sv-SE", {
+          timeZone: "America/Lima",
+
+          year: "numeric",
+
+          month: "2-digit",
+
+          day: "2-digit",
+        }).format(new Date());
+
+        const nombre = `SIMRA_Monitoreo_${codigoSemestre}_${fecha}.xlsx`;
+
+        descargarExcelMonitoreoMatricial(
+          resultado.archivo,
+
+          nombre,
+        );
+
+        mostrarNotificacion(
+          `${resultado.totalCursos} cursos exportados correctamente.`,
+          "exito",
+        );
+      } catch (error) {
+        if (
+          controlador.signal.aborted ||
+          controladorExportacion !== controlador
+        ) {
+          return;
+        }
+
+        mostrarNotificacion(
+          error instanceof Error
+            ? error.message
+            : "No fue posible generar el archivo Excel.",
+          "error",
+        );
+      } finally {
+        if (controladorExportacion === controlador) {
+          controladorExportacion = null;
+
+          actualizarBotonExportacionMatricial();
+        }
+      }
+    }
+
+    function obtenerSelector(
+      campo: CampoFiltroAcademico,
+    ): HTMLSelectElement | null {
+      return (
+        formulario?.querySelector<HTMLSelectElement>(`[name="${campo}"]`) ??
+        null
+      );
+    }
+
+    function cargarOpciones(
+      campo: CampoFiltroAcademico,
+      opciones: OpcionFiltroMonitoreo[],
+      textoInicial: string,
+    ): void {
+      const selector = obtenerSelector(campo);
+
+      if (!selector) {
+        return;
+      }
+
+      selector.replaceChildren(new Option(textoInicial, ""));
+
+      for (const opcion of opciones) {
+        selector.add(new Option(opcion.etiqueta, opcion.id));
+      }
+
+      selector.value = filtros[campo];
+    }
+
+    // ===============================================
+    // 6. MOSTRAR NOTIFICACIONES
+    // ===============================================
+
+    function mostrarNotificacion(
+      mensaje: string,
+      tipo: "error" | "exito" | "info",
+    ): void {
+      if (!notificacion) {
+        return;
+      }
+
+      notificacion.textContent = mensaje;
+
+      notificacion.className = "rounded-lg border p-3 text-sm";
+
+      if (!mensaje) {
+        notificacion.classList.add("hidden");
+
+        return;
+      }
+
+      if (tipo === "error") {
+        notificacion.classList.add(
+          "border-red-200",
+          "bg-red-50",
+          "text-red-700",
+        );
+      } else if (tipo === "exito") {
+        notificacion.classList.add(
+          "border-green-200",
+          "bg-green-50",
+          "text-green-700",
+        );
+      } else {
+        notificacion.classList.add(
+          "border-blue-200",
+          "bg-blue-50",
+          "text-blue-700",
+        );
+      }
+    }
+
+    // ===============================================
+    // 6.1. ESTADO DE GUARDADO MATRICIAL
+    // ===============================================
+
+    function mostrarEstadoGuardadoMatricial(
+      mensaje: string,
+
+      estado: "normal" | "guardando" | "guardado" | "error" = "normal",
+    ): void {
+      const elemento = componenteMatriz?.querySelector<HTMLElement>(
+        "#matriz-estado-guardado",
+      );
+
+      if (!elemento) {
+        return;
+      }
+
+      elemento.textContent = mensaje;
+
+      elemento.dataset.estado = estado;
+    }
+
+    // ===============================================
+    // 6.2. BLOQUEO PREVENTIVO DE RECUPERACION
+    // ===============================================
+
+    function aplicarBloqueoRecuperacionMatricial(): void {
+      if (
+        !componenteMatriz ||
+        (!requiereRecuperacionMatricial && !escrituraDenegadaMatricial)
+      ) {
+        return;
+      }
+
+      // Eliminar referencias a controles que ya
+      // no pertenecen a la matriz renderizada.
+
+      for (const control of controlesBloqueadosRecuperacion.keys()) {
+        if (!control.isConnected) {
+          controlesBloqueadosRecuperacion.delete(control);
+        }
+      }
+
+      const controles = componenteMatriz.querySelectorAll<
+        HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement
+      >(
+        'select[data-matriz-editable="true"], ' +
+          'textarea[data-matriz-editable="true"], ' +
+          'button[data-editar-horario="true"]',
+      );
+
+      for (const control of controles) {
+        if (!controlesBloqueadosRecuperacion.has(control)) {
+          controlesBloqueadosRecuperacion.set(
+            control,
+
+            control.disabled,
+          );
+        }
+
+        control.disabled = true;
+      }
+
+      componenteMatriz.dataset.requiereRecuperacion = "true";
+    }
+
+    // ===============================================
+    // 6.3. RETIRAR BLOQUEO PREVENTIVO
+    // ===============================================
+
+    function retirarBloqueoRecuperacionMatricial(): void {
+      for (const [control, deshabilitado] of controlesBloqueadosRecuperacion) {
+        if (control.isConnected) {
+          control.disabled = deshabilitado;
+        }
+      }
+
+      controlesBloqueadosRecuperacion.clear();
+
+      if (componenteMatriz) {
+        componenteMatriz.dataset.requiereRecuperacion = "false";
+      }
+    }
+
+    // ===============================================
+    // 6.4. ESTABLECER ESTADO DE RECUPERACION
+    // ===============================================
+
+    function establecerRecuperacionMatricial(
+      requiereRecuperacion: boolean,
+    ): void {
+      requiereRecuperacionMatricial = requiereRecuperacion;
+
+      if (requiereRecuperacionMatricial || escrituraDenegadaMatricial) {
+        aplicarBloqueoRecuperacionMatricial();
+      } else {
+        retirarBloqueoRecuperacionMatricial();
+      }
+    }
+
+    // ===============================================
+    // 6.5. VALIDAR CAMBIOS DE CONTEXTO ACADEMICO
+    // ===============================================
+
+    // ===============================================
+    // 6.5. VALIDAR CAMBIOS DE CONTEXTO ACADEMICO
+    // ===============================================
+
+    function puedeCambiarContextoMatricial(): boolean {
+      if (guardandoMatricial || requiereRecuperacionMatricial) {
+        return false;
+      }
+
+      if (administradorBorradoresMatriciales.tienePendientes()) {
+        mostrarEstadoGuardadoMatricial(
+          "Existen observaciones pendientes. " +
+            "Guárdelas o cancélelas antes de cambiar la consulta.",
+          "error",
+        );
+
+        return false;
+      }
+
+      return true;
+    }
+
+    // ===============================================
+    // 6.6. IDENTIFICAR OBSERVACION MATRICIAL
+    // ===============================================
+
+    function obtenerIdentidadObservacionMatricial(
+      control: HTMLTextAreaElement,
+    ): IdentidadBorradorMatricial | null {
+      if (control.dataset.entidad !== "lms") {
+        return null;
+      }
+
+      const campo = control.dataset.campo;
+
+      const cursoSemestreId = control.dataset.cursoSemestreId;
+
+      if (!campo || !cursoSemestreId || !esCampoObservacionMatricial(campo)) {
+        return null;
+      }
+
+      return {
+        curso_semestre_id: cursoSemestreId,
+
+        campo,
+      };
+    }
+
+    // ===============================================
+    // 6.7. REGISTRAR BORRADOR DE OBSERVACION
+    // ===============================================
+
+    function registrarBorradorObservacionMatricial(
+      control: HTMLTextAreaElement,
+    ): void {
+      const identidad = obtenerIdentidadObservacionMatricial(control);
+
+      if (!identidad) {
+        return;
+      }
+
+      const borrador = administradorBorradoresMatriciales.registrar({
+        ...identidad,
+
+        registro_id: control.dataset.registroId || null,
+
+        updated_at: control.dataset.updatedAt || null,
+
+        valor_original: control.dataset.valorOriginal || null,
+
+        valor_borrador: control.value,
+      });
+
+      // Identificar visualmente el estado del control.
+
+      if (borrador) {
+        control.dataset.borradorPendiente = "true";
+      } else {
+        delete control.dataset.borradorPendiente;
+      }
+
+      actualizarContadorBorradoresMatriciales();
+    }
+
+    // ===============================================
+    // 6.8. CANCELAR BORRADOR DE OBSERVACION
+    // ===============================================
+
+    function cancelarBorradorObservacionMatricial(
+      control: HTMLTextAreaElement,
+    ): void {
+      const identidad = obtenerIdentidadObservacionMatricial(control);
+
+      if (!identidad) {
+        return;
+      }
+
+      administradorBorradoresMatriciales.eliminar(identidad);
+
+      delete control.dataset.borradorPendiente;
+
+      actualizarContadorBorradoresMatriciales();
+    }
+
+    // ===============================================
+    // 6.9. ELIMINAR BORRADOR DESPUES DEL GUARDADO
+    // ===============================================
+
+    function eliminarBorradorGuardadoMatricial(
+      cambio: CambioCeldaMatricial,
+    ): void {
+      if (
+        cambio.entidad !== "lms" ||
+        !esCampoObservacionMatricial(cambio.campo)
+      ) {
+        return;
+      }
+
+      administradorBorradoresMatriciales.eliminar({
+        curso_semestre_id: cambio.curso_semestre_id,
+
+        campo: cambio.campo,
+      });
+
+      actualizarContadorBorradoresMatriciales();
+    }
+
+    // ===============================================
+    // 6.10. RECUPERAR BORRADORES DESPUES DEL RENDER
+    // ===============================================
+
+    function recuperarBorradoresMatriciales(): void {
+      if (!componenteMatriz) {
+        return;
+      }
+
+      const controles = componenteMatriz.querySelectorAll<HTMLTextAreaElement>(
+        'textarea[data-matriz-editable="true"]',
+      );
+
+      for (const control of controles) {
+        // ===========================================
+        // 1. IDENTIFICAR OBSERVACION
+        // ===========================================
+
+        const identidad = obtenerIdentidadObservacionMatricial(control);
+
+        if (!identidad) {
+          continue;
+        }
+
+        // ===========================================
+        // 2. RECUPERAR BORRADOR
+        // ===========================================
+
+        const borrador = administradorBorradoresMatriciales.obtener(identidad);
+
+        if (!borrador) {
+          continue;
+        }
+
+        // ===========================================
+        // 3. RECUPERAR INFORMACION OFICIAL
+        // ===========================================
+
+        const oficial = {
+          registro_id: control.dataset.registroId || null,
+
+          updated_at: control.dataset.updatedAt || null,
+
+          valor: control.dataset.valorOriginal || null,
+        };
+
+        // ===========================================
+        // 4. EVALUAR ESTADO DEL BORRADOR
+        // ===========================================
+
+        const estado: EstadoBorradorMatricial = evaluarEstadoBorradorMatricial(
+          borrador,
+
+          oficial,
+        );
+
+        // ===========================================
+        // 5. EL SERVIDOR YA CONTIENE EL TEXTO
+        // ===========================================
+
+        if (estado === "coincidente") {
+          administradorBorradoresMatriciales.eliminar(identidad);
+
+          delete control.dataset.borradorPendiente;
+
+          delete control.dataset.estadoBorrador;
+
+          continue;
+        }
+
+        // ===========================================
+        // 6. IDENTIFICAR BORRADOR PENDIENTE
+        // ===========================================
+
+        control.dataset.borradorPendiente = "true";
+
+        control.dataset.estadoBorrador = estado;
+
+        // ===========================================
+        // 7. PROTEGER BORRADORES EN CONFLICTO
+        // ===========================================
+
+        if (estado === "conflicto") {
+          // Conservar visible la informacion oficial.
+
+          control.value = oficial.valor ?? "";
+
+          control.readOnly = true;
+
+          control.title =
+            "Existe un borrador pendiente en conflicto " +
+            "con la información oficial.";
+
+          // Crear el boton de revision.
+
+          const boton = document.createElement("button");
+
+          boton.type = "button";
+
+          boton.className = "matriz-boton-revisar-borrador";
+
+          boton.textContent = "Revisar borrador";
+
+          boton.addEventListener("click", () => {
+            revisarBorradorMatricial(control);
+          });
+
+          control.insertAdjacentElement("afterend", boton);
+
+          continue;
+        }
+
+        // ===========================================
+        // 8. RECUPERAR BORRADOR SIN CONFLICTO
+        // ===========================================
+
+        control.value = borrador.valor_borrador;
+
+        control.title = "Observación pendiente de guardado.";
+      }
+
+      actualizarContadorBorradoresMatriciales();
+    }
+
+    // ===============================================
+    // 6.11. ACTUALIZAR CONTADOR DE BORRADORES
+    // ===============================================
+
+    function actualizarContadorBorradoresMatriciales(): void {
+      const elemento = document.querySelector<HTMLElement>(
+        "#matriz-contador-borradores",
+      );
+
+      if (!elemento) {
+        return;
+      }
+
+      const cantidad = administradorBorradoresMatriciales.cantidad();
+
+      elemento.hidden = cantidad === 0;
+
+      elemento.textContent =
+        cantidad === 0
+          ? ""
+          : cantidad === 1
+            ? "1 observación pendiente"
+            : `${cantidad} observaciones pendientes`;
+    }
+
+    // ===============================================
+    // 6.12. RESOLVER CONFLICTOS DE OBSERVACIONES
+    // ===============================================
+
+    function revisarBorradorMatricial(control: HTMLTextAreaElement): void {
+      if (guardandoMatricial || consultando || requiereRecuperacionMatricial) {
+        return;
+      }
+
+      const identidad = obtenerIdentidadObservacionMatricial(control);
+
+      if (!identidad) {
+        return;
+      }
+
+      const borrador = administradorBorradoresMatriciales.obtener(identidad);
+
+      if (!borrador) {
+        return;
+      }
+
+      const modal = document.querySelector<HTMLDialogElement>(
+        "#modal-borrador-matricial",
+      );
+
+      const curso = document.querySelector<HTMLElement>(
+        "#borrador-matricial-curso",
+      );
+
+      const campo = document.querySelector<HTMLElement>(
+        "#borrador-matricial-campo",
+      );
+
+      const original = document.querySelector<HTMLTextAreaElement>(
+        "#borrador-matricial-original",
+      );
+
+      const oficial = document.querySelector<HTMLTextAreaElement>(
+        "#borrador-matricial-oficial",
+      );
+
+      const pendiente = document.querySelector<HTMLTextAreaElement>(
+        "#borrador-matricial-pendiente",
+      );
+
+      const botonCerrar = document.querySelector<HTMLButtonElement>(
+        "#borrador-matricial-cerrar",
+      );
+
+      const botonCancelar = document.querySelector<HTMLButtonElement>(
+        "#borrador-matricial-cancelar",
+      );
+
+      const botonOficial = document.querySelector<HTMLButtonElement>(
+        "#borrador-matricial-conservar-oficial",
+      );
+
+      const botonRecuperar = document.querySelector<HTMLButtonElement>(
+        "#borrador-matricial-recuperar",
+      );
+
+      if (
+        !modal ||
+        !curso ||
+        !campo ||
+        !original ||
+        !oficial ||
+        !pendiente ||
+        !botonCerrar ||
+        !botonCancelar ||
+        !botonOficial ||
+        !botonRecuperar ||
+        modal.open
+      ) {
+        return;
+      }
+
+      // =============================================
+      // 1. RECUPERAR INFORMACION OFICIAL
+      // =============================================
+
+      const informacionOficial = {
+        registro_id: control.dataset.registroId || null,
+        updated_at: control.dataset.updatedAt || null,
+        valor: control.dataset.valorOriginal || null,
+      };
+
+      const fila = resultadoActual?.filas.find(
+        (registro) =>
+          registro.curso_semestre_id === identidad.curso_semestre_id,
+      );
+
+      curso.textContent =
+        fila?.curso_semestre_id ?? identidad.curso_semestre_id;
+
+      campo.textContent =
+        identidad.campo === "observacion_despliegue"
+          ? "Observaciones Despliegue"
+          : "Observaciones LMS";
+
+      original.value = borrador.valor_original ?? "";
+
+      oficial.value = informacionOficial.valor ?? "";
+
+      pendiente.value = borrador.valor_borrador;
+
+      // =============================================
+      // 2. CANCELAR REVISION
+      // =============================================
+
+      botonCerrar.onclick = () => {
+        modal.close();
+      };
+
+      botonCancelar.onclick = () => {
+        modal.close();
+      };
+
+      // =============================================
+      // 3. CONSERVAR INFORMACION OFICIAL
+      // =============================================
+
+      botonOficial.onclick = () => {
+        const confirmado = window.confirm(
+          "¿Confirma que desea descartar " + "su observación pendiente?",
+        );
+
+        if (!confirmado) {
+          return;
+        }
+
+        administradorBorradoresMatriciales.eliminar(identidad);
+
+        modal.close();
+
+        if (configuracionVisual) {
+          actualizarVisualizacionMatricial(configuracionVisual);
+        }
+
+        actualizarContadorBorradoresMatriciales();
+
+        mostrarEstadoGuardadoMatricial(
+          "Se conserva la información oficial.",
+          "normal",
+        );
+      };
+
+      // =============================================
+      // 4. RECUPERAR BORRADOR PARA EDITAR
+      // =============================================
+
+      botonRecuperar.disabled = escrituraDenegadaMatricial || control.disabled;
+
+      botonRecuperar.onclick = () => {
+        if (
+          guardandoMatricial ||
+          consultando ||
+          requiereRecuperacionMatricial ||
+          escrituraDenegadaMatricial ||
+          !control.isConnected ||
+          control.disabled
+        ) {
+          return;
+        }
+
+        // Verificar que la referencia oficial no
+        // haya cambiado durante la revision.
+
+        if (
+          (control.dataset.registroId || null) !==
+            informacionOficial.registro_id ||
+          (control.dataset.updatedAt || null) !==
+            informacionOficial.updated_at ||
+          (control.dataset.valorOriginal || null) !== informacionOficial.valor
+        ) {
+          modal.close();
+
+          mostrarEstadoGuardadoMatricial(
+            "La información ha cambiado. Revise nuevamente el borrador.",
+            "error",
+          );
+
+          return;
+        }
+
+        // Actualizar la referencia del borrador
+        // solamente despues de la decision del usuario.
+
+        administradorBorradoresMatriciales.eliminar(identidad);
+
+        administradorBorradoresMatriciales.registrar({
+          ...identidad,
+
+          registro_id: informacionOficial.registro_id,
+
+          updated_at: informacionOficial.updated_at,
+
+          valor_original: informacionOficial.valor,
+
+          valor_borrador: borrador.valor_borrador,
+        });
+
+        modal.close();
+
+        if (configuracionVisual) {
+          actualizarVisualizacionMatricial(configuracionVisual);
+        }
+
+        actualizarContadorBorradoresMatriciales();
+
+        mostrarEstadoGuardadoMatricial(
+          "Borrador recuperado. Revise y confirme la observación.",
+          "normal",
+        );
+      };
+
+      modal.showModal();
+    }
+
+    // ===============================================
+    // 6.13. PROTEGER SALIDA CON CAMBIOS PENDIENTES
+    // ===============================================
+
+    function protegerSalidaMatricial(evento: BeforeUnloadEvent): void {
+      if (
+        guardandoMatricial ||
+        administradorBorradoresMatriciales.tienePendientes()
+      ) {
+        evento.preventDefault();
+      }
+    }
+
+    function inicializarProteccionSalidaMatricial(): void {
+      window.addEventListener("beforeunload", protegerSalidaMatricial);
+    }
+
+    // ===============================================
+    // 7. ACTUALIZAR FILTROS DEPENDIENTES
+    // ===============================================
+
+    function actualizarInterfazFiltros(): void {
+      const opciones = obtenerOpcionesFiltrosMonitoreo(catalogos, filtros);
+
+      cargarOpciones(
+        "semestre_id",
+        opciones.semestres,
+        "Seleccione un semestre",
+      );
+
+      cargarOpciones(
+        "facultad_id",
+        opciones.facultades,
+        "Todas las facultades",
+      );
+
+      cargarOpciones("escuela_id", opciones.escuelas, "Todas las escuelas");
+
+      cargarOpciones("curso_semestre_id", opciones.cursos, "Todos los cursos");
+
+      const semestreSeleccionado = Boolean(filtros.semestre_id);
+
+      for (const campo of campos) {
+        const selector = obtenerSelector(campo);
+
+        if (!selector) {
+          continue;
+        }
+
+        selector.disabled = campo !== "semestre_id" && !semestreSeleccionado;
+      }
+
+      const total = filtros.curso_semestre_id
+        ? opciones.cursos.filter(
+            (curso) => curso.id === filtros.curso_semestre_id,
+          ).length
+        : opciones.cursos.length;
+
+      if (cantidadDisponibles) {
+        cantidadDisponibles.textContent = semestreSeleccionado
+          ? `${total} cursos disponibles`
+          : "Seleccione un semestre.";
+      }
+
+      if (botonConsultar) {
+        botonConsultar.disabled =
+          consultando || !semestreSeleccionado || total === 0;
+      }
+    }
+
+    // ===============================================
+    // 7.1. ACTUALIZAR PAGINACION MATRICIAL
+    // ===============================================
+
+    function actualizarPaginacion(): void {
+      const pagina = resultadoActual?.pagina ?? 0;
+
+      const totalPaginas = resultadoActual?.total_paginas ?? 0;
+
+      const totalCursos = resultadoActual?.total_cursos_filtrados ?? 0;
+
+      if (paginacion) {
+        paginacion.hidden = totalPaginas === 0;
+      }
+
+      if (informacionPagina) {
+        informacionPagina.textContent =
+          `Página ${totalPaginas === 0 ? 0 : pagina} ` +
+          `de ${totalPaginas} · ${totalCursos} cursos`;
+      }
+
+      const sinPaginaAnterior = consultando || pagina <= 1;
+
+      const sinPaginaSiguiente =
+        consultando || totalPaginas === 0 || pagina >= totalPaginas;
+
+      if (botonPrimera) {
+        botonPrimera.disabled = sinPaginaAnterior;
+      }
+
+      if (botonAnterior) {
+        botonAnterior.disabled = sinPaginaAnterior;
+      }
+
+      if (botonSiguiente) {
+        botonSiguiente.disabled = sinPaginaSiguiente;
+      }
+
+      if (botonUltima) {
+        botonUltima.disabled = sinPaginaSiguiente;
+      }
+
+      actualizarBotonExportacionMatricial();
+    }
+
+    // ===============================================
+    // 7.2. ACTUALIZAR VISUALIZACION MATRICIAL
+    // ===============================================
+
+    function actualizarVisualizacionMatricial(
+      nuevaConfiguracion: ConfiguracionVisualMatricial,
+
+      tipo: TipoCambioVisualizacionMatricial | "render" = "render",
+    ): void {
+      if (
+        guardandoMatricial ||
+        consultando ||
+        !resultadoActual ||
+        !componenteMatriz
+      ) {
+        return;
+      }
+
+      if (tipo !== "render") {
+        cancelarExportacionMatricial();
+      }
+
+      // =============================================
+      // 1. RECUPERAR PREFERENCIAS SOLICITADAS
+      // =============================================
+
+      const configuracionSolicitada =
+        tipo === "formato" || tipo === "seleccion"
+          ? combinarPreferenciasVisualesMatriciales(
+              preferenciasVisuales,
+
+              nuevaConfiguracion,
+
+              tipo === "formato",
+            )
+          : nuevaConfiguracion;
+
+      // =============================================
+      // 2. VALIDAR VISUALIZACION DE INACTIVOS
+      // =============================================
+
+      const mostrarInactivos =
+        tipo === "restablecer"
+          ? false
+          : configuracionSolicitada.mostrar_inactivos;
+
+      const cambioVigencia =
+        configuracionVisual?.mostrar_inactivos !== mostrarInactivos;
+
+      // =============================================
+      // 3. RECUPERAR ESTRUCTURA ACTUAL
+      // =============================================
+
+      const estructura =
+        cambioVigencia || !estructuraActual
+          ? construirEstructuraVisualMatricial(
+              resultadoActual,
+
+              mostrarInactivos,
+            )
+          : estructuraActual;
+
+      estructuraActual = estructura;
+
+      // =============================================
+      // 4. ADAPTAR CONFIGURACION VISUAL
+      // =============================================
+
+      const configuracionAplicada =
+        tipo === "restablecer"
+          ? crearConfiguracionVisualMatricial(estructura)
+          : adaptarPreferenciasVisualesMatriciales(
+              estructura,
+
+              configuracionSolicitada,
+            );
+
+      configuracionVisual = configuracionAplicada;
+
+      // =============================================
+      // 5. CONSERVAR DESPLAZAMIENTO
+      // =============================================
+
+      const desplazamientoHorizontal = contenedorScroll?.scrollLeft ?? 0;
+
+      const desplazamientoVertical = contenedorScroll?.scrollTop ?? 0;
+
+      // =============================================
+      // 6. RENDERIZAR MATRIZ
+      // =============================================
+
+      renderizarMatrizMonitoreo(
+        componenteMatriz,
+
+        estructura,
+
+        configuracionAplicada,
+
+        catalogosMatriz,
+      );
+
+      // =============================================
+      // 7. RECUPERAR BORRADORES
+      // =============================================
+
+      recuperarBorradoresMatriciales();
+
+      // =============================================
+      // 8. CONSERVAR BLOQUEOS PREVENTIVOS
+      // =============================================
+
+      if (requiereRecuperacionMatricial || escrituraDenegadaMatricial) {
+        aplicarBloqueoRecuperacionMatricial();
+      }
+
+      // =============================================
+      // 9. ACTUALIZAR CONTROLES SUPERIORES
+      // =============================================
+
+      controladorVisualizacion?.actualizar(
+        estructura,
+
+        configuracionAplicada,
+      );
+
+      actualizarBotonColumnasOcultas();
+
+      // =============================================
+      // 10. RECUPERAR DESPLAZAMIENTO
+      // =============================================
+
+      if (contenedorScroll) {
+        contenedorScroll.scrollLeft = desplazamientoHorizontal;
+
+        contenedorScroll.scrollTop = desplazamientoVertical;
+      }
+
+      // =============================================
+      // 11. PERSISTIR PREFERENCIAS
+      // =============================================
+
+      if (tipo === "restablecer") {
+        preferenciasVisuales = null;
+
+        eliminarPreferenciasVisualesMatriciales();
+      } else if (tipo === "formato" || tipo === "seleccion") {
+        preferenciasVisuales = configuracionSolicitada;
+
+        guardarPreferenciasVisualesMatriciales(preferenciasVisuales);
+      }
+    }
+
+    // ===============================================
+    // 7.3. CONTROL DE COLUMNAS OCULTAS
+    // ===============================================
+
+    function actualizarBotonColumnasOcultas(): void {
+      if (!botonRestaurarColumnas) {
+        return;
+      }
+
+      const cantidad = configuracionVisual?.columnas_ocultas.length ?? 0;
+
+      botonRestaurarColumnas.disabled = cantidad === 0;
+
+      botonRestaurarColumnas.textContent =
+        cantidad > 0
+          ? `Restaurar columnas ocultas (${cantidad})`
+          : "Restaurar columnas ocultas";
+    }
+
+    // ===============================================
+    // 7.4. ACTUALIZAR INDICADORES MATRICIALES
+    // ===============================================
+
+    function actualizarIndicadoresMatriciales(
+      resultado: ResultadoConsultaMatricial | null,
+    ): void {
+      const indicadores = resultado
+        ? calcularIndicadoresMatriciales(resultado)
+        : null;
+
+      const formatoNumero = new Intl.NumberFormat("es-PE");
+
+      // =============================================
+      // 7.4.1. ACTUALIZAR INDICADORES NUMERICOS
+      // =============================================
+
+      const valores = {
+        "cursos-filtrados": indicadores?.cursos_filtrados,
+
+        "cursos-pagina": indicadores?.cursos_pagina,
+
+        "cursos-con-monitoreo": indicadores?.cursos_con_monitoreo,
+
+        "cursos-sin-monitoreo": indicadores?.cursos_sin_monitoreo,
+
+        "unidades-activas": indicadores?.unidades_activas,
+
+        "sesiones-activas": indicadores?.sesiones_activas,
+
+        "sesiones-evaluacion": indicadores?.sesiones_evaluacion,
+
+        "sesiones-completadas": indicadores?.sesiones_completadas,
+
+        "sesiones-sin-recursos": indicadores?.sesiones_sin_recursos,
+
+        "recursos-activos": indicadores?.recursos_activos,
+
+        "recursos-aprobados": indicadores?.recursos_aprobados,
+
+        "recursos-implementados": indicadores?.recursos_implementados,
+      };
+
+      for (const [id, valor] of Object.entries(valores)) {
+        const elemento = raiz?.querySelector<HTMLElement>(`#indicador-${id}`);
+
+        if (!elemento) {
+          continue;
+        }
+
+        elemento.textContent =
+          valor === undefined ? "—" : formatoNumero.format(valor);
+      }
+
+      // =============================================
+      // 7.4.2. RECUPERAR ELEMENTOS DEL AVANCE
+      // =============================================
+
+      const porcentaje = raiz?.querySelector<HTMLElement>(
+        "#indicador-avance-implementacion",
+      );
+
+      const barra = raiz?.querySelector<HTMLElement>("#indicador-avance-barra");
+
+      const contenedor = raiz?.querySelector<HTMLElement>(
+        "#indicador-avance-contenedor",
+      );
+
+      const descripcion = raiz?.querySelector<HTMLElement>(
+        "#indicador-avance-descripcion",
+      );
+
+      if (!porcentaje || !barra || !contenedor || !descripcion) {
+        return;
+      }
+
+      // =============================================
+      // 7.4.3. RESTABLECER AVANCE
+      // =============================================
+
+      const avance = indicadores?.avance_implementacion ?? null;
+
+      porcentaje.textContent =
+        avance === null ? "—" : `${formatoNumero.format(avance)} %`;
+
+      barra.style.width = `${avance ?? 0}%`;
+
+      if (avance === null) {
+        contenedor.removeAttribute("aria-valuenow");
+      } else {
+        contenedor.setAttribute("aria-valuenow", String(avance));
+      }
+
+      // =============================================
+      // 7.4.4. DESCRIPCION DEL RESULTADO
+      // =============================================
+
+      if (!indicadores) {
+        descripcion.textContent =
+          "Consulte los cursos para visualizar el avance.";
+
+        return;
+      }
+
+      if (!indicadores.avance_completo) {
+        descripcion.textContent =
+          "Información de avance incompleta. " +
+          "Los totales de aprobación e implementación " +
+          "pueden ser parciales.";
+
+        return;
+      }
+
+      if (indicadores.recursos_activos === 0) {
+        descripcion.textContent =
+          "No existen recursos activos para calcular " +
+          "el avance de implementación.";
+
+        return;
+      }
+
+      descripcion.textContent =
+        `${formatoNumero.format(indicadores.recursos_implementados)} de ` +
+        `${formatoNumero.format(
+          indicadores.recursos_activos,
+        )} recursos implementados en esta página.`;
+    }
+
+    // ===============================================
+    // 7.4.5. PREPARAR ASIGNACION DE DISENADOR
+    // ===============================================
+
+    async function prepararAsignacionDisenadorMatricial(
+      cambio: CambioCeldaMatricial,
+    ): Promise<CondicionAsignacionMatricial | null> {
+      if (!raiz || !estructuraActual || !resultadoActual) {
+        throw new Error("No se dispone de la información matricial.");
+      }
+
+      // =============================================
+      // 1. IDENTIFICAR CURSO
+      // =============================================
+
+      const filaVisual = estructuraActual.filas.find(
+        (fila) => fila.curso.id === cambio.curso_semestre_id,
+      );
+
+      const filaOriginal = resultadoActual.filas.find(
+        (fila) => fila.curso_semestre_id === cambio.curso_semestre_id,
+      );
+
+      if (!filaVisual || !filaOriginal?.monitoreo) {
+        throw new Error("No se encontró el curso seleccionado.");
+      }
+
+      // =============================================
+      // 2. IDENTIFICAR SESION Y RECURSO
+      // =============================================
+
+      const sesion = filaOriginal.monitoreo.unidades
+        .flatMap((unidad) => unidad.sesiones)
+        .find((registro) => registro.id === cambio.sesion_id);
+
+      const recurso = sesion?.recursos.find(
+        (registro) => registro.id === cambio.registro_id,
+      );
+
+      if (!sesion || !recurso) {
+        throw new Error("No se encontró el recurso seleccionado.");
+      }
+
+      if (recurso.updated_at !== cambio.updated_at) {
+        throw new Error(
+          "La versión del recurso ha cambiado. " +
+            "Consulte nuevamente la matriz.",
+        );
+      }
+
+      // =============================================
+      // 3. VALIDAR VIGENCIA
+      // =============================================
+
+      if (!sesion.activo || !recurso.activo) {
+        throw new Error("No se pueden modificar registros inactivos.");
+      }
+
+      // =============================================
+      // 4. RECUPERAR DISENADOR SELECCIONADO
+      // =============================================
+
+      const editarCondicion = cambio.campo === "fuera_horario";
+
+      if (
+        editarCondicion &&
+        (!recurso.disenador_id || recurso.tipo_personal !== "Interno")
+      ) {
+        throw new Error(
+          "La modificación de horario solo corresponde " +
+            "a diseñadores internos asignados.",
+        );
+      }
+
+      const disenadorId = editarCondicion
+        ? recurso.disenador_id
+        : cambio.valor_nuevo;
+
+      const disenador =
+        catalogosMatriz.disenadores.find(
+          (registro) => registro.id === disenadorId,
+        ) ?? null;
+
+      if (
+        editarCondicion &&
+        (!disenador ||
+          !disenador.activo ||
+          disenador.tipo_personal !== "Interno")
+      ) {
+        throw new Error(
+          "La condición laboral del diseñador " +
+            "no permite realizar esta modificación.",
+        );
+      }
+
+      const disenadorAnterior = catalogosMatriz.disenadores.find(
+        (registro) => registro.id === recurso.disenador_id,
+      );
+
+      const nombreAnterior = disenadorAnterior
+        ? `${disenadorAnterior.apellidos} ${disenadorAnterior.nombres}`.trim()
+        : "Diseñador asignado";
+
+      const tipoRecurso = catalogosMatriz.tipos_recurso.find(
+        (registro) => registro.id === recurso.tipo_recurso_id,
+      );
+
+      // =============================================
+      // 5. SOLICITAR CONFIRMACION
+      // =============================================
+
+      const confirmacion = await solicitarCondicionDisenadorMatricial(
+        raiz,
+
+        {
+          curso: filaVisual.curso.nombre_curso,
+
+          recurso: tipoRecurso
+            ? `${recurso.nombre} · ${tipoRecurso.nombre}`
+            : recurso.nombre,
+
+          disenador,
+
+          retirar: !editarCondicion && cambio.valor_nuevo === null,
+
+          nombre_anterior: nombreAnterior,
+
+          editar_condicion: editarCondicion,
+
+          fuera_horario_actual: recurso.fuera_horario,
+        },
+      );
+
+      // =============================================
+      // 6. RECUPERAR RESPUESTA
+      // =============================================
+
+      if (!confirmacion.confirmado) {
+        return null;
+      }
+
+      return {
+        fuera_horario: confirmacion.fuera_horario,
+      };
+    }
+
+    // ===============================================
+    // 7.4.6. PROCESAR CAMBIO DE ESTADO DEL RECURSO
+    // ===============================================
+
+    async function procesarEstadoRecursoMatricial(
+      cambio: CambioCeldaMatricial,
+    ): Promise<string> {
+      // =============================================
+      // 1. VALIDAR INFORMACION DISPONIBLE
+      // =============================================
+
+      if (!resultadoActual) {
+        throw new Error("No se dispone de la información matricial.");
+      }
+
+      if (
+        cambio.entidad !== "recurso" ||
+        cambio.campo !== "estado_recurso_id"
+      ) {
+        throw new Error("La operación no corresponde al estado del recurso.");
+      }
+
+      // =============================================
+      // 2. IDENTIFICAR CURSO
+      // =============================================
+
+      const fila = resultadoActual.filas.find(
+        (registro) => registro.curso_semestre_id === cambio.curso_semestre_id,
+      );
+
+      if (!fila?.monitoreo) {
+        throw new Error("No se encontró el monitoreo del curso.");
+      }
+
+      // =============================================
+      // 3. IDENTIFICAR UNIDAD Y SESION
+      // =============================================
+
+      const unidad = fila.monitoreo.unidades.find((registro) =>
+        registro.sesiones.some((sesion) => sesion.id === cambio.sesion_id),
+      );
+
+      const sesion = unidad?.sesiones.find(
+        (registro) => registro.id === cambio.sesion_id,
+      );
+
+      if (!unidad || !sesion) {
+        throw new Error("No se encontró la sesión seleccionada.");
+      }
+
+      // =============================================
+      // 4. IDENTIFICAR RECURSO
+      // =============================================
+
+      const recurso = sesion.recursos.find(
+        (registro) => registro.id === cambio.registro_id,
+      );
+
+      if (!recurso) {
+        throw new Error("No se encontró el recurso seleccionado.");
+      }
+
+      // =============================================
+      // 5. VALIDAR VIGENCIA
+      // =============================================
+
+      if (!unidad.activo || !sesion.activo || !recurso.activo) {
+        throw new Error("No se pueden modificar registros inactivos.");
+      }
+
+      if (sesion.tipo_sesion === "evaluacion") {
+        throw new Error(
+          "La operación no corresponde a una sesión de evaluación.",
+        );
+      }
+
+      // =============================================
+      // 6. VALIDAR VERSION DEL RECURSO
+      // =============================================
+
+      if (recurso.updated_at !== cambio.updated_at) {
+        throw new Error(
+          "La versión del recurso ha cambiado. " +
+            "Consulte nuevamente la matriz.",
+        );
+      }
+
+      if (recurso.estado_recurso_id !== cambio.valor_anterior) {
+        throw new Error(
+          "El estado original del recurso no coincide. " +
+            "Consulte nuevamente la matriz.",
+        );
+      }
+
+      // =============================================
+      // 7. RECUPERAR ESTADOS DEL CATALOGO
+      // =============================================
+
+      const estadoActual = catalogosMatriz.estados_recurso.find(
+        (registro) => registro.id === recurso.estado_recurso_id,
+      );
+
+      const estadoNuevo = catalogosMatriz.estados_recurso.find(
+        (registro) => registro.id === cambio.valor_nuevo,
+      );
+
+      if (!estadoActual || !estadoNuevo) {
+        throw new Error("No se pudo identificar el estado del recurso.");
+      }
+
+      if (!estadoNuevo.activo) {
+        throw new Error("El estado seleccionado está inactivo.");
+      }
+
+      // =============================================
+      // 8. PROTEGER RECURSOS IMPLEMENTADOS
+      // =============================================
+
+      if (estadoActual.codigo === "implementado") {
+        throw new Error("El recurso ya fue implementado.");
+      }
+
+      // =============================================
+      // 9. IMPLEMENTACION INDIVIDUAL
+      // =============================================
+
+      if (estadoNuevo.codigo === "implementado") {
+        const guardado = await implementarRecursoMatricial(
+          cambio,
+
+          estadoNuevo,
+
+          {
+            sesion_id: sesion.id,
+
+            sesion_updated_at: sesion.updated_at,
+
+            estado_actual_codigo: estadoActual.codigo,
+
+            responsable_ti_id: sesion.despliegue?.responsable_ti_id ?? null,
+          },
+        );
+
+        return guardado.mensaje;
+      }
+
+      // =============================================
+      // 10. CAMBIO DE ESTADO DE PRODUCCION
+      // =============================================
+
+      const guardado = await guardarEstadoProduccionMatricial(
+        cambio,
+
+        estadoNuevo,
+      );
+
+      return guardado.mensaje;
+    }
+
+    // ===============================================
+    // 7.5. PROCESAR GUARDADO MATRICIAL
+    // ===============================================
+
+    async function procesarGuardadoMatricial(
+      cambio: CambioCeldaMatricial,
+
+      control: ControlEditableMatricial,
+    ): Promise<void> {
+      // =============================================
+      // 7.5.0. PROTEGER OBSERVACION PENDIENTE
+      // =============================================
+
+      const esObservacionLMS =
+        cambio.entidad === "lms" &&
+        esCampoObservacionMatricial(cambio.campo) &&
+        control instanceof HTMLTextAreaElement;
+
+      if (esObservacionLMS) {
+        if (control.dataset.estadoBorrador === "conflicto") {
+          mostrarEstadoGuardadoMatricial(
+            "La observación tiene un conflicto pendiente. " +
+              "Debe revisar el borrador antes de guardarlo.",
+
+            "error",
+          );
+
+          return;
+        }
+
+        registrarBorradorObservacionMatricial(control);
+      }
+
+      // =============================================
+      // 7.5.1. VALIDAR ESTADO DE LA PAGINA
+      // =============================================
+
+      if (escrituraDenegadaMatricial) {
+        if (!esObservacionLMS) {
+          restaurarControlMatricial(control);
+        }
+
+        mostrarEstadoGuardadoMatricial(
+          "No dispone de autorización para modificar " +
+            "la información. Verifique sus permisos.",
+
+          "error",
+        );
+
+        return;
+      }
+
+      if (requiereRecuperacionMatricial) {
+        if (!esObservacionLMS) {
+          restaurarControlMatricial(control);
+        }
+
+        mostrarEstadoGuardadoMatricial(
+          "Debe actualizar la información antes " +
+            "de realizar nuevas modificaciones.",
+
+          "error",
+        );
+
+        return;
+      }
+
+      if (
+        guardandoMatricial ||
+        consultando ||
+        !resultadoActual ||
+        !componenteMatriz ||
+        !raiz
+      ) {
+        if (!esObservacionLMS) {
+          restaurarControlMatricial(control);
+        }
+
+        return;
+      }
+
+      // =============================================
+      // 7.5.2. IDENTIFICAR OPERACION
+      // =============================================
+
+      const esOperacionCurso =
+        cambio.entidad === "curso" && esCampoCursoMatricial(cambio.campo);
+
+      const esOperacionRecurso =
+        cambio.entidad === "recurso" && esCampoRecursoMatricial(cambio.campo);
+
+      const esOperacionDespliegue =
+        cambio.entidad === "despliegue" &&
+        esCampoDespliegueMatricial(cambio.campo);
+
+      const esOperacionLMS =
+        cambio.entidad === "lms" && esCampoLMSMatricial(cambio.campo);
+
+      if (
+        !esOperacionCurso &&
+        !esOperacionRecurso &&
+        !esOperacionDespliegue &&
+        !esOperacionLMS
+      ) {
+        restaurarControlMatricial(control);
+
+        mostrarEstadoGuardadoMatricial(
+          "Esta operación todavía no está habilitada.",
+
+          "normal",
+        );
+
+        return;
+      }
+
+      // =============================================
+      // 7.5.3. CONSERVAR ESTADO ACTUAL
+      // =============================================
+
+      const resultadoAnterior = resultadoActual;
+
+      const desplazamientoHorizontal = contenedorScroll?.scrollLeft ?? 0;
+
+      const desplazamientoVertical = contenedorScroll?.scrollTop ?? 0;
+
+      const estadoInertAnterior = raiz.inert;
+
+      let condicionDisenador: CondicionAsignacionMatricial | undefined;
+
+      let desbloquearControles: (() => void) | undefined;
+
+      let escrituraIniciada = false;
+
+      let escrituraConfirmada = false;
+
+      // Impedir otras operaciones desde este momento.
+
+      cancelarExportacionMatricial();
+
+      guardandoMatricial = true;
+
+      try {
+        // ===========================================
+        // 7.5.4. CONFIRMAR ASIGNACION DE DISENADOR
+        // ===========================================
+
+        if (
+          esOperacionRecurso &&
+          (cambio.campo === "disenador_id" || cambio.campo === "fuera_horario")
+        ) {
+          const condicion = await prepararAsignacionDisenadorMatricial(cambio);
+
+          // El usuario cancelo la operacion.
+
+          if (condicion === null) {
+            restaurarControlMatricial(control);
+
+            mostrarEstadoGuardadoMatricial(
+              "Asignación cancelada. Sin modificaciones.",
+
+              "normal",
+            );
+
+            return;
+          }
+
+          condicionDisenador = condicion;
+
+          // Evitar escrituras cuando el horario no cambia.
+
+          if (cambio.campo === "fuera_horario") {
+            const nuevoHorario = String(condicion.fuera_horario);
+
+            if (cambio.valor_anterior === nuevoHorario) {
+              mostrarEstadoGuardadoMatricial(
+                "Sin modificaciones en la condición laboral.",
+
+                "normal",
+              );
+
+              return;
+            }
+
+            cambio = {
+              ...cambio,
+
+              valor_nuevo: nuevoHorario,
+            };
+          }
+        }
+
+        // ===========================================
+        // 7.5.4.1. CONFIRMAR IMPLEMENTACION
+        // ===========================================
+
+        if (esOperacionRecurso && cambio.campo === "estado_recurso_id") {
+          const estadoSeleccionado = catalogosMatriz.estados_recurso.find(
+            (estado) => estado.id === cambio.valor_nuevo,
+          );
+
+          if (estadoSeleccionado?.codigo === "implementado") {
+            const confirmado = window.confirm(
+              "¿Confirma la implementación de este recurso?\n\n" +
+                "Esta operación registrará la implementación " +
+                "y actualizará el avance de la sesión.",
+            );
+
+            if (!confirmado) {
+              restaurarControlMatricial(control);
+
+              mostrarEstadoGuardadoMatricial(
+                "Implementación cancelada. Sin modificaciones.",
+
+                "normal",
+              );
+
+              return;
+            }
+          }
+        }
+
+        // ===========================================
+        // 7.5.4.2. VALIDAR INFORMACION LMS
+        // ===========================================
+
+        if (esOperacionLMS) {
+          // Normalizar los valores antes de comparar.
+
+          const valorAnterior = cambio.valor_anterior?.trim() || null;
+
+          const valorNuevo = cambio.valor_nuevo?.trim() || null;
+
+          // Evitar escrituras sin modificaciones reales.
+
+          if (valorAnterior === valorNuevo) {
+            restaurarControlMatricial(control);
+
+            mostrarEstadoGuardadoMatricial(
+              "Sin modificaciones en la información LMS.",
+
+              "normal",
+            );
+
+            return;
+          }
+
+          // Validar contra los catalogos oficiales.
+
+          validarCatalogoLMSMatricial(
+            cambio,
+
+            catalogosMatriz,
+          );
+
+          // Identificar el curso original.
+
+          const filaLMS = resultadoAnterior.filas.find(
+            (fila) => fila.curso_semestre_id === cambio.curso_semestre_id,
+          );
+
+          if (!filaLMS) {
+            throw new Error("No se encontró el curso correspondiente a LMS.");
+          }
+
+          // Recuperar el registro LMS actual.
+
+          const registroLMS = filaLMS.lms ?? filaLMS.monitoreo?.lms ?? null;
+
+          // Validar identidad y version original.
+
+          if (
+            (registroLMS?.id ?? null) !== cambio.registro_id ||
+            (registroLMS?.updated_at ?? null) !== cambio.updated_at
+          ) {
+            throw new Error(
+              "La información LMS ha cambiado. " +
+                "Consulte nuevamente la matriz.",
+            );
+          }
+
+          // No crear registros vacios.
+
+          if (!registroLMS && valorNuevo === null) {
+            restaurarControlMatricial(control);
+
+            mostrarEstadoGuardadoMatricial(
+              "No existen datos LMS para registrar.",
+
+              "normal",
+            );
+
+            return;
+          }
+        }
+
+        // ===========================================
+        // 7.5.5. BLOQUEAR INTERACCIONES
+        // ===========================================
+
+        desbloquearControles =
+          bloquearControlesGuardadoMatricial(componenteMatriz);
+
+        raiz.inert = true;
+
+        mostrarEstadoGuardadoMatricial(
+          "Guardando cambios...",
+
+          "guardando",
+        );
+
+        let resultadoActualizado: ResultadoConsultaMatricial;
+
+        let mensajeGuardado: string;
+
+        // ===========================================
+        // 7.5.6. GUARDAR DATOS GENERALES
+        // ===========================================
+
+        if (esOperacionCurso) {
+          escrituraIniciada = true;
+
+          const guardado = await guardarCursoMatricial(cambio);
+
+          escrituraConfirmada = true;
+
+          resultadoActualizado = aplicarGuardadoCursoMatricial(
+            resultadoAnterior,
+
+            guardado,
+          );
+
+          mensajeGuardado = guardado.mensaje;
+
+          // ===========================================
+          // 7.5.6.1. GUARDAR INFORMACION LMS
+          // ===========================================
+        } else if (esOperacionLMS) {
+          escrituraIniciada = true;
+
+          const guardado = await guardarLMSMatricial(cambio);
+
+          escrituraConfirmada = true;
+
+          // El servidor confirmo la escritura.
+          // Eliminar solamente el borrador correspondiente.
+
+          eliminarBorradorGuardadoMatricial(cambio);
+
+          resultadoActualizado = aplicarGuardadoLMSMatricial(
+            resultadoAnterior,
+
+            guardado,
+          );
+
+          mensajeGuardado = guardado.mensaje;
+        } else {
+          // =========================================
+          // 7.5.7. GUARDAR RECURSOS Y DESPLIEGUE
+          // =========================================
+
+          escrituraIniciada = true;
+
+          if (esOperacionDespliegue) {
+            // =======================================
+            // ASIGNAR RESPONSABLE TI
+            // =======================================
+
+            const guardado = await guardarResponsableTIMatricial(cambio);
+
+            mensajeGuardado = guardado.mensaje;
+          } else {
+            switch (cambio.campo) {
+              // =====================================
+              // CAMBIAR TIPO DE RECURSO
+              // =====================================
+
+              case "tipo_recurso_id": {
+                const guardado = await guardarTipoRecursoMatricial(cambio);
+
+                mensajeGuardado = guardado.mensaje;
+
+                break;
+              }
+
+              // =====================================
+              // ASIGNAR O RETIRAR DISENADOR
+              // =====================================
+
+              case "disenador_id": {
+                const guardado = await guardarDisenadorMatricial(
+                  cambio,
+
+                  condicionDisenador,
+                );
+
+                mensajeGuardado = guardado.mensaje;
+
+                break;
+              }
+
+              // =====================================
+              // MODIFICAR CONDICION LABORAL
+              // =====================================
+
+              case "fuera_horario": {
+                const guardado = await guardarCondicionLaboralMatricial(cambio);
+
+                mensajeGuardado = guardado.mensaje;
+
+                break;
+              }
+
+              // =====================================
+              // CAMBIAR ESTADO O IMPLEMENTAR
+              // =====================================
+
+              case "estado_recurso_id": {
+                mensajeGuardado = await procesarEstadoRecursoMatricial(cambio);
+
+                break;
+              }
+
+              // =====================================
+              // OPERACION NO AUTORIZADA
+              // =====================================
+
+              default: {
+                throw new Error("La operación matricial no está autorizada.");
+              }
+            }
+          }
+
+          escrituraConfirmada = true;
+
+          // =========================================
+          // 7.5.8. RECUPERAR INFORMACION OFICIAL
+          // =========================================
+
+          mostrarEstadoGuardadoMatricial(
+            "Cambio guardado. Actualizando información...",
+
+            "guardando",
+          );
+
+          resultadoActualizado = await consultarMonitoreoMatricial({
+            ...filtros,
+
+            pagina: resultadoAnterior.pagina,
+          });
+        }
+
+        // ===========================================
+        // 7.5.9. ACTUALIZAR MATRIZ
+        // ===========================================
+
+        mostrarResultadoConsulta(resultadoActualizado);
+
+        // ===========================================
+        // 7.5.10. RECUPERAR DESPLAZAMIENTO
+        // ===========================================
+
+        if (contenedorScroll) {
+          contenedorScroll.scrollLeft = desplazamientoHorizontal;
+
+          contenedorScroll.scrollTop = desplazamientoVertical;
+        }
+
+        // ===========================================
+        // 7.5.11. CONFIRMAR GUARDADO
+        // ===========================================
+
+        mostrarEstadoGuardadoMatricial(
+          mensajeGuardado || "Cambios guardados correctamente.",
+
+          "guardado",
+        );
+      } catch (error) {
+        // ===========================================
+        // 7.5.12. GESTIONAR ERRORES
+        // ===========================================
+
+        const clasificacion = clasificarErrorGuardadoMatricial(
+          error,
+
+          {
+            escritura_iniciada: escrituraIniciada,
+
+            escritura_confirmada: escrituraConfirmada,
+          },
+        );
+
+        // ===========================================
+        // 7.5.12.2. RESTAURAR O CONSERVAR CONTROL
+        // ===========================================
+
+        if (esObservacionLMS && control instanceof HTMLTextAreaElement) {
+          if (escrituraConfirmada) {
+            // La observacion ya fue registrada.
+
+            eliminarBorradorGuardadoMatricial(cambio);
+
+            control.value = cambio.valor_nuevo ?? "";
+
+            delete control.dataset.borradorPendiente;
+          } else if (clasificacion.conservar_observacion) {
+            // Recuperar el borrador previamente capturado.
+
+            const identidad = obtenerIdentidadObservacionMatricial(control);
+
+            const borrador = identidad
+              ? administradorBorradoresMatriciales.obtener(identidad)
+              : null;
+
+            if (borrador) {
+              control.value = borrador.valor_borrador;
+
+              control.dataset.borradorPendiente = "true";
+            } else {
+              control.value = cambio.valor_nuevo ?? "";
+
+              registrarBorradorObservacionMatricial(control);
+            }
+          } else {
+            restaurarControlMatricial(control);
+          }
+        } else {
+          restaurarControlMatricial(control);
+        }
+
+        // ===========================================
+        // 7.5.12.3. PROTEGER PERMISOS DE ESCRITURA
+        // ===========================================
+
+        if (clasificacion.tipo === "acceso") {
+          escrituraDenegadaMatricial = true;
+        }
+
+        // ===========================================
+        // 7.5.12.4. ACTIVAR RECUPERACION
+        // ===========================================
+
+        if (clasificacion.requiere_consulta || clasificacion.bloquear_edicion) {
+          // El bloqueo de controles se aplicara
+          // despues de retirar el bloqueo temporal.
+
+          requiereRecuperacionMatricial = true;
+        }
+
+        // ===========================================
+        // 7.5.12.5. INFORMAR RESULTADO
+        // ===========================================
+
+        let mensaje = clasificacion.mensaje;
+
+        if (clasificacion.tipo === "acceso") {
+          mensaje +=
+            " La edición permanecerá bloqueada. " +
+            "Verifique sus permisos antes de continuar.";
+        } else if (clasificacion.requiere_consulta) {
+          mensaje +=
+            " Presione Consultar matriz para " +
+            "recuperar la información oficial.";
+        }
+
+        mostrarNotificacion(
+          mensaje,
+
+          "error",
+        );
+
+        mostrarEstadoGuardadoMatricial(
+          mensaje,
+
+          "error",
+        );
+      } finally {
+        // ===========================================
+        // 7.5.13. RESTABLECER INTERACCIONES
+        // ===========================================
+
+        // Retirar primero el bloqueo temporal.
+
+        desbloquearControles?.();
+
+        guardandoMatricial = false;
+
+        raiz.inert = estadoInertAnterior;
+
+        // Aplicar el bloqueo preventivo utilizando
+        // el estado original de los controles.
+
+        if (requiereRecuperacionMatricial || escrituraDenegadaMatricial) {
+          aplicarBloqueoRecuperacionMatricial();
+        }
+
+        actualizarInterfazFiltros();
+
+        actualizarPaginacion();
+      }
+    }
+
+    // ===============================================
+    // 7.6. INICIALIZAR EDICION DE CONDICION LABORAL
+    // ===============================================
+
+    function inicializarEdicionHorarioMatricial(): void {
+      if (!componenteMatriz) {
+        return;
+      }
+
+      if (componenteMatriz.dataset.horarioInicializado === "true") {
+        return;
+      }
+
+      componenteMatriz.dataset.horarioInicializado = "true";
+
+      componenteMatriz.addEventListener(
+        "click",
+
+        (evento) => {
+          if (
+            guardandoMatricial ||
+            consultando ||
+            requiereRecuperacionMatricial ||
+            escrituraDenegadaMatricial ||
+            !(evento.target instanceof Element)
+          ) {
+            return;
+          }
+
+          const boton = evento.target.closest<HTMLButtonElement>(
+            'button[data-editar-horario="true"]',
+          );
+
+          if (!boton || boton.disabled) {
+            return;
+          }
+
+          const celda = boton.closest("td");
+
+          const selector = celda?.querySelector<HTMLSelectElement>(
+            'select[data-campo="disenador_id"]',
+          );
+
+          if (
+            !selector ||
+            selector.disabled ||
+            selector.dataset.bloqueado === "true"
+          ) {
+            return;
+          }
+
+          const registroId = boton.dataset.registroId;
+
+          const cursoSemestreId = boton.dataset.cursoSemestreId;
+
+          const sesionId = boton.dataset.sesionId;
+
+          const updatedAt = boton.dataset.updatedAt;
+
+          const disenadorId = boton.dataset.disenadorId;
+
+          if (
+            !registroId ||
+            !cursoSemestreId ||
+            !sesionId ||
+            !updatedAt ||
+            !disenadorId
+          ) {
+            mostrarNotificacion(
+              "No se dispone de la información " +
+                "necesaria para modificar el horario.",
+
+              "error",
+            );
+
+            return;
+          }
+
+          if (
+            selector.value !== disenadorId ||
+            selector.dataset.updatedAt !== updatedAt
+          ) {
+            mostrarNotificacion(
+              "La información del diseñador no coincide. " +
+                "Consulte nuevamente la matriz.",
+
+              "error",
+            );
+
+            return;
+          }
+
+          const valorAnterior = boton.dataset.fueraHorario || null;
+
+          const cambio: CambioCeldaMatricial = {
+            entidad: "recurso",
+
+            campo: "fuera_horario",
+
+            registro_id: registroId,
+
+            curso_semestre_id: cursoSemestreId,
+
+            sesion_id: sesionId,
+
+            updated_at: updatedAt,
+
+            valor_anterior: valorAnterior,
+
+            valor_nuevo: valorAnterior,
+          };
+
+          void procesarGuardadoMatricial(
+            cambio,
+
+            selector,
+          );
+        },
+      );
+    }
+
+    // ===============================================
+    // 8. LIMPIAR RESULTADO DE CONSULTA
+    // ===============================================
+
+    function limpiarResultado(): void {
+      resultadoActual = null;
+
+      estructuraActual = null;
+
+      configuracionVisual = null;
+
+      controladorVisualizacion?.limpiar();
+
+      actualizarBotonColumnasOcultas();
+
+      actualizarIndicadoresMatriciales(null);
+
+      if (cantidadCursos) {
+        cantidadCursos.textContent = "0 cursos";
+      }
+
+      if (componenteMatriz) {
+        const estructuraVacia: EstructuraVisualMatricial = {
+          filas: [],
+
+          unidades: [],
+
+          sesiones: [],
+        };
+
+        renderizarMatrizMonitoreo(
+          componenteMatriz,
+
+          estructuraVacia,
+
+          crearConfiguracionVisualMatricial(estructuraVacia),
+
+          catalogosMatriz,
+        );
+
+        const mensaje = componenteMatriz.querySelector<HTMLElement>(
+          "#matriz-mensaje-vacio",
+        );
+
+        if (mensaje) {
+          mensaje.textContent = "No hay cursos consultados.";
+        }
+      }
+
+      actualizarPaginacion();
+    }
+
+    // ===============================================
+    // 9. MOSTRAR RESULTADO MATRICIAL
+    // ===============================================
+
+    function mostrarResultadoConsulta(
+      resultado: ResultadoConsultaMatricial,
+    ): void {
+      resultadoActual = resultado;
+
+      // CONSTRUIR ESTRUCTURA SEGUN LAS PREFERENCIAS
+
+      estructuraActual = construirEstructuraVisualMatricial(
+        resultado,
+
+        preferenciasVisuales?.mostrar_inactivos ?? false,
+      );
+
+      // RECUPERAR CONFIGURACION GUARDADA
+      // O UTILIZAR LA CONFIGURACION PREDETERMINADA
+
+      configuracionVisual = preferenciasVisuales
+        ? adaptarPreferenciasVisualesMatriciales(
+            estructuraActual,
+
+            preferenciasVisuales,
+          )
+        : crearConfiguracionVisualMatricial(estructuraActual);
+
+      // Sincronizar las unidades y sesiones disponibles
+      // con los cursos de la pagina consultada.
+
+      controladorVisualizacion?.actualizar(
+        estructuraActual,
+
+        configuracionVisual,
+      );
+
+      actualizarBotonColumnasOcultas();
+
+      actualizarIndicadoresMatriciales(resultado);
+
+      if (cantidadCursos) {
+        cantidadCursos.textContent = `${resultado.total_cursos_filtrados} cursos`;
+      }
+
+      if (componenteMatriz) {
+        renderizarMatrizMonitoreo(
+          componenteMatriz,
+
+          estructuraActual,
+
+          configuracionVisual,
+
+          catalogosMatriz,
+        );
+
+        // Recuperar y evaluar las observaciones pendientes.
+
+        recuperarBorradoresMatriciales();
+
+        if (requiereRecuperacionMatricial || escrituraDenegadaMatricial) {
+          aplicarBloqueoRecuperacionMatricial();
+        }
+
+        const mensaje = componenteMatriz.querySelector<HTMLElement>(
+          "#matriz-mensaje-vacio",
+        );
+
+        if (mensaje && estructuraActual.filas.length === 0) {
+          mensaje.textContent = "No se encontraron cursos.";
+        }
+      }
+
+      if (contenedorScroll) {
+        contenedorScroll.scrollTop = 0;
+      }
+
+      actualizarPaginacion();
+    }
+
+    // ===============================================
+    // 10. CANCELAR CONSULTA ANTERIOR
+    // ===============================================
+
+    function cancelarConsulta(): void {
+      cancelarExportacionMatricial();
+
+      controladorConsulta?.abort();
+
+      controladorConsulta = null;
+
+      consultando = false;
+
+      if (botonConsultar) {
+        botonConsultar.textContent = "Consultar matriz";
+      }
+
+      actualizarPaginacion();
+    }
+
+    // ===============================================
+    // 10.1. RECUPERAR INFORMACION OFICIAL
+    // ===============================================
+
+    async function recuperarInformacionMatricial(): Promise<boolean> {
+      // =============================================
+      // 1. VALIDAR INFORMACION DISPONIBLE
+      // =============================================
+
+      if (
+        !resultadoActual ||
+        !filtros.semestre_id ||
+        guardandoMatricial ||
+        consultando ||
+        !requiereRecuperacionMatricial
+      ) {
+        return false;
+      }
+
+      // =============================================
+      // 2. CONSERVAR CONTEXTO DE CONSULTA
+      // =============================================
+
+      const filtrosRecuperacion = {
+        ...filtros,
+      };
+
+      const paginaAnterior = resultadoActual.pagina;
+
+      const desplazamientoHorizontal = contenedorScroll?.scrollLeft ?? 0;
+
+      const desplazamientoVertical = contenedorScroll?.scrollTop ?? 0;
+
+      // =============================================
+      // 3. PREPARAR CONSULTA
+      // =============================================
+
+      cancelarConsulta();
+
+      const controlador = new AbortController();
+
+      controladorConsulta = controlador;
+
+      consultando = true;
+
+      actualizarInterfazFiltros();
+
+      actualizarPaginacion();
+
+      if (botonConsultar) {
+        botonConsultar.textContent = "Recuperando información...";
+      }
+
+      mostrarEstadoGuardadoMatricial(
+        "Recuperando información oficial...",
+
+        "guardando",
+      );
+
+      try {
+        // ===========================================
+        // 4. CONSULTAR PAGINA ACTUAL
+        // ===========================================
+
+        const resultado = await consultarMonitoreoMatricial(
+          {
+            ...filtrosRecuperacion,
+
+            pagina: paginaAnterior,
+          },
+
+          controlador.signal,
+        );
+
+        // ===========================================
+        // 5. VALIDAR VIGENCIA DE LA CONSULTA
+        // ===========================================
+
+        if (controlador.signal.aborted || controladorConsulta !== controlador) {
+          return false;
+        }
+
+        // ===========================================
+        // 6. ACTUALIZAR INFORMACION MATRICIAL
+        // ===========================================
+
+        mostrarResultadoConsulta(resultado);
+
+        // ===========================================
+        // 7. RECUPERAR DESPLAZAMIENTO
+        // ===========================================
+
+        if (contenedorScroll) {
+          contenedorScroll.scrollLeft = desplazamientoHorizontal;
+
+          contenedorScroll.scrollTop = desplazamientoVertical;
+        }
+
+        // ===========================================
+        // 8. FINALIZAR RECUPERACION
+        // ===========================================
+
+        establecerRecuperacionMatricial(false);
+
+        if (escrituraDenegadaMatricial) {
+          mostrarEstadoGuardadoMatricial(
+            "Información actualizada. " + "Edición bloqueada por permisos.",
+
+            "error",
+          );
+
+          mostrarNotificacion(
+            "La información oficial fue recuperada. " +
+              "Debe verificar sus permisos de escritura.",
+
+            "info",
+          );
+        } else {
+          mostrarEstadoGuardadoMatricial(
+            "Información oficial recuperada correctamente.",
+
+            "guardado",
+          );
+
+          mostrarNotificacion(
+            "La matriz ha sido actualizada. " + "Puede continuar trabajando.",
+
+            "exito",
+          );
+        }
+
+        return true;
+      } catch (error) {
+        // ===========================================
+        // 9. GESTIONAR ERROR DE RECUPERACION
+        // ===========================================
+
+        if (controlador.signal.aborted || controladorConsulta !== controlador) {
+          return false;
+        }
+
+        establecerRecuperacionMatricial(true);
+
+        const mensaje =
+          error instanceof Error
+            ? error.message
+            : "No fue posible recuperar la información.";
+
+        mostrarEstadoGuardadoMatricial(
+          "Actualización pendiente. " + "La edición permanece bloqueada.",
+
+          "error",
+        );
+
+        mostrarNotificacion(
+          mensaje + " Intente consultar nuevamente la matriz.",
+
+          "error",
+        );
+
+        return false;
+      } finally {
+        // ===========================================
+        // 10. RESTABLECER ESTADO DE CONSULTA
+        // ===========================================
+
+        if (controladorConsulta === controlador) {
+          controladorConsulta = null;
+
+          consultando = false;
+
+          if (botonConsultar) {
+            botonConsultar.textContent = "Consultar matriz";
+          }
+
+          actualizarInterfazFiltros();
+
+          actualizarPaginacion();
+
+          if (requiereRecuperacionMatricial) {
+            aplicarBloqueoRecuperacionMatricial();
+          }
+        }
+      }
+    }
+
+    // ===============================================
+    // 11. CONSULTAR MATRIZ
+    // ===============================================
+
+    async function consultarMatriz(pagina = 1): Promise<void> {
+      if (guardandoMatricial) {
+        return;
+      }
+
+      // =============================================
+      // RECUPERAR INFORMACION CUANDO EXISTA
+      // UN BLOQUEO PREVENTIVO
+      // =============================================
+
+      if (requiereRecuperacionMatricial) {
+        await recuperarInformacionMatricial();
+
+        return;
+      }
+
+      if (!filtros.semestre_id) {
+        return;
+      }
+
+      cancelarConsulta();
+
+      const controlador = new AbortController();
+
+      controladorConsulta = controlador;
+
+      consultando = true;
+
+      actualizarInterfazFiltros();
+
+      actualizarPaginacion();
+
+      if (botonConsultar) {
+        botonConsultar.textContent = "Consultando...";
+      }
+
+      mostrarNotificacion("Recuperando información académica...", "info");
+
+      try {
+        const resultado = await consultarMonitoreoMatricial(
+          {
+            ...filtros,
+            pagina,
+          },
+          controlador.signal,
+        );
+
+        if (controlador.signal.aborted || controladorConsulta !== controlador) {
+          return;
+        }
+
+        mostrarResultadoConsulta(resultado);
+
+        mostrarNotificacion("Información recuperada correctamente.", "exito");
+      } catch (error) {
+        if (controlador.signal.aborted || controladorConsulta !== controlador) {
+          return;
+        }
+
+        limpiarResultado();
+
+        mostrarNotificacion(
+          error instanceof Error
+            ? error.message
+            : "No fue posible consultar la matriz.",
+          "error",
+        );
+      } finally {
+        if (controladorConsulta === controlador) {
+          controladorConsulta = null;
+
+          consultando = false;
+
+          if (botonConsultar) {
+            botonConsultar.textContent = "Consultar matriz";
+          }
+
+          actualizarInterfazFiltros();
+
+          actualizarPaginacion();
+        }
+      }
+    }
+
+    // ===============================================
+    // 11.1. VALIDAR SINCRONIZACION MATRICIAL
+    // ===============================================
+
+    function puedeSincronizarMatriz(): boolean {
+      return Boolean(
+        resultadoActual &&
+        filtros.semestre_id &&
+        !controladorExportacion &&
+        !consultando &&
+        !guardandoMatricial &&
+        !requiereRecuperacionMatricial &&
+        !escrituraDenegadaMatricial &&
+        !administradorBorradoresMatriciales.tienePendientes() &&
+        !raiz?.querySelector("dialog[open]"),
+      );
+    }
+
+    // ===============================================
+    // 11.2. SINCRONIZAR INFORMACION MATRICIAL
+    // ===============================================
+
+    async function sincronizarMatriz(
+      signal: AbortSignal,
+
+      sigueVigente: () => boolean,
+    ): Promise<void> {
+      if (!resultadoActual || !puedeSincronizarMatriz()) {
+        return;
+      }
+
+      const resultadoAnterior = resultadoActual;
+
+      const firmaAnterior = JSON.stringify(resultadoAnterior);
+
+      const filtrosConsulta = {
+        ...filtros,
+      };
+
+      const firmaFiltros = JSON.stringify(filtrosConsulta);
+
+      const paginaActual = resultadoAnterior.pagina;
+
+      const resultado = await consultarMonitoreoMatricial(
+        {
+          ...filtrosConsulta,
+
+          pagina: paginaActual,
+        },
+
+        signal,
+      );
+
+      if (
+        !sigueVigente() ||
+        resultadoActual !== resultadoAnterior ||
+        JSON.stringify(resultadoActual) !== firmaAnterior ||
+        JSON.stringify(filtros) !== firmaFiltros
+      ) {
+        return;
+      }
+
+      if (JSON.stringify(resultado) === firmaAnterior) {
+        return;
+      }
+
+      const desplazamientoHorizontal = contenedorScroll?.scrollLeft ?? 0;
+
+      const desplazamientoVertical = contenedorScroll?.scrollTop ?? 0;
+
+      mostrarResultadoConsulta(resultado);
+
+      if (contenedorScroll) {
+        contenedorScroll.scrollLeft = desplazamientoHorizontal;
+
+        contenedorScroll.scrollTop = desplazamientoVertical;
+      }
+
+      mostrarEstadoGuardadoMatricial(
+        "Información sincronizada automáticamente.",
+
+        "normal",
+      );
+    }
+
+    // ===============================================
+    // 12. CAMBIO DE FILTROS
+    // ===============================================
+
+    for (const campo of campos) {
+      const selector = obtenerSelector(campo);
+
+      selector?.addEventListener(
+        "change",
+
+        () => {
+          if (!puedeCambiarContextoMatricial()) {
+            actualizarInterfazFiltros();
+
+            mostrarNotificacion(
+              "Debe finalizar el guardado o la recuperación " +
+                "antes de cambiar los filtros.",
+
+              "info",
+            );
+
+            return;
+          }
+
+          cancelarConsulta();
+
+          filtros = actualizarFiltroAcademico(
+            catalogos,
+
+            filtros,
+
+            campo,
+
+            selector.value,
+          );
+
+          limpiarResultado();
+
+          mostrarNotificacion("", "info");
+
+          actualizarInterfazFiltros();
+        },
+      );
+    }
+
+    // ===============================================
+    // 13. LIMPIAR FILTROS
+    // ===============================================
+
+    botonLimpiar.addEventListener(
+      "click",
+
+      () => {
+        if (!puedeCambiarContextoMatricial()) {
+          mostrarNotificacion(
+            "Debe finalizar el guardado o la recuperación " +
+              "antes de limpiar los filtros.",
+
+            "info",
+          );
+
+          return;
+        }
+
+        cancelarConsulta();
+
+        filtros = crearFiltrosAcademicosVacios();
+
+        limpiarResultado();
+
+        mostrarNotificacion("", "info");
+
+        actualizarInterfazFiltros();
+      },
+    );
+
+    // ===============================================
+    // 14. CONSULTAR FORMULARIO
+    // ===============================================
+
+    formulario.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      if (consultando) {
+        return;
+      }
+
+      await consultarMatriz(1);
+    });
+
+    // ===============================================
+    // 14.1. EVENTOS DE PAGINACION
+    // ===============================================
+
+    botonPrimera.addEventListener("click", () => {
+      if (
+        !puedeCambiarContextoMatricial() ||
+        consultando ||
+        !resultadoActual ||
+        resultadoActual.pagina <= 1
+      ) {
+        return;
+      }
+
+      void consultarMatriz(1);
+    });
+
+    botonAnterior.addEventListener("click", () => {
+      if (
+        !puedeCambiarContextoMatricial() ||
+        consultando ||
+        !resultadoActual ||
+        resultadoActual.pagina <= 1
+      ) {
+        return;
+      }
+
+      void consultarMatriz(resultadoActual.pagina - 1);
+    });
+
+    botonSiguiente.addEventListener("click", () => {
+      if (
+        !puedeCambiarContextoMatricial() ||
+        consultando ||
+        !resultadoActual ||
+        resultadoActual.pagina >= resultadoActual.total_paginas
+      ) {
+        return;
+      }
+
+      void consultarMatriz(resultadoActual.pagina + 1);
+    });
+
+    botonUltima.addEventListener("click", () => {
+      if (
+        !puedeCambiarContextoMatricial() ||
+        consultando ||
+        !resultadoActual ||
+        resultadoActual.pagina >= resultadoActual.total_paginas
+      ) {
+        return;
+      }
+
+      void consultarMatriz(resultadoActual.total_paginas);
+    });
+
+    // ===============================================
+    // 15. INICIALIZACION
+    // ===============================================
+
+    controladorVisualizacion = inicializarVisualizacionMatricial(
+      raiz,
+
+      {
+        alCambiar: (nuevaConfiguracion, tipo) => {
+          actualizarVisualizacionMatricial(
+            nuevaConfiguracion,
+
+            tipo,
+          );
+        },
+      },
+    );
+
+    inicializarColumnasMatriciales(
+      componenteMatriz,
+
+      {
+        alRedimensionar: (columnaId, ancho) => {
+          if (!configuracionVisual) {
+            return;
+          }
+
+          actualizarVisualizacionMatricial(
+            establecerAnchoIndividualMatricial(
+              configuracionVisual,
+
+              columnaId,
+
+              ancho,
+            ),
+
+            "formato",
+          );
+        },
+
+        alRestablecerAncho: (columnaId) => {
+          if (!configuracionVisual) {
+            return;
+          }
+
+          actualizarVisualizacionMatricial(
+            restablecerAnchoIndividualMatricial(
+              configuracionVisual,
+
+              columnaId,
+            ),
+
+            "formato",
+          );
+        },
+
+        alOcultar: (columnaId) => {
+          if (!configuracionVisual || columnaId === "general:curso") {
+            return;
+          }
+
+          actualizarVisualizacionMatricial(
+            {
+              ...configuracionVisual,
+
+              columnas_ocultas: Array.from(
+                new Set([...configuracionVisual.columnas_ocultas, columnaId]),
+              ),
+            },
+
+            "formato",
+          );
+        },
+      },
+    );
+
+    botonRestaurarColumnas?.addEventListener(
+      "click",
+
+      () => {
+        if (!configuracionVisual) {
+          return;
+        }
+
+        actualizarVisualizacionMatricial(
+          restaurarTodasColumnasMatriciales(configuracionVisual),
+
+          "formato",
+        );
+      },
+    );
+
+    inicializarEdicionMatricial(
+      componenteMatriz,
+
+      {
+        // Procesar operaciones de guardado.
+
+        alCambiar: (cambio, control) => {
+          void procesarGuardadoMatricial(
+            cambio,
+
+            control,
+          );
+        },
+
+        // Informar errores de edicion.
+
+        alError: (mensaje) => {
+          mostrarNotificacion(mensaje, "error");
+
+          mostrarEstadoGuardadoMatricial(mensaje, "error");
+        },
+
+        // Capturar observaciones mientras se escriben.
+
+        alEditarObservacion: (control) => {
+          registrarBorradorObservacionMatricial(control);
+        },
+
+        // Eliminar borrador cuando el usuario cancela.
+
+        alCancelarObservacion: (control) => {
+          cancelarBorradorObservacionMatricial(control);
+        },
+      },
+    );
+
+    inicializarEdicionHorarioMatricial();
+
+    botonExportarExcel?.addEventListener("click", () => {
+      void exportarMonitoreoMatricial();
+    });
+
+    document.addEventListener(
+      "astro:before-swap",
+      cancelarExportacionMatricial,
+      { once: true },
+    );
+
+    inicializarProteccionSalidaMatricial();
+
+    actualizarInterfazFiltros();
+
+    actualizarPaginacion();
+
+    // =============================================
+    // 15.1. INICIALIZAR SINCRONIZACION AUTOMATICA
+    // =============================================
+
+    inicializarActualizacionMonitoreo(
+      raiz,
+
+      {
+        tieneContexto: () => resultadoActual !== null,
+
+        puedeActualizar: puedeSincronizarMatriz,
+
+        actualizar: sincronizarMatriz,
+      },
+    );
+  }
+
+  inicializarPaginaMatricial();
+
+  document.addEventListener("astro:page-load", inicializarPaginaMatricial);
+</script>
+
+<style>
+  /* =====================================================
+       1. INDICADORES DE BORRADORES MATRICIALES
+       ===================================================== */
+
+  :global(textarea[data-borrador-pendiente="true"]) {
+    outline: 1px solid #d97706;
+    outline-offset: -1px;
+    background-color: #fffbeb;
+  }
+
+  :global(textarea[data-estado-borrador="conflicto"]) {
+    outline: 2px solid #dc2626;
+    outline-offset: -2px;
+    background-color: #fef2f2;
+    cursor: not-allowed;
+  }
+
+  :global(.matriz-boton-revisar-borrador) {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 4px 6px;
+    border: 1px solid #fca5a5;
+    border-radius: 4px;
+    background-color: #fff;
+    color: #991b1b;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  :global(.matriz-boton-revisar-borrador:hover:not(:disabled)) {
+    background-color: #fee2e2;
+  }
+
+  :global(.matriz-boton-revisar-borrador:disabled) {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  /* =====================================================
+       2. CONTADOR DE BORRADORES PENDIENTES
+       ===================================================== */
+
+  #matriz-contador-borradores {
+    color: #92400e;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 8px;
+  }
+
+  #matriz-contador-borradores[hidden] {
+    display: none;
+  }
+</style>

@@ -1,0 +1,169 @@
+---
+interface Props {
+  id?: string;
+}
+
+const { id = "modal-sesion" } = Astro.props;
+
+const claseCampo =
+  "block w-full rounded-lg border border-slate-300 " +
+  "bg-white px-3 py-2 text-sm text-slate-700 " +
+  "focus:border-blue-500 focus:outline-none " +
+  "disabled:bg-slate-100";
+
+const claseEtiqueta = "mb-1 block text-sm font-medium text-slate-700";
+---
+
+<dialog
+  id={id}
+  aria-labelledby={`${id}-titulo`}
+  class="m-auto w-[calc(100%-2rem)] max-w-lg
+         rounded-xl border border-slate-200 bg-white
+         p-0 shadow-xl backdrop:bg-black/50"
+>
+  <form data-formulario-sesion>
+    <div class="border-b border-slate-200 px-6 py-5">
+      <h2
+        id={`${id}-titulo`}
+        data-titulo-sesion
+        class="text-lg font-semibold text-slate-800"
+      >
+        Nueva sesión académica
+      </h2>
+
+      <p data-curso-sesion class="mt-1 text-sm text-slate-500"></p>
+    </div>
+
+    <div
+      class="max-h-[65vh] space-y-4
+             overflow-y-auto px-6 py-5"
+    >
+      <div
+        data-error-sesion
+        role="alert"
+        class="hidden rounded-lg border border-red-200
+               bg-red-50 p-3 text-sm text-red-700"
+      ></div>
+
+      <!-- UNIDAD ACADEMICA -->
+
+      <div>
+        <label for={`${id}-unidad`} class={claseEtiqueta}>
+          Unidad académica *
+        </label>
+
+        <select
+          id={`${id}-unidad`}
+          name="unidad_id"
+          required
+          class={claseCampo}
+        >
+          <option value="">Seleccione una unidad</option>
+        </select>
+      </div>
+
+      <!-- NUMERO DE SESION -->
+
+      <div>
+        <label for={`${id}-numero`} class={claseEtiqueta}>
+          Número de sesión *
+        </label>
+
+        <input
+          id={`${id}-numero`}
+          name="numero"
+          type="number"
+          min="1"
+          max="2147483647"
+          step="1"
+          required
+          class={claseCampo}
+        />
+      </div>
+
+      <!-- NOMBRE -->
+
+      <div>
+        <label for={`${id}-nombre`} class={claseEtiqueta}>
+          Nombre de la sesión
+        </label>
+
+        <input
+          id={`${id}-nombre`}
+          name="nombre"
+          type="text"
+          autocomplete="off"
+          placeholder="Ingrese el nombre de la sesión"
+          class={claseCampo}
+        />
+
+        <p class="mt-1 text-xs text-slate-500">El nombre es opcional.</p>
+      </div>
+
+      <!-- TIPO DE SESION -->
+
+      <div>
+        <label for={`${id}-tipo`} class={claseEtiqueta}>
+          Tipo de sesión *
+        </label>
+
+        <select
+          id={`${id}-tipo`}
+          name="tipo_sesion"
+          required
+          class={claseCampo}
+        >
+          <option value="recursos">Sesión de recursos</option>
+
+          <option value="evaluacion">Sesión de evaluación</option>
+        </select>
+      </div>
+
+      <div
+        data-aviso-evaluacion
+        class="hidden rounded-lg border border-violet-200
+               bg-violet-50 p-3 text-sm text-violet-800"
+      >
+        Las sesiones de evaluación no requieren recursos académicos ni
+        responsable TI.
+      </div>
+    </div>
+
+    <!-- ACCIONES -->
+
+    <div
+      class="flex flex-wrap justify-end gap-2
+             border-t border-slate-200
+             bg-slate-50 px-6 py-4"
+    >
+      <button
+        type="button"
+        data-recargar-sesion
+        class="hidden rounded-lg border border-amber-300
+               px-4 py-2 text-sm font-medium text-amber-700"
+      >
+        Recargar información
+      </button>
+
+      <button
+        type="button"
+        data-cancelar-sesion
+        class="rounded-lg border border-slate-300
+               bg-white px-4 py-2 text-sm text-slate-700
+               disabled:opacity-50"
+      >
+        Cancelar
+      </button>
+
+      <button
+        type="submit"
+        data-guardar-sesion
+        class="rounded-lg bg-blue-600 px-4 py-2
+               text-sm font-medium text-white
+               hover:bg-blue-700 disabled:opacity-50"
+      >
+        Guardar sesión
+      </button>
+    </div>
+  </form>
+</dialog>

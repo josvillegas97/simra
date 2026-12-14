@@ -476,6 +476,44 @@ export function procesarErrorBDMonitoreo(error: ErrorBaseDatos): never {
     );
   }
 
+  // =============================================
+  // VALIDACION DE CATALOGOS OFICIALES LMS
+  // MIGRACION 053
+  // =============================================
+
+  if (
+    error.code === "23514" &&
+    mensaje === "PROGRAMA_CURRICULAR_LMS_INVALIDO"
+  ) {
+    throw new ErrorMonitoreo(
+      "PROGRAMA_CURRICULAR_LMS_INVALIDO",
+      "Seleccione un programa curricular activo.",
+      {
+        programa_curricular: "Seleccione una opción oficial activa.",
+      },
+    );
+  }
+
+  if (error.code === "23514" && mensaje === "PLANIFICACION_BASE_LMS_INVALIDA") {
+    throw new ErrorMonitoreo(
+      "PLANIFICACION_BASE_LMS_INVALIDA",
+      "Seleccione una planificación base activa.",
+      {
+        planificacion_base: "Seleccione una opción oficial activa.",
+      },
+    );
+  }
+
+  if (error.code === "23514" && mensaje === "CICLO_LMS_INVALIDO") {
+    throw new ErrorMonitoreo(
+      "CICLO_LMS_INVALIDO",
+      "Seleccione un ciclo LMS activo.",
+      {
+        ciclo_lms: "Seleccione una opción oficial activa.",
+      },
+    );
+  }
+
   if (
     error.code === "23514" ||
     error.code === "23502" ||
@@ -571,6 +609,86 @@ export async function consultarRegistrosMonitoreo<T extends TablaMonitoreo>(
     }
 
     inicio += TAMANO_PAGINA;
+  }
+
+  return resultado;
+}
+
+// =====================================================
+// 9.1. CONSULTAS AGRUPADAS PARA MONITOREO MATRICIAL
+// =====================================================
+
+const CAMPOS_CONSULTA_MATRICIAL = {
+  monitoreo_cursos: "curso_semestre_id",
+  monitoreo_unidades: "monitoreo_curso_id",
+  monitoreo_sesiones: "monitoreo_curso_id",
+  recursos_curso: "sesion_id",
+  monitoreo_despliegues: "sesion_id",
+  monitoreo_lms: "curso_semestre_id",
+} as const;
+
+export async function consultarRegistrosMonitoreoPorIds<
+  T extends TablaMonitoreo,
+>(
+  tabla: T,
+  identificadores: readonly string[],
+): Promise<RegistrosPorTablaMonitoreo[T][]> {
+  verificarEntornoMonitoreo();
+
+  validarTabla(tabla);
+
+  const ids = Array.from(
+    new Set(identificadores.map((id) => validarIdMonitoreo(id))),
+  );
+
+  // Evitar consultas sin filtros.
+
+  if (ids.length === 0) {
+    return [];
+  }
+
+  const campo: string = CAMPOS_CONSULTA_MATRICIAL[tabla];
+
+  const supabase = await obtenerClienteMonitoreo();
+
+  const resultado: RegistrosPorTablaMonitoreo[T][] = [];
+
+  const tamanoBloque = 100;
+
+  // Consultar grupos de identificadores.
+
+  for (let posicion = 0; posicion < ids.length; posicion += tamanoBloque) {
+    const bloque = ids.slice(posicion, posicion + tamanoBloque);
+
+    let inicio = 0;
+
+    // Recuperar todas las paginas del bloque.
+
+    while (true) {
+      const { data, error } = await supabase
+        .from(tabla)
+        .select(COLUMNAS[tabla])
+        .in(campo, bloque)
+        .order("id", {
+          ascending: true,
+        })
+        .range(inicio, inicio + TAMANO_PAGINA - 1);
+
+      if (error) {
+        procesarErrorBDMonitoreo(error);
+      }
+
+      const registros = (data ??
+        []) as unknown as RegistrosPorTablaMonitoreo[T][];
+
+      resultado.push(...registros);
+
+      if (registros.length < TAMANO_PAGINA) {
+        break;
+      }
+
+      inicio += TAMANO_PAGINA;
+    }
   }
 
   return resultado;

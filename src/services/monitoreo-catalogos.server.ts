@@ -9,6 +9,9 @@ import type {
   FiltrosDisenadoresMonitoreo,
   CatalogosPersonalMonitoreo,
   CatalogosAcademicosMonitoreo,
+  CategoriaCatalogoLMS,
+  CatalogoLMS,
+  CatalogosLMSMonitoreo,
   ResultadoValidacionMonitoreo,
 } from "../types/monitoreo-catalogos.ts";
 
@@ -89,7 +92,8 @@ type TablaMonitoreo =
   | "responsables_ti"
   | "tipos_recurso"
   | "estados_mdi"
-  | "estados_recurso";
+  | "estados_recurso"
+  | CategoriaCatalogoLMS;
 
 type RegistroBase = {
   id: string;
@@ -235,6 +239,23 @@ function procesarErrorBD(error: ErrorBaseDatos): never {
     throw new ErrorCatalogoMonitoreo(
       "ELIMINACION_NO_PERMITIDA",
       "Los registros del catálogo no pueden eliminarse.",
+    );
+  }
+
+  if (mensaje.includes("NOMBRE_CATALOGO_LMS_INMUTABLE")) {
+    throw new ErrorCatalogoMonitoreo(
+      "NOMBRE_LMS_INMUTABLE",
+      "La denominación oficial no puede modificarse.",
+      {
+        nombre: "La denominación oficial debe conservarse.",
+      },
+    );
+  }
+
+  if (mensaje.includes("IDENTIDAD_CATALOGO_LMS_INMUTABLE")) {
+    throw new ErrorCatalogoMonitoreo(
+      "IDENTIDAD_LMS_INMUTABLE",
+      "No se puede modificar la identidad del registro.",
     );
   }
 
@@ -938,5 +959,166 @@ export async function listarCatalogosAcademicosMonitoreo(
     estados_mdi: estadosMDI,
 
     estados_recurso: estadosRecurso,
+  };
+}
+
+// =============================================
+// CATALOGOS OFICIALES LMS
+// =============================================
+
+const COLUMNAS_CATALOGO_LMS = `
+  id,
+  nombre,
+  orden,
+  activo,
+  created_at,
+  updated_at
+`;
+
+// =============================================
+// VALIDAR CATEGORIA LMS
+// =============================================
+
+function validarCategoriaLMS(categoria: unknown): CategoriaCatalogoLMS {
+  if (
+    categoria !== "programas_curriculares" &&
+    categoria !== "planificaciones_base" &&
+    categoria !== "ciclos_lms"
+  ) {
+    throw new ErrorCatalogoMonitoreo(
+      "CATEGORIA_LMS_INVALIDA",
+      "El catálogo LMS seleccionado no es válido.",
+    );
+  }
+
+  return categoria;
+}
+
+// =============================================
+// LISTAR CATALOGO LMS
+// =============================================
+
+export async function listarCatalogoLMS(
+  categoria: CategoriaCatalogoLMS,
+
+  filtros: FiltrosCatalogoMonitoreo = {},
+): Promise<CatalogoLMS[]> {
+  const tabla = validarCategoriaLMS(categoria);
+
+  const registros = await consultarTabla<CatalogoLMS>(
+    tabla,
+    COLUMNAS_CATALOGO_LMS,
+    filtros,
+  );
+
+  return filtrarBusqueda(
+    registros,
+    filtros.busqueda,
+    (registro) => registro.nombre,
+  ).sort((a, b) => a.orden - b.orden || compararTexto(a.nombre, b.nombre));
+}
+
+// =============================================
+// CREAR OPCION LMS
+// =============================================
+
+export async function crearCatalogoLMS(
+  categoria: CategoriaCatalogoLMS,
+
+  entrada: Record<string, unknown>,
+): Promise<CatalogoLMS> {
+  const tabla = validarCategoriaLMS(categoria);
+
+  const datos = obtenerDatosValidados(validarTipoRecursoMonitoreo(entrada));
+
+  return crearRegistro<CatalogoLMS>(tabla, COLUMNAS_CATALOGO_LMS, datos);
+}
+
+// =============================================
+// ACTUALIZAR OPCION LMS
+// =============================================
+
+export async function actualizarCatalogoLMS(
+  categoria: CategoriaCatalogoLMS,
+
+  id: string,
+
+  updatedAtEsperado: string,
+
+  entrada: Record<string, unknown>,
+): Promise<CatalogoLMS> {
+  const tabla = validarCategoriaLMS(categoria);
+
+  validarIdentificador(id);
+
+  validarVersionEsperada(updatedAtEsperado);
+
+  const actual = await obtenerRegistro<CatalogoLMS>(
+    tabla,
+    COLUMNAS_CATALOGO_LMS,
+    id,
+  );
+
+  // Reutilizar las validaciones de nombre,
+  // orden y vigencia existentes.
+
+  const datos = obtenerDatosValidados(
+    validarTipoRecursoMonitoreo({
+      ...entrada,
+
+      nombre: entrada.nombre ?? actual.nombre,
+    }),
+  );
+
+  // Proteger la denominacion oficial.
+
+  if (datos.nombre !== actual.nombre) {
+    throw new ErrorCatalogoMonitoreo(
+      "NOMBRE_LMS_INMUTABLE",
+      "La denominación oficial no puede modificarse.",
+      {
+        nombre: "La denominación oficial debe conservarse.",
+      },
+    );
+  }
+
+  // Actualizar solamente orden y vigencia.
+
+  return actualizarRegistro<CatalogoLMS>(
+    tabla,
+    COLUMNAS_CATALOGO_LMS,
+    id,
+    updatedAtEsperado,
+    {
+      orden: datos.orden,
+      activo: datos.activo,
+    },
+  );
+}
+
+// =============================================
+// CONSULTAR CATALOGOS LMS AGRUPADOS
+// =============================================
+
+export async function listarCatalogosLMSMonitoreo(
+  soloActivos = false,
+): Promise<CatalogosLMSMonitoreo> {
+  const filtros: FiltrosCatalogoMonitoreo = soloActivos ? { activo: true } : {};
+
+  const [programasCurriculares, planificacionesBase, ciclosLMS] =
+    await Promise.all([
+      listarCatalogoLMS("programas_curriculares", filtros),
+
+      listarCatalogoLMS("planificaciones_base", filtros),
+
+      listarCatalogoLMS("ciclos_lms", filtros),
+    ]);
+
+  return {
+    programas_curriculares: programasCurriculares,
+
+    planificaciones_base: planificacionesBase,
+
+    ciclos_lms: ciclosLMS,
   };
 }

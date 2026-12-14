@@ -1,0 +1,142 @@
+---
+// =====================================================
+// SIMRA - MONITOREO MATRICIAL
+// RESUMEN DE INDICADORES
+// =====================================================
+
+const indicadores = [
+  {
+    id: "cursos-filtrados",
+    etiqueta: "Cursos filtrados",
+  },
+
+  {
+    id: "cursos-pagina",
+    etiqueta: "Cursos en esta página",
+  },
+
+  {
+    id: "cursos-con-monitoreo",
+    etiqueta: "Con monitoreo",
+  },
+
+  {
+    id: "cursos-sin-monitoreo",
+    etiqueta: "Sin monitoreo",
+  },
+
+  {
+    id: "unidades-activas",
+    etiqueta: "Unidades activas",
+  },
+
+  {
+    id: "sesiones-activas",
+    etiqueta: "Sesiones activas",
+  },
+
+  {
+    id: "sesiones-evaluacion",
+    etiqueta: "Sesiones de evaluación",
+  },
+
+  {
+    id: "sesiones-completadas",
+    etiqueta: "Sesiones completadas",
+  },
+
+  {
+    id: "sesiones-sin-recursos",
+    etiqueta: "Sesiones sin recursos",
+  },
+
+  {
+    id: "recursos-activos",
+    etiqueta: "Recursos activos",
+  },
+
+  {
+    id: "recursos-aprobados",
+    etiqueta: "Recursos aprobados",
+  },
+
+  {
+    id: "recursos-implementados",
+    etiqueta: "Recursos implementados",
+  },
+];
+---
+
+<div id="resumen-matricial" class="space-y-4">
+  <div>
+    <h2 class="text-base font-semibold text-slate-800">Resumen de monitoreo</h2>
+
+    <p class="mt-1 text-xs text-slate-500">
+      Los indicadores corresponden a los cursos de la página consultada, excepto
+      el total de cursos filtrados.
+    </p>
+  </div>
+
+  <div
+    class="grid grid-cols-2 gap-3
+           md:grid-cols-3 xl:grid-cols-6"
+  >
+    {indicadores.map((indicador) => (
+      <div
+        class="rounded-lg border border-slate-200
+                 bg-slate-50 p-3"
+      >
+        <p class="text-xs text-slate-500">{indicador.etiqueta}</p>
+
+        <p
+          id={`indicador-${indicador.id}`}
+          class="mt-1 text-xl font-semibold
+                   text-slate-800"
+        >
+          —
+        </p>
+      </div>
+    ))}
+  </div>
+
+  <!-- AVANCE DE IMPLEMENTACION -->
+
+  <div
+    class="space-y-2 rounded-lg border
+           border-slate-200 p-4"
+  >
+    <div class="flex items-center justify-between">
+      <span class="text-sm font-medium text-slate-700">
+        Avance de implementación
+      </span>
+
+      <span
+        id="indicador-avance-implementacion"
+        class="text-lg font-semibold text-green-700"
+      >
+        —
+      </span>
+    </div>
+
+    <div
+      id="indicador-avance-contenedor"
+      class="h-3 overflow-hidden rounded-full
+             bg-slate-200"
+      role="progressbar"
+      aria-label="Avance de implementación"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      <div
+        id="indicador-avance-barra"
+        class="h-full rounded-full bg-green-600
+               transition-all duration-300"
+        style="width: 0%"
+      ></div>
+    </div>
+
+    <p id="indicador-avance-descripcion" class="text-xs text-slate-500">
+      Consulte los cursos para visualizar el avance.
+    </p>
+  </div>
+</div>
