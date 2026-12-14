@@ -2,7 +2,7 @@
 const pathname = Astro.url.pathname;
 
 const monitoreoDisponible =
-  import.meta.env.DEV && import.meta.env.MODE === "test";
+  import.meta.env.DEV && ["development", "test"].includes(import.meta.env.MODE);
 
 const grupos = [
   {
@@ -187,9 +187,8 @@ const grupos = [
                 aria-disabled="true"
                 title={
                   grupo.titulo === "Monitoreo Académico" &&
-                  (opcion.ruta === "/monitoreo/personal" ||
-                    opcion.ruta === "/monitoreo/configuracion")
-                    ? "Disponible únicamente en SIMRA-TEST"
+                  opcion.ruta !== "/monitoreo/lms"
+                    ? "Disponible únicamente en los entornos locales de SIMRA"
                     : "Módulo pendiente de implementación"
                 }
                 class="block cursor-default rounded-lg

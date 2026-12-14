@@ -21,17 +21,16 @@ import type { CatalogosRenderizadoMatricial } from "../../../types/monitoreo-mat
 export const prerender = false;
 
 const monitoreoDisponible =
-  import.meta.env.DEV && import.meta.env.MODE === "test";
+  import.meta.env.DEV && ["development", "test"].includes(import.meta.env.MODE);
 
 if (!monitoreoDisponible) {
   return new Response(
-    "Monitoreo Académico solo está disponible en SIMRA-TEST.",
+    "Monitoreo Académico solo está disponible en los entornos locales de SIMRA.",
     {
       status: 403,
     },
   );
 }
-
 Astro.response.headers.set("Cache-Control", "no-store");
 
 Astro.response.headers.set("X-Content-Type-Options", "nosniff");
@@ -105,7 +104,7 @@ try {
 
   cargaCorrecta = true;
 } catch (error) {
-  console.error("[SIMRA-TEST] Error al cargar filtros matriciales:", error);
+  console.error("[MONITOREO] Error al cargar filtros matriciales:", error);
 
   mensajeError =
     "No fue posible cargar los catálogos académicos. " +

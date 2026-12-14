@@ -195,10 +195,13 @@ type ErrorBaseDatos = {
 // =====================================================
 
 export function verificarEntornoMonitoreo(): void {
-  if (!import.meta.env.DEV || import.meta.env.MODE !== "test") {
+  if (
+    !import.meta.env.DEV ||
+    !["development", "test"].includes(import.meta.env.MODE)
+  ) {
     throw new ErrorMonitoreo(
       "ACCESO_NO_DISPONIBLE",
-      "Monitoreo Académico solo está disponible en SIMRA-TEST.",
+      "Monitoreo Académico solo está disponible en los entornos locales de SIMRA.",
     );
   }
 }

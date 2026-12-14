@@ -9,7 +9,10 @@ import type {
   DisenadorRecurso,
 } from "../../../types/monitoreo-catalogos";
 
-if (!import.meta.env.DEV || import.meta.env.MODE !== "test") {
+if (
+  !import.meta.env.DEV ||
+  !["development", "test"].includes(import.meta.env.MODE)
+) {
   return new Response("Acceso no disponible", {
     status: 403,
   });
