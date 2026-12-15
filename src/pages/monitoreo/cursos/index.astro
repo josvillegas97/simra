@@ -664,6 +664,7 @@ try {
     registrarMonitoreoCurso,
     guardarMonitoreoCurso,
     registrarUnidadMonitoreo,
+    registrarEstructuraAcademicaMasiva,
     guardarUnidadMonitoreo,
     cambiarVigenciaUnidadMonitoreo,
     registrarSesionMonitoreo,
@@ -679,6 +680,11 @@ try {
     guardarMonitoreoLMS,
     ErrorClienteMonitoreo,
   } from "../../../lib/monitoreo-api";
+
+  import {
+    MAX_UNIDADES_ESTRUCTURA_MASIVA,
+    validarCreacionEstructuraAcademicaMasiva,
+  } from "../../../utils/monitoreo.ts";
 
   import { inicializarActualizacionMonitoreo } from "../../../lib/monitoreo-sincronizacion";
 
@@ -1885,10 +1891,50 @@ try {
       "[data-error-unidad]",
     );
 
+    // =================================================
+    // CONTROLES DE CREACION MASIVA
+    // =================================================
+
+    const selectorModoUnidad = modalUnidad?.querySelector<HTMLElement>(
+      "[data-selector-modo-unidad]",
+    );
+
+    const campoModoUnidad =
+      modalUnidad?.querySelector<HTMLSelectElement>("[data-modo-unidad]");
+
+    const camposUnidadIndividual =
+      modalUnidad?.querySelector<HTMLFieldSetElement>(
+        "[data-campos-unidad-individual]",
+      );
+
+    const camposUnidadMasiva = modalUnidad?.querySelector<HTMLFieldSetElement>(
+      "[data-campos-unidad-masiva]",
+    );
+
+    const campoCantidadUnidades = modalUnidad?.querySelector<HTMLInputElement>(
+      "[data-cantidad-unidades]",
+    );
+
+    const listaUnidadesMasivas = modalUnidad?.querySelector<HTMLElement>(
+      "[data-lista-unidades-masivas]",
+    );
+
+    const plantillaUnidadMasiva =
+      modalUnidad?.querySelector<HTMLTemplateElement>(
+        "[data-plantilla-unidad-masiva]",
+      );
+
+    const resumenEstructuraMasiva = modalUnidad?.querySelector<HTMLElement>(
+      "[data-resumen-estructura-masiva]",
+    );
+
     let contextoUnidad: {
       monitoreo_curso_id: string;
       curso_semestre_id: string;
       unidad: UnidadAcademica | null;
+
+      ultima_unidad_esperada: number;
+      ultima_sesion_esperada: number;
     } | null = null;
 
     let unidadBloqueada = false;
@@ -1907,16 +1953,212 @@ try {
       errorUnidad.classList.toggle("hidden", !mensaje);
     }
 
+    // =================================================
+    // VERIFICAR DISPONIBILIDAD DE CREACION MASIVA
+    // =================================================
+
+    function esCreacionMasivaDisponible(): boolean {
+      return (
+        contextoUnidad !== null &&
+        contextoUnidad.unidad === null &&
+        modalUnidad?.dataset.creacionMasivaDisponible === "true"
+      );
+    }
+
+    function esModoMasivoUnidad(): boolean {
+      return (
+        esCreacionMasivaDisponible() && campoModoUnidad?.value === "masiva"
+      );
+    }
+
+    // =================================================
+    // RECUPERAR SOLICITUD DE CREACION MASIVA
+    // =================================================
+
+    function obtenerSolicitudUnidadMasiva() {
+      if (!contextoUnidad || !campoCantidadUnidades || !listaUnidadesMasivas) {
+        return null;
+      }
+
+      const cantidad = campoCantidadUnidades.valueAsNumber;
+
+      if (
+        !Number.isInteger(cantidad) ||
+        cantidad < 1 ||
+        cantidad > MAX_UNIDADES_ESTRUCTURA_MASIVA
+      ) {
+        return null;
+      }
+
+      const controles = Array.from(
+        listaUnidadesMasivas.querySelectorAll<HTMLInputElement>(
+          "[data-cantidad-sesiones-unidad]",
+        ),
+      );
+
+      if (controles.length !== cantidad) {
+        return null;
+      }
+
+      return validarCreacionEstructuraAcademicaMasiva({
+        p_monitoreo_curso_id: contextoUnidad.monitoreo_curso_id,
+
+        p_cantidades_sesiones: controles.map(
+          (control) => control.valueAsNumber,
+        ),
+
+        p_ultima_unidad_esperada: contextoUnidad.ultima_unidad_esperada,
+
+        p_ultima_sesion_esperada: contextoUnidad.ultima_sesion_esperada,
+      });
+    }
+
+    // =================================================
+    // ACTUALIZAR RESUMEN DE LA ESTRUCTURA
+    // =================================================
+
+    function actualizarResumenUnidadMasiva(): void {
+      if (!resumenEstructuraMasiva) {
+        return;
+      }
+
+      const validacion = obtenerSolicitudUnidadMasiva();
+
+      if (!validacion) {
+        resumenEstructuraMasiva.textContent =
+          "Ingrese una cantidad válida de unidades.";
+
+        return;
+      }
+
+      if (!validacion.ok) {
+        resumenEstructuraMasiva.textContent =
+          Object.values(validacion.errores)[0] ??
+          "Revise las cantidades ingresadas.";
+
+        return;
+      }
+
+      const datos = validacion.datos;
+
+      const unidades = datos.p_cantidades_sesiones.length;
+
+      const sesiones = datos.p_cantidades_sesiones.reduce(
+        (total, cantidad) => total + cantidad,
+        0,
+      );
+
+      resumenEstructuraMasiva.textContent = `Se crearán ${unidades} unidades y ${sesiones} sesiones.`;
+    }
+
+    // =================================================
+    // GENERAR FILAS DE UNIDADES
+    // =================================================
+
+    function actualizarFilasUnidadMasiva(): void {
+      if (
+        !contextoUnidad ||
+        !campoCantidadUnidades ||
+        !listaUnidadesMasivas ||
+        !plantillaUnidadMasiva
+      ) {
+        return;
+      }
+
+      const cantidad = campoCantidadUnidades.valueAsNumber;
+
+      if (
+        !Number.isInteger(cantidad) ||
+        cantidad < 1 ||
+        cantidad > MAX_UNIDADES_ESTRUCTURA_MASIVA
+      ) {
+        actualizarResumenUnidadMasiva();
+
+        return;
+      }
+
+      // Conservar los valores ingresados anteriormente.
+
+      const anteriores = Array.from(
+        listaUnidadesMasivas.querySelectorAll<HTMLInputElement>(
+          "[data-cantidad-sesiones-unidad]",
+        ),
+      ).map((control) => control.value);
+
+      const fragmento = document.createDocumentFragment();
+
+      for (let indice = 0; indice < cantidad; indice++) {
+        const copia = plantillaUnidadMasiva.content.cloneNode(
+          true,
+        ) as DocumentFragment;
+
+        const etiqueta = copia.querySelector<HTMLElement>(
+          "[data-etiqueta-unidad-masiva]",
+        );
+
+        const campoSesiones = copia.querySelector<HTMLInputElement>(
+          "[data-cantidad-sesiones-unidad]",
+        );
+
+        const numeroUnidad = contextoUnidad.ultima_unidad_esperada + indice + 1;
+
+        if (etiqueta) {
+          etiqueta.textContent = `Unidad ${numeroUnidad}`;
+        }
+
+        if (campoSesiones) {
+          campoSesiones.value = anteriores[indice] ?? "4";
+        }
+
+        fragmento.append(copia);
+      }
+
+      listaUnidadesMasivas.replaceChildren(fragmento);
+
+      actualizarResumenUnidadMasiva();
+    }
+
     function actualizarControlesUnidad(): void {
-      const bloqueado = guardandoEstructura || unidadBloqueada;
+      const bloqueado =
+        guardandoEstructura || guardandoMonitoreo || unidadBloqueada;
+
+      const disponible = esCreacionMasivaDisponible();
+
+      const masivo = esModoMasivoUnidad();
+
+      // SELECTOR DE MODALIDAD
+
+      selectorModoUnidad?.classList.toggle("hidden", !disponible);
+
+      if (campoModoUnidad) {
+        campoModoUnidad.disabled = bloqueado || !disponible;
+      }
+
+      // CREACION INDIVIDUAL
+
+      if (camposUnidadIndividual) {
+        camposUnidadIndividual.classList.toggle("hidden", masivo);
+
+        camposUnidadIndividual.disabled = bloqueado || masivo;
+      }
 
       if (campoNumeroUnidad) {
-        campoNumeroUnidad.disabled = bloqueado;
+        campoNumeroUnidad.disabled = bloqueado || masivo;
       }
 
       if (campoNombreUnidad) {
-        campoNombreUnidad.disabled = bloqueado;
+        campoNombreUnidad.disabled = bloqueado || masivo;
       }
+
+      // CREACION MASIVA
+
+      if (camposUnidadMasiva) {
+        camposUnidadMasiva.classList.toggle("hidden", !masivo);
+
+        camposUnidadMasiva.disabled = bloqueado || !masivo;
+      }
+
+      // BOTON GUARDAR
 
       if (botonGuardarUnidad) {
         botonGuardarUnidad.disabled = bloqueado || !contextoUnidad;
@@ -1925,12 +2167,18 @@ try {
           ? "Guardando..."
           : contextoUnidad?.unidad
             ? "Guardar cambios"
-            : "Crear unidad";
+            : masivo
+              ? "Crear estructura"
+              : "Crear unidad";
       }
+
+      // BOTON CANCELAR
 
       if (botonCancelarUnidad) {
         botonCancelarUnidad.disabled = guardandoEstructura;
       }
+
+      // BOTON RECARGAR
 
       if (botonRecargarUnidad) {
         botonRecargarUnidad.disabled = guardandoEstructura;
@@ -1965,6 +2213,20 @@ try {
         curso_semestre_id: cursoActual.id,
 
         unidad: unidad ? { ...unidad } : null,
+
+        ultima_unidad_esperada: detalleAcademicoActual.unidades.reduce(
+          (maximo, registro) => Math.max(maximo, registro.numero),
+          0,
+        ),
+
+        ultima_sesion_esperada: detalleAcademicoActual.unidades.reduce(
+          (maximo, registro) =>
+            registro.sesiones.reduce(
+              (maximoSesion, sesion) => Math.max(maximoSesion, sesion.numero),
+              maximo,
+            ),
+          0,
+        ),
       };
 
       unidadBloqueada = false;
@@ -1983,6 +2245,20 @@ try {
       campoNumeroUnidad.value = String(unidad?.numero ?? siguienteNumero);
 
       campoNombreUnidad.value = unidad?.nombre ?? "";
+
+      if (campoModoUnidad) {
+        campoModoUnidad.value = "individual";
+      }
+
+      if (campoCantidadUnidades) {
+        campoCantidadUnidades.value = "1";
+      }
+
+      listaUnidadesMasivas?.replaceChildren();
+
+      if (resumenEstructuraMasiva) {
+        resumenEstructuraMasiva.textContent = "";
+      }
 
       const titulo = modalUnidad.querySelector<HTMLElement>(
         "[data-titulo-unidad]",
@@ -2010,6 +2286,36 @@ try {
     }
 
     // =================================================
+    // EVENTOS DE CREACION MASIVA
+    // =================================================
+
+    campoModoUnidad?.addEventListener("change", () => {
+      if (guardandoEstructura || unidadBloqueada || !contextoUnidad) {
+        return;
+      }
+
+      mostrarErrorUnidad("");
+
+      if (esModoMasivoUnidad()) {
+        actualizarFilasUnidadMasiva();
+      }
+
+      actualizarControlesUnidad();
+    });
+
+    campoCantidadUnidades?.addEventListener("input", () => {
+      if (esModoMasivoUnidad() && !guardandoEstructura && !unidadBloqueada) {
+        actualizarFilasUnidadMasiva();
+      }
+    });
+
+    listaUnidadesMasivas?.addEventListener("input", () => {
+      if (esModoMasivoUnidad() && !guardandoEstructura && !unidadBloqueada) {
+        actualizarResumenUnidadMasiva();
+      }
+    });
+
+    // =================================================
     // CERRAR Y CANCELAR
     // =================================================
 
@@ -2031,6 +2337,16 @@ try {
       unidadBloqueada = false;
 
       formularioUnidad?.reset();
+
+      formularioUnidad?.reset();
+
+      listaUnidadesMasivas?.replaceChildren();
+
+      if (resumenEstructuraMasiva) {
+        resumenEstructuraMasiva.textContent = "";
+      }
+
+      mostrarErrorUnidad("");
 
       mostrarErrorUnidad("");
 
@@ -2055,6 +2371,138 @@ try {
         error.codigo === "RESPUESTA_NO_JSON" ||
         error.codigo === "RESPUESTA_INVALIDA"
       );
+    }
+
+    // =================================================
+    // GUARDAR ESTRUCTURA ACADEMICA MASIVA
+    // =================================================
+
+    async function guardarEstructuraMasivaUnidad(): Promise<void> {
+      if (
+        !contextoUnidad ||
+        !cursoActual ||
+        !detalleAcademicoActual ||
+        !esModoMasivoUnidad() ||
+        guardandoEstructura ||
+        guardandoMonitoreo ||
+        unidadBloqueada
+      ) {
+        return;
+      }
+
+      // =================================================
+      // VALIDAR SOLICITUD
+      // =================================================
+
+      const validacion = obtenerSolicitudUnidadMasiva();
+
+      if (!validacion) {
+        mostrarErrorUnidad("Complete la cantidad de unidades y sesiones.");
+
+        return;
+      }
+
+      if (!validacion.ok) {
+        mostrarErrorUnidad(
+          Object.values(validacion.errores)[0] ??
+            "Revise las cantidades ingresadas.",
+        );
+
+        return;
+      }
+
+      const datos = validacion.datos;
+
+      const totalUnidades = datos.p_cantidades_sesiones.length;
+
+      const totalSesiones = datos.p_cantidades_sesiones.reduce(
+        (total, cantidad) => total + cantidad,
+        0,
+      );
+
+      const cursoGuardado = { ...cursoActual };
+
+      // =================================================
+      // BLOQUEAR CONTROLES
+      // =================================================
+
+      guardandoEstructura = true;
+
+      mostrarErrorUnidad("");
+
+      actualizarControlesUnidad();
+
+      actualizarEstructuraAcademica(detalleAcademicoActual);
+
+      try {
+        // ===============================================
+        // EJECUTAR CREACION MASIVA
+        // ===============================================
+
+        const respuesta = await registrarEstructuraAcademicaMasiva(datos);
+
+        const resultado = respuesta.datos;
+
+        // ===============================================
+        // VALIDAR RESPUESTA
+        // ===============================================
+
+        if (
+          !resultado ||
+          resultado.monitoreo_curso_id !== datos.p_monitoreo_curso_id ||
+          resultado.unidades_creadas !== totalUnidades ||
+          resultado.sesiones_creadas !== totalSesiones ||
+          resultado.ultima_unidad !==
+            datos.p_ultima_unidad_esperada + totalUnidades ||
+          resultado.ultima_sesion !==
+            datos.p_ultima_sesion_esperada + totalSesiones
+        ) {
+          throw new Error("RESPUESTA_ESTRUCTURA_MASIVA_INCONSISTENTE");
+        }
+
+        // ===============================================
+        // CERRAR FORMULARIO Y ACTUALIZAR CURSO
+        // ===============================================
+
+        modalUnidad?.close();
+
+        if (cursoActual?.id === cursoGuardado.id) {
+          await consultarCurso(cursoGuardado);
+
+          if (cursoActual?.id === cursoGuardado.id) {
+            mostrarNotificacion(
+              respuesta.mensaje || "Estructura académica creada correctamente.",
+            );
+          }
+        }
+      } catch (error) {
+        // ===============================================
+        // PROCESAR ERRORES Y CONFLICTOS
+        // ===============================================
+
+        unidadBloqueada = requiereRecargaUnidad(error);
+
+        const mensaje =
+          error instanceof ErrorClienteMonitoreo
+            ? error.message
+            : "No fue posible confirmar la creación masiva.";
+
+        mostrarErrorUnidad(
+          unidadBloqueada
+            ? `${mensaje} Recargue la información antes de continuar.`
+            : mensaje,
+        );
+      } finally {
+        // ===============================================
+        // RESTABLECER CONTROLES
+        // ===============================================
+
+        guardandoEstructura = false;
+
+        actualizarControlesUnidad();
+
+        actualizarEstructuraAcademica(detalleAcademicoActual);
+      }
     }
 
     // =================================================
@@ -2090,6 +2538,20 @@ try {
 
         return;
       }
+
+      // =================================================
+      // GUARDAR CREACION MASIVA
+      // =================================================
+
+      if (esModoMasivoUnidad()) {
+        await guardarEstructuraMasivaUnidad();
+
+        return;
+      }
+
+      // =================================================
+      // CONTINUAR CON CREACION O EDICION INDIVIDUAL
+      // =================================================
 
       const numero = campoNumeroUnidad.valueAsNumber;
 
@@ -2909,7 +3371,7 @@ try {
       // =================================================
 
       const mensajeConfirmacion = recursoActual
-        ? `¿Desea implementar el recurso "${recursoActual.nombre}"?\n\n` +
+        ? `¿Desea implementar el recurso "${obtenerNombreTipoRecurso(recursoActual)}"?\n\n` +
           "La fecha se registrará automáticamente y el recurso quedará protegido."
         : `¿Desea implementar los ${aprobados} recursos aprobados de la sesión ${sesionActual.numero}?\n\n` +
           "Los recursos implementados quedarán protegidos.";
@@ -4167,9 +4629,6 @@ try {
       '[name="tipo_recurso_id"]',
     );
 
-    const campoNombreRecurso =
-      modalRecurso?.querySelector<HTMLInputElement>('[name="nombre"]');
-
     const campoEnlaceRecurso =
       modalRecurso?.querySelector<HTMLInputElement>('[name="enlace"]');
 
@@ -4238,6 +4697,24 @@ try {
     }
 
     // =================================================
+    // OBTENER DENOMINACION DEL TIPO DE RECURSO
+    // =================================================
+
+    function obtenerNombreTipoRecurso(recurso: MonitoreoRecurso): string {
+      try {
+        const catalogos = obtenerCatalogosFormularioRecurso();
+
+        return (
+          catalogos.tipos_recurso.find(
+            (tipo) => tipo.id === recurso.tipo_recurso_id,
+          )?.etiqueta ?? "Tipo de recurso no disponible"
+        );
+      } catch {
+        return "Tipo de recurso no disponible";
+      }
+    }
+
+    // =================================================
     // MENSAJES Y CONTROLES
     // =================================================
 
@@ -4256,7 +4733,6 @@ try {
 
       const campos = [
         campoTipoRecurso,
-        campoNombreRecurso,
         campoEnlaceRecurso,
         campoDisenadorRecurso,
       ];
@@ -4565,7 +5041,6 @@ try {
       if (
         !modalRecurso ||
         !campoTipoRecurso ||
-        !campoNombreRecurso ||
         !campoEnlaceRecurso ||
         !campoEstadoRecurso ||
         !cursoActual ||
@@ -4667,8 +5142,6 @@ try {
         registroActual?.estado_recurso_id ?? estadoInicial?.id ?? null,
         "Seleccione un estado",
       );
-
-      campoNombreRecurso.value = registroActual?.nombre ?? "";
 
       campoEnlaceRecurso.value = registroActual?.enlace ?? "";
 
@@ -4779,7 +5252,6 @@ try {
       if (
         !contextoRecurso ||
         !campoTipoRecurso ||
-        !campoNombreRecurso ||
         !campoEnlaceRecurso ||
         !campoEstadoRecurso ||
         !cursoActual ||
@@ -4851,20 +5323,12 @@ try {
 
       const tipoId = campoTipoRecurso.value;
 
-      const nombre = campoNombreRecurso.value.trim();
-
       const enlace = campoEnlaceRecurso.value.trim() || null;
 
       const estadoId = campoEstadoRecurso.value;
 
-      if (!tipoId || !nombre || !estadoId) {
-        mostrarErrorRecurso("Complete los campos obligatorios.");
-
-        return;
-      }
-
-      if (nombre.includes("\0")) {
-        mostrarErrorRecurso("El nombre contiene caracteres no permitidos.");
+      if (!tipoId || !estadoId) {
+        mostrarErrorRecurso("Seleccione el tipo de recurso y su estado.");
 
         return;
       }
@@ -4985,10 +5449,6 @@ try {
           cambios.tipo_recurso_id = tipoId;
         }
 
-        if (nombre !== original.nombre) {
-          cambios.nombre = nombre;
-        }
-
         if (enlace !== original.enlace) {
           cambios.enlace = enlace;
         }
@@ -5024,8 +5484,6 @@ try {
         sesion_id: contexto.sesion_id,
 
         tipo_recurso_id: tipoId,
-
-        nombre,
 
         enlace,
 
@@ -5180,7 +5638,9 @@ try {
       const accion = activo ? "reactivar" : "desactivar";
 
       if (
-        !window.confirm(`¿Desea ${accion} el recurso "${registro.nombre}"?`)
+        !window.confirm(
+          `¿Desea ${accion} el recurso "${obtenerNombreTipoRecurso(registro)}"?`,
+        )
       ) {
         return;
       }

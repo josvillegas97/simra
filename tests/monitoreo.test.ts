@@ -459,14 +459,32 @@ test("42 - Permitir trabajo fuera de horario", () => {
   );
 });
 
-test("43 - Rechazar recurso sin nombre", () => {
-  assert.equal(
-    validarCreacionMonitoreo("recursos_curso", {
-      ...recurso,
-      nombre: " ",
-    }).ok,
-    false,
+test("43 - Permitir recurso sin nombre", () => {
+  const { nombre, ...datosSinNombre } = recurso;
+
+  const resultadoSinNombre = validarCreacionMonitoreo(
+    "recursos_curso",
+    datosSinNombre,
   );
+
+  assert.equal(resultadoSinNombre.ok, true);
+
+  if (resultadoSinNombre.ok) {
+    assert.equal("nombre" in resultadoSinNombre.datos, false);
+  }
+
+  for (const valor of [null, "", " "]) {
+    const resultadoNombreOpcional = validarCreacionMonitoreo("recursos_curso", {
+      ...recurso,
+      nombre: valor,
+    });
+
+    assert.equal(resultadoNombreOpcional.ok, true);
+
+    if (resultadoNombreOpcional.ok) {
+      assert.equal(resultadoNombreOpcional.datos.nombre, null);
+    }
+  }
 });
 
 test("44 - Rechazar recurso sin estado", () => {

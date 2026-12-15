@@ -125,7 +125,7 @@ export interface RecursoCursoBase extends RegistroMonitoreo {
   curso_semestre_id: UUID;
   sesion_id: UUID;
   tipo_recurso_id: UUID;
-  nombre: string;
+  nombre: string | null;
   enlace: string | null;
   estado_recurso_id: UUID;
   fecha_implementacion: FechaHoraMonitoreo | null;
@@ -138,7 +138,7 @@ export interface CrearMonitoreoRecursoBase {
   curso_semestre_id: UUID;
   sesion_id: UUID;
   tipo_recurso_id: UUID;
-  nombre: string;
+  nombre?: string | null;
   enlace?: string | null;
   estado_recurso_id: UUID;
   activo?: boolean;
@@ -323,4 +323,54 @@ export interface MonitoreoUnidadDetalle extends MonitoreoUnidad {
 export interface MonitoreoCursoDetalle extends MonitoreoCurso {
   unidades: MonitoreoUnidadDetalle[];
   lms: MonitoreoLMS | null;
+}
+
+// =====================================================
+// 14. CREACION MASIVA DE ESTRUCTURA ACADEMICA
+// MIGRACION 055
+// =====================================================
+
+export interface CrearEstructuraAcademicaMasivaRPC {
+  p_monitoreo_curso_id: UUID;
+
+  p_cantidades_sesiones: number[];
+
+  p_ultima_unidad_esperada: number;
+
+  p_ultima_sesion_esperada: number;
+}
+
+export interface ResultadoEstructuraAcademicaMasiva {
+  monitoreo_curso_id: UUID;
+
+  unidades_creadas: number;
+
+  sesiones_creadas: number;
+
+  ultima_unidad: number;
+
+  ultima_sesion: number;
+}
+
+// =====================================================
+// 15. CREACION DE RECURSOS DESDE EL MONITOREO MATRICIAL
+// MIGRACION 056
+// =====================================================
+
+export interface CrearRecursoMatricialRPC {
+  p_curso_semestre_id: UUID;
+
+  p_sesion_id: UUID;
+
+  p_updated_at_esperado: FechaHoraMonitoreo;
+
+  p_tipo_recurso_id: UUID;
+
+  p_estado_recurso_id: UUID;
+}
+
+export interface ResultadoCreacionRecursoMatricial {
+  recurso: MonitoreoRecurso;
+
+  sesion_updated_at: FechaHoraMonitoreo;
 }

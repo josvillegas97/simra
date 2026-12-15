@@ -84,10 +84,7 @@ export type MonitoreoRecursoDetalle = MonitoreoRecurso & {
 function ordenarRecursos(registros: MonitoreoRecurso[]): MonitoreoRecurso[] {
   return [...registros].sort(
     (a, b) =>
-      a.nombre.localeCompare(b.nombre, "es", {
-        sensitivity: "base",
-        numeric: true,
-      }) || a.id.localeCompare(b.id),
+      a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
   );
 }
 

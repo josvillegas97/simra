@@ -16,12 +16,16 @@ import type {
   MonitoreoUnidad,
   CrearMonitoreoUnidad,
   ActualizarMonitoreoUnidad,
+  CrearEstructuraAcademicaMasivaRPC,
+  ResultadoEstructuraAcademicaMasiva,
   MonitoreoSesion,
   CrearMonitoreoSesion,
   ActualizarMonitoreoSesion,
   MonitoreoRecurso,
   CrearMonitoreoRecurso,
   ActualizarMonitoreoRecurso,
+  CrearRecursoMatricialRPC,
+  ResultadoCreacionRecursoMatricial,
   MonitoreoDespliegue,
   MonitoreoAvanceSesion,
   ResultadoImplementacionMonitoreo,
@@ -61,9 +65,10 @@ type RutaMonitoreo =
   | "despliegues"
   | "implementar"
   | "lms"
-  | "matricial";
+  | "matricial"
+  | "estructura-masiva";
 
-type RutaConsulta = Exclude<RutaMonitoreo, "implementar">;
+type RutaConsulta = Exclude<RutaMonitoreo, "implementar" | "estructura-masiva">;
 
 type ValorParametro = string | boolean | number | null | undefined;
 
@@ -320,8 +325,10 @@ async function ejecutar<T>(
   // 2. NOTIFICAR ESCRITURA CONFIRMADA
   // ===============================================
 
-  if (esRutaSincronizacionMonitoreo(ruta)) {
-    notificarCambioMonitoreo(ruta);
+  const rutaSincronizacion = ruta === "estructura-masiva" ? "unidades" : ruta;
+
+  if (esRutaSincronizacionMonitoreo(rutaSincronizacion)) {
+    notificarCambioMonitoreo(rutaSincronizacion);
   }
 
   // ===============================================
@@ -669,6 +676,21 @@ export function registrarRecursoMonitoreo(datos: CrearMonitoreoRecurso) {
   });
 }
 
+// =====================================================
+// REGISTRAR RECURSO DESDE LA MATRIZ
+// MIGRACION 056
+// =====================================================
+
+export function registrarRecursoMatricial(
+  datos: CrearRecursoMatricialRPC,
+): Promise<RespuestaExitoMonitoreo<ResultadoCreacionRecursoMatricial>> {
+  return ejecutar<ResultadoCreacionRecursoMatricial>("recursos", {
+    accion: "crear_matricial",
+
+    datos,
+  });
+}
+
 export function guardarRecursoMonitoreo(
   registro: IdentidadRegistro,
   datos: ActualizarMonitoreoRecurso,
@@ -969,4 +991,19 @@ export function consultarMonitoreoMatricial(
 
     signal,
   );
+}
+
+// =====================================================
+// 17. CREACION MASIVA DE ESTRUCTURA ACADEMICA
+// MIGRACION 055
+// =====================================================
+
+export function registrarEstructuraAcademicaMasiva(
+  datos: CrearEstructuraAcademicaMasivaRPC,
+): Promise<RespuestaExitoMonitoreo<ResultadoEstructuraAcademicaMasiva>> {
+  return ejecutar<ResultadoEstructuraAcademicaMasiva>("estructura-masiva", {
+    accion: "crear",
+
+    datos,
+  });
 }

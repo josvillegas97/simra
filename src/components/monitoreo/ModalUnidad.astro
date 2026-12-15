@@ -1,9 +1,17 @@
 ---
+import {
+  MAX_UNIDADES_ESTRUCTURA_MASIVA,
+  MAX_SESIONES_ESTRUCTURA_MASIVA,
+} from "../../utils/monitoreo.ts";
+
 interface Props {
   id?: string;
 }
 
 const { id = "modal-unidad" } = Astro.props;
+
+const creacionMasivaDisponible =
+  import.meta.env.DEV && import.meta.env.MODE === "test";
 
 const claseCampo =
   "block w-full rounded-lg border border-slate-300 " +
@@ -15,11 +23,16 @@ const claseCampo =
 <dialog
   id={id}
   aria-labelledby={`${id}-titulo`}
-  class="m-auto w-[calc(100%-2rem)] max-w-lg
-         rounded-xl border border-slate-200 bg-white
+  data-creacion-masiva-disponible={String(creacionMasivaDisponible)}
+  class="m-auto max-h-[calc(100dvh-2rem)]
+         w-[calc(100%-2rem)] max-w-lg
+         overflow-y-auto rounded-xl border
+         border-slate-200 bg-white
          p-0 shadow-xl backdrop:bg-black/50"
 >
   <form data-formulario-unidad>
+    <!-- ENCABEZADO -->
+
     <div class="border-b border-slate-200 px-6 py-5">
       <h2
         id={`${id}-titulo`}
@@ -32,7 +45,11 @@ const claseCampo =
       <p data-curso-unidad class="mt-1 text-sm text-slate-500"></p>
     </div>
 
+    <!-- CONTENIDO -->
+
     <div class="space-y-4 px-6 py-5">
+      <!-- MENSAJES DE ERROR -->
+
       <div
         data-error-unidad
         role="alert"
@@ -40,46 +57,183 @@ const claseCampo =
                bg-red-50 p-3 text-sm text-red-700"
       ></div>
 
-      <div>
+      <!-- MODALIDAD DE CREACION -->
+
+      <div data-selector-modo-unidad class="hidden">
         <label
-          for={`${id}-numero`}
+          for={`${id}-modo`}
           class="mb-1 block text-sm font-medium text-slate-700"
         >
-          Número de unidad *
+          Modalidad de creación
         </label>
 
-        <input
-          id={`${id}-numero`}
-          name="numero"
-          type="number"
-          min="1"
-          max="2147483647"
-          step="1"
-          required
+        <select
+          id={`${id}-modo`}
+          name="modo_creacion"
+          data-modo-unidad
           class={claseCampo}
-        />
-      </div>
-
-      <div>
-        <label
-          for={`${id}-nombre`}
-          class="mb-1 block text-sm font-medium text-slate-700"
+          disabled
         >
-          Nombre de la unidad
-        </label>
+          <option value="individual">Creación individual</option>
 
-        <input
-          id={`${id}-nombre`}
-          name="nombre"
-          type="text"
-          autocomplete="off"
-          placeholder="Ingrese el nombre de la unidad"
-          class={claseCampo}
-        />
-
-        <p class="mt-1 text-xs text-slate-500">El nombre es opcional.</p>
+          <option value="masiva">Creación masiva</option>
+        </select>
       </div>
+
+      <!-- ========================================== -->
+      <!-- CREACION INDIVIDUAL Y EDICION              -->
+      <!-- ========================================== -->
+
+      <fieldset data-campos-unidad-individual class="min-w-0 space-y-4">
+        <div>
+          <label
+            for={`${id}-numero`}
+            class="mb-1 block text-sm font-medium text-slate-700"
+          >
+            Número de unidad *
+          </label>
+
+          <input
+            id={`${id}-numero`}
+            name="numero"
+            type="number"
+            min="1"
+            max="2147483647"
+            step="1"
+            required
+            class={claseCampo}
+          />
+        </div>
+
+        <div>
+          <label
+            for={`${id}-nombre`}
+            class="mb-1 block text-sm font-medium text-slate-700"
+          >
+            Nombre de la unidad
+          </label>
+
+          <input
+            id={`${id}-nombre`}
+            name="nombre"
+            type="text"
+            autocomplete="off"
+            placeholder="Ingrese el nombre de la unidad"
+            class={claseCampo}
+          />
+
+          <p class="mt-1 text-xs text-slate-500">El nombre es opcional.</p>
+        </div>
+      </fieldset>
+
+      <!-- ========================================== -->
+      <!-- CREACION MASIVA                            -->
+      <!-- ========================================== -->
+
+      <fieldset
+        data-campos-unidad-masiva
+        class="hidden min-w-0 space-y-4"
+        disabled
+      >
+        <!-- CANTIDAD DE UNIDADES -->
+
+        <div>
+          <label
+            for={`${id}-cantidad-unidades`}
+            class="mb-1 block text-sm font-medium text-slate-700"
+          >
+            Cantidad de unidades *
+          </label>
+
+          <input
+            id={`${id}-cantidad-unidades`}
+            name="cantidad_unidades"
+            data-cantidad-unidades
+            type="number"
+            min="1"
+            max={MAX_UNIDADES_ESTRUCTURA_MASIVA}
+            step="1"
+            value="1"
+            required
+            class={claseCampo}
+          />
+        </div>
+
+        <!-- DISTRIBUCION DE SESIONES -->
+
+        <div
+          class="rounded-lg border border-slate-200
+                 bg-slate-50 p-3"
+        >
+          <div
+            class="mb-3 flex items-center
+                   justify-between gap-3"
+          >
+            <span class="text-sm font-semibold text-slate-700">Unidad</span>
+
+            <span
+              class="text-right text-sm font-semibold
+                     text-slate-700"
+            >
+              Cantidad de sesiones
+            </span>
+          </div>
+
+          <!-- FILAS GENERADAS DINAMICAMENTE -->
+
+          <div
+            data-lista-unidades-masivas
+            class="max-h-64 space-y-2
+                   overflow-y-auto pr-1"
+          ></div>
+
+          <!-- PLANTILLA PARA CADA UNIDAD -->
+
+          <template data-plantilla-unidad-masiva>
+            <label
+              data-fila-unidad-masiva
+              class="flex items-center justify-between
+                     gap-3 rounded-lg border
+                     border-slate-200 bg-white p-3"
+            >
+              <span
+                data-etiqueta-unidad-masiva
+                class="text-sm font-medium text-slate-700"
+              ></span>
+
+              <input
+                data-cantidad-sesiones-unidad
+                type="number"
+                min="0"
+                max={MAX_SESIONES_ESTRUCTURA_MASIVA}
+                step="1"
+                value="4"
+                required
+                class={`${claseCampo} max-w-24 text-center`}
+              />
+            </label>
+          </template>
+        </div>
+
+        <!-- RESUMEN DE LA OPERACION -->
+
+        <div
+          data-resumen-estructura-masiva
+          aria-live="polite"
+          class="rounded-lg border border-blue-200
+                 bg-blue-50 p-3 text-sm text-blue-800"
+        ></div>
+
+        <p class="text-xs text-slate-500">
+          Las unidades y sesiones existentes se conservarán. La numeración
+          continuará desde el último registro.
+        </p>
+      </fieldset>
     </div>
+
+    <!-- ============================================ -->
+    <!-- ACCIONES                                     -->
+    <!-- ============================================ -->
 
     <div
       class="flex flex-wrap justify-end gap-2

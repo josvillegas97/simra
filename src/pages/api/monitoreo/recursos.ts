@@ -47,6 +47,7 @@ const PARAMETROS_CONSULTA = [
 
 const ACCIONES = [
   "crear",
+  "crear_matricial",
   "actualizar",
   "asignar_disenador",
   "retirar_disenador",
@@ -298,6 +299,33 @@ export const POST: APIRoute = async ({ request, url }) => {
       return responderExitoMonitoreo(
         registro,
         "Recurso registrado correctamente.",
+        201,
+      );
+    }
+
+    // =============================================
+    // 5.1.1. CREAR RECURSO DESDE LA MATRIZ
+    // =============================================
+
+    if (accion === "crear_matricial") {
+      validarCamposSolicitudMonitoreo(
+        solicitud,
+
+        ["accion", "datos"],
+
+        ["accion", "datos"],
+      );
+
+      const { crearRecursoMatricial } =
+        await import("../../../services/monitoreo-recurso-matricial.server.ts");
+
+      const resultado = await crearRecursoMatricial(solicitud.datos);
+
+      return responderExitoMonitoreo(
+        resultado,
+
+        "Recurso matricial registrado correctamente.",
+
         201,
       );
     }

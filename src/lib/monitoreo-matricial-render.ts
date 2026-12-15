@@ -445,6 +445,92 @@ function crearSelectorTIMatricial(
 }
 
 // =====================================================
+// 6.1. SELECTORES PARA NUEVOS RECURSOS MATRICIALES
+// =====================================================
+
+function crearSelectorNuevoRecursoMatricial(
+  campo: "tipo" | "estado",
+
+  bloque: BloqueSesionMatricial,
+
+  cursoSemestreId: string,
+
+  opciones: readonly {
+    id: string;
+    nombre: string;
+  }[],
+): HTMLSelectElement {
+  const selector = document.createElement("select");
+
+  // ===================================================
+  // IDENTIFICAR CONTROL
+  // ===================================================
+
+  selector.className = "matriz-select";
+
+  selector.dataset.matrizNuevoRecurso = campo;
+
+  selector.dataset.cursoSemestreId = cursoSemestreId;
+
+  selector.dataset.sesionId = bloque.sesion.id;
+
+  selector.dataset.sesionUpdatedAt = bloque.sesion.updated_at;
+
+  // ===================================================
+  // ACCESIBILIDAD
+  // ===================================================
+
+  const etiqueta =
+    campo === "tipo"
+      ? "Seleccionar tipo de recurso"
+      : "Seleccionar estado del recurso";
+
+  selector.title = etiqueta;
+
+  selector.setAttribute(
+    "aria-label",
+    `${etiqueta} de la sesión ${bloque.sesion.numero}`,
+  );
+
+  // ===================================================
+  // OPCION INICIAL
+  // ===================================================
+
+  const opcionInicial = document.createElement("option");
+
+  opcionInicial.value = "";
+
+  opcionInicial.textContent =
+    campo === "tipo" ? "Seleccionar recurso" : "Seleccionar estado";
+
+  selector.append(opcionInicial);
+
+  // ===================================================
+  // OPCIONES DEL CATALOGO OFICIAL
+  // ===================================================
+
+  for (const registro of opciones) {
+    const opcion = document.createElement("option");
+
+    opcion.value = registro.id;
+
+    opcion.textContent = registro.nombre;
+
+    selector.append(opcion);
+  }
+
+  // ===================================================
+  // ESTADO INICIAL DEL CONTROL
+  // ===================================================
+
+  selector.value = "";
+
+  selector.disabled = campo === "estado" || opciones.length === 0;
+
+  return selector;
+}
+
+// =====================================================
 // 7. RENDERIZAR BLOQUE DE SESION
 // =====================================================
 
@@ -480,11 +566,21 @@ function renderizarBloqueSesion(
   // ===============================================
 
   if (bloque.recursos.length === 0) {
-    crearCelda(primeraFila, "Sin recursos", "matriz-sin-recursos");
+    // =================================================
+    // CREAR CELDAS DE LA SESION
+    // =================================================
+
+    const celdaRecurso = crearCelda(
+      primeraFila,
+      "Sin recursos",
+      "matriz-sin-recursos",
+    );
 
     crearCelda(primeraFila, `U${bloque.unidad.numero}`, "matriz-celda-centro");
 
     crearCelda(primeraFila, "—");
+
+    // RESPONSABLE TI
 
     const celdaTI = crearCelda(primeraFila, null);
 
@@ -492,7 +588,101 @@ function renderizarBloqueSesion(
       crearSelectorTIMatricial(bloque, catalogos, cursoSemestreId),
     );
 
-    crearCelda(primeraFila, "—", "matriz-fin-grupo");
+    // ESTADO DEL RECURSO
+
+    const celdaEstado = crearCelda(primeraFila, "—", "matriz-fin-grupo");
+
+    // =================================================
+    // VALIDAR DISPONIBILIDAD DE CREACION
+    // =================================================
+
+    const puedeCrearRecurso =
+      import.meta.env.DEV &&
+      import.meta.env.MODE === "test" &&
+      bloque.unidad.activo &&
+      bloque.sesion.activo &&
+      bloque.sesion.tipo_sesion === "recursos" &&
+      Boolean(bloque.sesion.updated_at);
+
+    if (!puedeCrearRecurso) {
+      return cantidad;
+    }
+
+    // =================================================
+    // TIPOS DE RECURSO DISPONIBLES
+    // =================================================
+
+    const tiposDisponibles = catalogos.tipos_recurso.filter(
+      (tipo) => tipo.activo,
+    );
+
+    // =================================================
+    // ESTADOS DISPONIBLES PARA NUEVOS RECURSOS
+    // =================================================
+
+    const estadosDisponibles = catalogos.estados_recurso.filter((estado) => {
+      if (!estado.activo) {
+        return false;
+      }
+
+      const nombreNormalizado = estado.nombre
+        .trim()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+
+      if (
+        estado.codigo === "evaluacion" ||
+        nombreNormalizado === "evaluacion"
+      ) {
+        return false;
+      }
+
+      if (estado.codigo === "aprobado" || estado.codigo === "implementado") {
+        return false;
+      }
+
+      return true;
+    });
+
+    // =================================================
+    // VALIDAR CATALOGOS DISPONIBLES
+    // =================================================
+
+    if (tiposDisponibles.length === 0 || estadosDisponibles.length === 0) {
+      celdaRecurso.title =
+        "No se dispone de tipos de recurso o estados activos.";
+
+      return cantidad;
+    }
+
+    // =================================================
+    // SELECTOR DE TIPO DE RECURSO
+    // =================================================
+
+    const selectorRecurso = crearSelectorNuevoRecursoMatricial(
+      "tipo",
+      bloque,
+      cursoSemestreId,
+      tiposDisponibles,
+    );
+
+    celdaRecurso.replaceChildren(selectorRecurso);
+
+    celdaRecurso.classList.remove("matriz-sin-recursos");
+
+    // =================================================
+    // SELECTOR DE ESTADO
+    // =================================================
+
+    const selectorEstado = crearSelectorNuevoRecursoMatricial(
+      "estado",
+      bloque,
+      cursoSemestreId,
+      estadosDisponibles,
+    );
+
+    celdaEstado.replaceChildren(selectorEstado);
 
     return cantidad;
   }
@@ -568,10 +758,12 @@ function renderizarBloqueSesion(
 
     celdaRecurso.replaceChildren(selectorRecurso);
 
-    celdaRecurso.title = recurso.nombre;
+    celdaRecurso.title =
+      catalogos.tipos_recurso.find(
+        (tipo) => tipo.id === recurso.tipo_recurso_id,
+      )?.nombre ?? "Tipo de recurso no disponible";
 
     celdaRecurso.dataset.recursoId = recurso.id;
-
     // Unidad agrupada.
 
     if (indice === 0) {

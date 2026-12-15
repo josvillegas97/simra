@@ -18,6 +18,8 @@ import type {
   CreacionPorTablaMonitoreo,
   ActualizacionPorTablaMonitoreo,
   ImplementarMonitoreoRPC,
+  CrearEstructuraAcademicaMasivaRPC,
+  CrearRecursoMatricialRPC,
 } from "../types/monitoreo.ts";
 
 // =====================================================
@@ -98,7 +100,7 @@ const CONFIGURACION: Record<TablaMonitoreo, ConfiguracionTabla> = {
       curso_semestre_id: "uuid",
       sesion_id: "uuid",
       tipo_recurso_id: "uuid",
-      nombre: "texto",
+      nombre: "texto_nullable",
       enlace: "texto_nullable",
       disenador_id: "uuid_nullable",
       tipo_personal: "tipo_personal_nullable",
@@ -110,7 +112,6 @@ const CONFIGURACION: Record<TablaMonitoreo, ConfiguracionTabla> = {
       "curso_semestre_id",
       "sesion_id",
       "tipo_recurso_id",
-      "nombre",
       "estado_recurso_id",
     ],
     inmutables: ["curso_semestre_id", "sesion_id"],
@@ -634,6 +635,309 @@ export function validarImplementacionMonitoreo(
       p_sesion_id: sesion,
       p_updated_at_esperado: version,
       p_recurso_id: recurso,
+    },
+  };
+}
+
+// =====================================================
+// 13. VALIDAR CREACION MASIVA DE ESTRUCTURA ACADEMICA
+// MIGRACION 055
+// =====================================================
+
+export const MAX_UNIDADES_ESTRUCTURA_MASIVA = 50;
+
+export const MAX_SESIONES_ESTRUCTURA_MASIVA = 200;
+
+const MAX_NUMERO_ESTRUCTURA_ACADEMICA = 2147483647;
+
+// =====================================================
+// 13.1. VALIDAR NUMEROS ENTEROS
+// =====================================================
+
+function esEnteroEstructuraMasiva(
+  valor: unknown,
+  maximo: number,
+): valor is number {
+  return (
+    typeof valor === "number" &&
+    Number.isInteger(valor) &&
+    valor >= 0 &&
+    valor <= maximo
+  );
+}
+
+// =====================================================
+// 13.2. VALIDAR SOLICITUD DE CREACION MASIVA
+// =====================================================
+
+export function validarCreacionEstructuraAcademicaMasiva(
+  entrada: unknown,
+): ResultadoValidacionMonitoreo<CrearEstructuraAcademicaMasivaRPC> {
+  const errores: ErroresMonitoreo = {};
+
+  // ===================================================
+  // VALIDAR OBJETO
+  // ===================================================
+
+  if (!esObjetoMonitoreo(entrada)) {
+    return {
+      ok: false,
+      errores: {
+        datos: "Los datos enviados no son válidos.",
+      },
+    };
+  }
+
+  // ===================================================
+  // VALIDAR CAMPOS AUTORIZADOS
+  // ===================================================
+
+  const permitidos = [
+    "p_monitoreo_curso_id",
+    "p_cantidades_sesiones",
+    "p_ultima_unidad_esperada",
+    "p_ultima_sesion_esperada",
+  ];
+
+  for (const campo of Object.keys(entrada)) {
+    if (!permitidos.includes(campo)) {
+      errores[`campo:${campo}`] = "Este campo no está permitido.";
+    }
+  }
+
+  // ===================================================
+  // RECUPERAR PARAMETROS
+  // ===================================================
+
+  const curso = entrada.p_monitoreo_curso_id;
+
+  const cantidades = entrada.p_cantidades_sesiones;
+
+  const ultimaUnidad = entrada.p_ultima_unidad_esperada;
+
+  const ultimaSesion = entrada.p_ultima_sesion_esperada;
+
+  // ===================================================
+  // VALIDAR CURSO
+  // ===================================================
+
+  if (!esUUIDMonitoreo(curso)) {
+    errores.p_monitoreo_curso_id = "Seleccione un curso válido.";
+  }
+
+  // ===================================================
+  // VALIDAR CANTIDAD DE UNIDADES Y SESIONES
+  // ===================================================
+
+  const sesionesPorUnidad: number[] = [];
+
+  let totalSesiones = 0;
+
+  if (
+    !Array.isArray(cantidades) ||
+    cantidades.length === 0 ||
+    cantidades.length > MAX_UNIDADES_ESTRUCTURA_MASIVA
+  ) {
+    errores.p_cantidades_sesiones = `Debe registrar entre 1 y ${MAX_UNIDADES_ESTRUCTURA_MASIVA} unidades.`;
+  } else {
+    for (const cantidad of cantidades) {
+      if (!esEnteroEstructuraMasiva(cantidad, MAX_SESIONES_ESTRUCTURA_MASIVA)) {
+        errores.p_cantidades_sesiones =
+          "La cantidad de sesiones de cada unidad no es válida.";
+
+        break;
+      }
+
+      sesionesPorUnidad.push(cantidad);
+
+      totalSesiones += cantidad;
+    }
+
+    if (totalSesiones > MAX_SESIONES_ESTRUCTURA_MASIVA) {
+      errores.p_cantidades_sesiones = `No puede crear más de ${MAX_SESIONES_ESTRUCTURA_MASIVA} sesiones por operación.`;
+    }
+  }
+
+  // ===================================================
+  // VALIDAR NUMERACION ESPERADA
+  // ===================================================
+
+  if (
+    !esEnteroEstructuraMasiva(ultimaUnidad, MAX_NUMERO_ESTRUCTURA_ACADEMICA)
+  ) {
+    errores.p_ultima_unidad_esperada =
+      "La numeración de unidades no es válida.";
+  } else if (
+    ultimaUnidad + sesionesPorUnidad.length >
+    MAX_NUMERO_ESTRUCTURA_ACADEMICA
+  ) {
+    errores.p_ultima_unidad_esperada =
+      "Se ha superado el límite de numeración de unidades.";
+  }
+
+  if (
+    !esEnteroEstructuraMasiva(ultimaSesion, MAX_NUMERO_ESTRUCTURA_ACADEMICA)
+  ) {
+    errores.p_ultima_sesion_esperada =
+      "La numeración de sesiones no es válida.";
+  } else if (ultimaSesion + totalSesiones > MAX_NUMERO_ESTRUCTURA_ACADEMICA) {
+    errores.p_ultima_sesion_esperada =
+      "Se ha superado el límite de numeración de sesiones.";
+  }
+
+  // ===================================================
+  // VERIFICAR RESULTADO
+  // ===================================================
+
+  if (
+    !esUUIDMonitoreo(curso) ||
+    !esEnteroEstructuraMasiva(ultimaUnidad, MAX_NUMERO_ESTRUCTURA_ACADEMICA) ||
+    !esEnteroEstructuraMasiva(ultimaSesion, MAX_NUMERO_ESTRUCTURA_ACADEMICA) ||
+    Object.keys(errores).length > 0
+  ) {
+    return {
+      ok: false,
+      errores,
+    };
+  }
+
+  // ===================================================
+  // DEVOLVER PARAMETROS VALIDADOS
+  // ===================================================
+
+  return {
+    ok: true,
+
+    datos: {
+      p_monitoreo_curso_id: curso,
+
+      p_cantidades_sesiones: sesionesPorUnidad,
+
+      p_ultima_unidad_esperada: ultimaUnidad,
+
+      p_ultima_sesion_esperada: ultimaSesion,
+    },
+  };
+}
+
+// =====================================================
+// 14. VALIDAR CREACION DE RECURSO MATRICIAL
+// MIGRACION 056
+// =====================================================
+
+export function validarCreacionRecursoMatricial(
+  entrada: unknown,
+): ResultadoValidacionMonitoreo<CrearRecursoMatricialRPC> {
+  const errores: ErroresMonitoreo = {};
+
+  // ===================================================
+  // VALIDAR OBJETO
+  // ===================================================
+
+  if (!esObjetoMonitoreo(entrada)) {
+    return {
+      ok: false,
+      errores: {
+        datos: "Los datos enviados no son válidos.",
+      },
+    };
+  }
+
+  // ===================================================
+  // VALIDAR CAMPOS AUTORIZADOS
+  // ===================================================
+
+  const permitidos = [
+    "p_curso_semestre_id",
+    "p_sesion_id",
+    "p_updated_at_esperado",
+    "p_tipo_recurso_id",
+    "p_estado_recurso_id",
+  ];
+
+  for (const campo of Object.keys(entrada)) {
+    if (!permitidos.includes(campo)) {
+      errores[`campo:${campo}`] = "Este campo no está permitido.";
+    }
+  }
+
+  // ===================================================
+  // RECUPERAR PARAMETROS
+  // ===================================================
+
+  const curso = entrada.p_curso_semestre_id;
+
+  const sesion = entrada.p_sesion_id;
+
+  const version = entrada.p_updated_at_esperado;
+
+  const tipo = entrada.p_tipo_recurso_id;
+
+  const estado = entrada.p_estado_recurso_id;
+
+  // ===================================================
+  // VALIDAR IDENTIFICADORES
+  // ===================================================
+
+  if (!esUUIDMonitoreo(curso)) {
+    errores.p_curso_semestre_id = "El curso seleccionado no es válido.";
+  }
+
+  if (!esUUIDMonitoreo(sesion)) {
+    errores.p_sesion_id = "La sesión seleccionada no es válida.";
+  }
+
+  if (!esUUIDMonitoreo(tipo)) {
+    errores.p_tipo_recurso_id = "Seleccione un tipo de recurso válido.";
+  }
+
+  if (!esUUIDMonitoreo(estado)) {
+    errores.p_estado_recurso_id = "Seleccione un estado válido.";
+  }
+
+  // ===================================================
+  // VALIDAR VERSION DE LA SESION
+  // ===================================================
+
+  if (!esVersionMonitoreo(version)) {
+    errores.p_updated_at_esperado = "La versión de la sesión no es válida.";
+  }
+
+  // ===================================================
+  // VERIFICAR RESULTADO
+  // ===================================================
+
+  if (
+    !esUUIDMonitoreo(curso) ||
+    !esUUIDMonitoreo(sesion) ||
+    !esUUIDMonitoreo(tipo) ||
+    !esUUIDMonitoreo(estado) ||
+    !esVersionMonitoreo(version) ||
+    Object.keys(errores).length > 0
+  ) {
+    return {
+      ok: false,
+      errores,
+    };
+  }
+
+  // ===================================================
+  // DEVOLVER PARAMETROS VALIDADOS
+  // ===================================================
+
+  return {
+    ok: true,
+
+    datos: {
+      p_curso_semestre_id: curso,
+
+      p_sesion_id: sesion,
+
+      p_updated_at_esperado: version,
+
+      p_tipo_recurso_id: tipo,
+
+      p_estado_recurso_id: estado,
     },
   };
 }

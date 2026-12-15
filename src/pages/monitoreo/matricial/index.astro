@@ -256,7 +256,12 @@ try {
     obtenerOpcionesFiltrosMonitoreo,
   } from "../../../lib/monitoreo-filtros";
 
-  import { consultarMonitoreoMatricial } from "../../../lib/monitoreo-api";
+  import {
+    consultarMonitoreoMatricial,
+    registrarRecursoMatricial,
+  } from "../../../lib/monitoreo-api";
+
+  import { validarCreacionRecursoMatricial } from "../../../utils/monitoreo.ts";
 
   import { inicializarActualizacionMonitoreo } from "../../../lib/monitoreo-sincronizacion";
 
@@ -826,6 +831,7 @@ try {
         HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement
       >(
         'select[data-matriz-editable="true"], ' +
+          "select[data-matriz-nuevo-recurso], " +
           'textarea[data-matriz-editable="true"], ' +
           'button[data-editar-horario="true"]',
       );
@@ -1909,9 +1915,7 @@ try {
         {
           curso: filaVisual.curso.nombre_curso,
 
-          recurso: tipoRecurso
-            ? `${recurso.nombre} · ${tipoRecurso.nombre}`
-            : recurso.nombre,
+          recurso: tipoRecurso?.nombre ?? "Tipo de recurso no disponible",
 
           disenador,
 
@@ -2696,6 +2700,411 @@ try {
 
         actualizarPaginacion();
       }
+    }
+
+    // ===============================================
+    // 7.5.14. REGISTRAR NUEVO RECURSO MATRICIAL
+    // ===============================================
+
+    async function guardarNuevoRecursoMatricial(
+      selectorTipo: HTMLSelectElement,
+
+      selectorEstado: HTMLSelectElement,
+    ): Promise<void> {
+      // =============================================
+      // VALIDAR DISPONIBILIDAD
+      // =============================================
+
+      if (
+        guardandoMatricial ||
+        consultando ||
+        requiereRecuperacionMatricial ||
+        escrituraDenegadaMatricial ||
+        !resultadoActual ||
+        !componenteMatriz ||
+        !raiz ||
+        !selectorTipo.value ||
+        !selectorEstado.value
+      ) {
+        return;
+      }
+
+      // =============================================
+      // VALIDAR PARAMETROS
+      // =============================================
+
+      const validacion = validarCreacionRecursoMatricial({
+        p_curso_semestre_id: selectorTipo.dataset.cursoSemestreId,
+
+        p_sesion_id: selectorTipo.dataset.sesionId,
+
+        p_updated_at_esperado: selectorTipo.dataset.sesionUpdatedAt,
+
+        p_tipo_recurso_id: selectorTipo.value,
+
+        p_estado_recurso_id: selectorEstado.value,
+      });
+
+      if (!validacion.ok) {
+        selectorEstado.value = "";
+
+        mostrarEstadoGuardadoMatricial(
+          Object.values(validacion.errores)[0] ??
+            "Revise los datos seleccionados.",
+
+          "error",
+        );
+
+        return;
+      }
+
+      const datos = validacion.datos;
+
+      // =============================================
+      // VALIDAR SESION EXISTENTE
+      // =============================================
+
+      const fila = resultadoActual.filas.find(
+        (registro) => registro.curso_semestre_id === datos.p_curso_semestre_id,
+      );
+
+      const unidad = fila?.monitoreo?.unidades.find((registro) =>
+        registro.sesiones.some((sesion) => sesion.id === datos.p_sesion_id),
+      );
+
+      const sesion = unidad?.sesiones.find(
+        (registro) => registro.id === datos.p_sesion_id,
+      );
+
+      if (
+        !unidad?.activo ||
+        !sesion?.activo ||
+        sesion.tipo_sesion !== "recursos" ||
+        sesion.updated_at !== datos.p_updated_at_esperado ||
+        sesion.recursos.some((recurso) => recurso.activo)
+      ) {
+        selectorTipo.value = "";
+
+        selectorEstado.value = "";
+
+        selectorEstado.disabled = true;
+
+        establecerRecuperacionMatricial(true);
+
+        mostrarEstadoGuardadoMatricial(
+          "La estructura académica ha cambiado. Consulte nuevamente la matriz.",
+
+          "error",
+        );
+
+        actualizarInterfazFiltros();
+
+        actualizarPaginacion();
+
+        return;
+      }
+
+      // =============================================
+      // CONSERVAR CONTEXTO Y POSICION
+      // =============================================
+
+      const consulta = {
+        ...filtros,
+
+        pagina: resultadoActual.pagina,
+      };
+
+      const desplazamientoHorizontal = contenedorScroll?.scrollLeft ?? 0;
+
+      const desplazamientoVertical = contenedorScroll?.scrollTop ?? 0;
+
+      const estadoInertAnterior = raiz.inert;
+
+      let desbloquearControles: (() => void) | undefined;
+
+      let escrituraIniciada = false;
+
+      let escrituraConfirmada = false;
+
+      guardandoMatricial = true;
+
+      try {
+        // ===========================================
+        // BLOQUEAR INTERACCIONES
+        // ===========================================
+
+        desbloquearControles =
+          bloquearControlesGuardadoMatricial(componenteMatriz);
+
+        selectorTipo.disabled = true;
+
+        selectorEstado.disabled = true;
+
+        raiz.inert = true;
+
+        actualizarInterfazFiltros();
+
+        actualizarPaginacion();
+
+        mostrarEstadoGuardadoMatricial(
+          "Registrando recurso...",
+
+          "guardando",
+        );
+
+        // ===========================================
+        // EJECUTAR CREACION TRANSACCIONAL
+        // ===========================================
+
+        escrituraIniciada = true;
+
+        const respuesta = await registrarRecursoMatricial(datos);
+
+        escrituraConfirmada = true;
+
+        // ===========================================
+        // VALIDAR RESPUESTA
+        // ===========================================
+
+        const recurso = respuesta.datos?.recurso;
+
+        if (
+          !recurso?.id ||
+          recurso.curso_semestre_id !== datos.p_curso_semestre_id ||
+          recurso.sesion_id !== datos.p_sesion_id ||
+          recurso.tipo_recurso_id !== datos.p_tipo_recurso_id ||
+          recurso.estado_recurso_id !== datos.p_estado_recurso_id
+        ) {
+          throw new Error("RESPUESTA_RECURSO_MATRICIAL_INCONSISTENTE");
+        }
+
+        // ===========================================
+        // RECUPERAR INFORMACION OFICIAL
+        // ===========================================
+
+        mostrarEstadoGuardadoMatricial(
+          "Recurso registrado. Actualizando matriz...",
+
+          "guardando",
+        );
+
+        const resultadoActualizado =
+          await consultarMonitoreoMatricial(consulta);
+
+        mostrarResultadoConsulta(resultadoActualizado);
+
+        // ===========================================
+        // RESTAURAR POSICION DE LA MATRIZ
+        // ===========================================
+
+        if (contenedorScroll) {
+          contenedorScroll.scrollLeft = desplazamientoHorizontal;
+
+          contenedorScroll.scrollTop = desplazamientoVertical;
+        }
+
+        // ===========================================
+        // INFORMAR RESULTADO
+        // ===========================================
+
+        mostrarEstadoGuardadoMatricial(
+          respuesta.mensaje || "Recurso registrado correctamente.",
+
+          "guardado",
+        );
+      } catch (error) {
+        // ===========================================
+        // PROCESAR ERROR O CONFLICTO
+        // ===========================================
+
+        const clasificacion = clasificarErrorGuardadoMatricial(
+          error,
+
+          {
+            escritura_iniciada: escrituraIniciada,
+
+            escritura_confirmada: escrituraConfirmada,
+          },
+        );
+
+        selectorEstado.value = "";
+
+        if (clasificacion.tipo === "acceso") {
+          escrituraDenegadaMatricial = true;
+        }
+
+        if (
+          clasificacion.requiere_consulta ||
+          clasificacion.bloquear_edicion ||
+          escrituraConfirmada
+        ) {
+          requiereRecuperacionMatricial = true;
+
+          selectorTipo.value = "";
+        }
+
+        let mensaje = clasificacion.mensaje;
+
+        if (requiereRecuperacionMatricial) {
+          mensaje += " Consulte nuevamente la matriz antes de continuar.";
+        }
+
+        mostrarNotificacion(mensaje, "error");
+
+        mostrarEstadoGuardadoMatricial(
+          mensaje,
+
+          "error",
+        );
+      } finally {
+        // ===========================================
+        // RESTABLECER INTERACCIONES
+        // ===========================================
+
+        desbloquearControles?.();
+
+        guardandoMatricial = false;
+
+        raiz.inert = estadoInertAnterior;
+
+        if (selectorTipo.isConnected) {
+          selectorTipo.disabled = false;
+        }
+
+        if (selectorEstado.isConnected) {
+          selectorEstado.disabled = !selectorTipo.value;
+        }
+
+        if (requiereRecuperacionMatricial || escrituraDenegadaMatricial) {
+          aplicarBloqueoRecuperacionMatricial();
+        }
+
+        actualizarInterfazFiltros();
+
+        actualizarPaginacion();
+      }
+    }
+
+    // ===============================================
+    // 7.5.15. INICIALIZAR CREACION MATRICIAL
+    // ===============================================
+
+    function inicializarCreacionRecursoMatricial(): void {
+      if (!componenteMatriz) {
+        return;
+      }
+
+      if (componenteMatriz.dataset.creacionRecursoInicializada === "true") {
+        return;
+      }
+
+      componenteMatriz.dataset.creacionRecursoInicializada = "true";
+
+      componenteMatriz.addEventListener(
+        "change",
+
+        (evento) => {
+          // =========================================
+          // IDENTIFICAR CONTROL
+          // =========================================
+
+          const control = evento.target;
+
+          if (
+            !(control instanceof HTMLSelectElement) ||
+            !control.hasAttribute("data-matriz-nuevo-recurso")
+          ) {
+            return;
+          }
+
+          // =========================================
+          // RECUPERAR CONTROLES DE LA MISMA SESION
+          // =========================================
+
+          const filaHTML = control.closest("tr");
+
+          if (!filaHTML) {
+            return;
+          }
+
+          const controles = Array.from(
+            filaHTML.querySelectorAll<HTMLSelectElement>(
+              "select[data-matriz-nuevo-recurso]",
+            ),
+          ).filter(
+            (selector) =>
+              selector.dataset.sesionId === control.dataset.sesionId &&
+              selector.dataset.cursoSemestreId ===
+                control.dataset.cursoSemestreId,
+          );
+
+          const selectorTipo = controles.find(
+            (selector) => selector.dataset.matrizNuevoRecurso === "tipo",
+          );
+
+          const selectorEstado = controles.find(
+            (selector) => selector.dataset.matrizNuevoRecurso === "estado",
+          );
+
+          if (
+            !selectorTipo ||
+            !selectorEstado ||
+            selectorTipo.dataset.sesionUpdatedAt !==
+              selectorEstado.dataset.sesionUpdatedAt
+          ) {
+            return;
+          }
+
+          // =========================================
+          // PROTEGER OPERACIONES EN CURSO
+          // =========================================
+
+          if (
+            guardandoMatricial ||
+            consultando ||
+            requiereRecuperacionMatricial ||
+            escrituraDenegadaMatricial
+          ) {
+            selectorTipo.value = "";
+
+            selectorEstado.value = "";
+
+            selectorEstado.disabled = true;
+
+            return;
+          }
+
+          // =========================================
+          // CAMBIO DEL TIPO DE RECURSO
+          // =========================================
+
+          if (control.dataset.matrizNuevoRecurso === "tipo") {
+            selectorEstado.value = "";
+
+            selectorEstado.disabled = !selectorTipo.value;
+
+            return;
+          }
+
+          // =========================================
+          // ESPERAR AMBAS SELECCIONES
+          // =========================================
+
+          if (!selectorTipo.value || !selectorEstado.value) {
+            return;
+          }
+
+          // =========================================
+          // EJECUTAR GUARDADO AUTOMATICO
+          // =========================================
+
+          void guardarNuevoRecursoMatricial(
+            selectorTipo,
+
+            selectorEstado,
+          );
+        },
+      );
     }
 
     // ===============================================
@@ -3603,6 +4012,8 @@ try {
         },
       },
     );
+
+    inicializarCreacionRecursoMatricial();
 
     inicializarEdicionHorarioMatricial();
 

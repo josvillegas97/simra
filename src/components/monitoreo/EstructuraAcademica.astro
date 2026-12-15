@@ -498,7 +498,7 @@ const responsablesTIVisuales = responsablesTI.map((registro) => ({
     ): HTMLElement {
       const tarjeta = crearElemento(
         "article",
-        "rounded-lg border border-slate-200 " + "bg-white p-4",
+        "rounded-lg border border-slate-300 " + "bg-white/40 p-4",
       );
 
       tarjeta.dataset.recursoId = recurso.id;
@@ -539,15 +539,9 @@ const responsablesTIVisuales = responsablesTI.map((registro) => ({
 
       informacion.append(
         crearElemento(
-          "p",
-          "text-xs font-semibold uppercase " + "tracking-wide text-blue-600",
-          tipo,
-        ),
-
-        crearElemento(
           "h6",
-          "mt-1 break-words text-sm " + "font-semibold text-slate-800",
-          recurso.nombre,
+          "break-words text-sm font-semibold text-blue-700",
+          tipo,
         ),
       );
 
@@ -755,7 +749,21 @@ const responsablesTIVisuales = responsablesTI.map((registro) => ({
 
       const recursos = [...sesion.recursos]
         .filter((recurso) => mostrarInactivos!.checked || recurso.activo)
-        .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+        .sort((a, b) => {
+          const tipoA = obtenerEtiquetaRecurso(
+            catalogosRecursos.tipos_recurso,
+            a.tipo_recurso_id,
+            "Sin tipo",
+          );
+
+          const tipoB = obtenerEtiquetaRecurso(
+            catalogosRecursos.tipos_recurso,
+            b.tipo_recurso_id,
+            "Sin tipo",
+          );
+
+          return tipoA.localeCompare(tipoB, "es");
+        });
 
       const encabezado = crearElemento(
         "div",
@@ -792,7 +800,7 @@ const responsablesTIVisuales = responsablesTI.map((registro) => ({
           crearElemento(
             "p",
             "rounded-lg border border-dashed " +
-              "border-slate-200 bg-white p-4 " +
+              "border-slate-300 bg-white/40 p-4 " +
               "text-center text-sm text-slate-500",
             "Sin recursos académicos disponibles.",
           ),
@@ -838,7 +846,8 @@ const responsablesTIVisuales = responsablesTI.map((registro) => ({
     ): HTMLElement {
       const panel = crearElemento(
         "section",
-        "mt-4 space-y-4 rounded-lg border " + "border-slate-200 bg-white p-4",
+        "mt-4 space-y-4 rounded-lg border " +
+          "border-slate-300 bg-white/40 p-4",
       );
 
       panel.dataset.despliegueSesionId = sesion.id;
@@ -1160,14 +1169,19 @@ const responsablesTIVisuales = responsablesTI.map((registro) => ({
     function renderizarSesion(
       sesion: SesionDetalle,
       unidad: UnidadDetalle,
+      indice: number,
     ): HTMLElement {
+      const claseFondo =
+        indice % 2 === 0
+          ? "border-slate-200 bg-slate-50"
+          : "border-slate-400 bg-slate-300";
+
       const tarjeta = crearElemento(
         "article",
-        "rounded-lg border border-slate-200 " + "bg-slate-50 p-4",
+        `rounded-lg border p-4 ${claseFondo}`,
       );
 
       tarjeta.dataset.sesionId = sesion.id;
-
       const encabezado = crearElemento(
         "div",
         "flex flex-wrap items-center " + "justify-between gap-2",
@@ -1361,8 +1375,8 @@ const responsablesTIVisuales = responsablesTI.map((registro) => ({
           ),
         );
       } else {
-        for (const sesion of sesiones) {
-          contenido.append(renderizarSesion(sesion, unidad));
+        for (const [indice, sesion] of sesiones.entries()) {
+          contenido.append(renderizarSesion(sesion, unidad, indice));
         }
       }
 

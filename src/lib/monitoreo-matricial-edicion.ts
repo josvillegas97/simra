@@ -92,6 +92,13 @@ export function inicializarEdicionMatricial(
     "change",
 
     (evento) => {
+      if (
+        evento.target instanceof HTMLSelectElement &&
+        evento.target.hasAttribute("data-matriz-nuevo-recurso")
+      ) {
+        return;
+      }
+
       const control = obtenerControlEditableMatricial(evento.target);
 
       if (!(control instanceof HTMLSelectElement)) {
