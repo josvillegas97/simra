@@ -10,8 +10,7 @@ interface Props {
 
 const { id = "modal-unidad" } = Astro.props;
 
-const creacionMasivaDisponible =
-  import.meta.env.DEV && import.meta.env.MODE === "test";
+const creacionMasivaDisponible = import.meta.env.DEV;
 
 const claseCampo =
   "block w-full rounded-lg border border-slate-300 " +

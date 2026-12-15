@@ -26,18 +26,11 @@ import {
 } from "./monitoreo-base.server.ts";
 
 // =====================================================
-// 1. PROTECCION TEMPORAL DEL ENTORNO
+// 1. PROTECCION DEL ENTORNO
 // =====================================================
 
 function verificarEntornoRecursoMatricial(): void {
   verificarEntornoMonitoreo();
-
-  if (import.meta.env.MODE !== "test") {
-    throw new ErrorMonitoreo(
-      "ACCESO_NO_DISPONIBLE",
-      "El registro matricial de recursos solo está disponible en SIMRA-TEST.",
-    );
-  }
 }
 
 // =====================================================

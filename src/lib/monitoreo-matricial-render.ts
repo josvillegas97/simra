@@ -598,7 +598,6 @@ function renderizarBloqueSesion(
 
     const puedeCrearRecurso =
       import.meta.env.DEV &&
-      import.meta.env.MODE === "test" &&
       bloque.unidad.activo &&
       bloque.sesion.activo &&
       bloque.sesion.tipo_sesion === "recursos" &&

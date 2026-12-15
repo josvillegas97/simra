@@ -20,18 +20,11 @@ import {
 } from "./monitoreo-base.server.ts";
 
 // =====================================================
-// 1. PROTECCION TEMPORAL DE LA FUNCIONALIDAD
+// 1. PROTECCION DEL ENTORNO
 // =====================================================
 
 function verificarEntornoEstructuraMasiva(): void {
   verificarEntornoMonitoreo();
-
-  if (import.meta.env.MODE !== "test") {
-    throw new ErrorMonitoreo(
-      "ACCESO_NO_DISPONIBLE",
-      "La creación masiva solo está disponible en SIMRA-TEST.",
-    );
-  }
 }
 
 // =====================================================
