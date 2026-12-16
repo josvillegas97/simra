@@ -214,6 +214,7 @@ test("01 - Crear filtros vacios", () => {
     semestre_id: "",
     facultad_id: "",
     escuela_id: "",
+    ciclo: "",
     curso_semestre_id: "",
   });
 });
@@ -790,5 +791,189 @@ test("42 - Impedir consulta con seleccion incompatible", () => {
       }),
     ),
     false,
+  );
+});
+
+// =====================================================
+// 11. FILTRO DE CICLO CURRICULAR
+// ETAPA 34
+// =====================================================
+
+test("43 - Obtener ciclos disponibles sin duplicados", () => {
+  const opciones = obtenerOpcionesFiltrosMonitoreo(
+    crearCatalogos(),
+    crearFiltros({
+      semestre_id: ID.semestre1,
+      ciclo: "2",
+    }),
+  );
+
+  assert.deepEqual(
+    opciones.ciclos.map((ciclo) => ciclo.id),
+    ["1", "2"],
+  );
+
+  assert.deepEqual(
+    opciones.cursos.map((curso) => curso.id),
+    [ID.cs2],
+  );
+});
+
+test("44 - Obtener ciclos correspondientes a la escuela", () => {
+  const opciones = obtenerOpcionesFiltrosMonitoreo(
+    crearCatalogos(),
+    crearFiltros({
+      semestre_id: ID.semestre1,
+      facultad_id: ID.facultad1,
+      escuela_id: ID.escuela2,
+    }),
+  );
+
+  assert.deepEqual(
+    opciones.ciclos.map((ciclo) => ciclo.id),
+    ["1"],
+  );
+});
+
+test("45 - Filtrar cursos por ciclo curricular", () => {
+  const cursos = construirOpcionesCursosMonitoreo(crearCatalogos());
+
+  const resultado = filtrarCursosMonitoreo(
+    cursos,
+    crearFiltros({
+      semestre_id: ID.semestre1,
+      ciclo: "1",
+    }),
+  );
+
+  assert.deepEqual(
+    new Set(resultado.map((curso) => curso.id)),
+    new Set([ID.cs1, ID.cs3, ID.cs4]),
+  );
+});
+
+test("46 - Todos los ciclos incluyen cursos sin ciclo", () => {
+  const cursos = construirOpcionesCursosMonitoreo(crearCatalogos());
+
+  const resultado = filtrarCursosMonitoreo(
+    cursos,
+    crearFiltros({
+      semestre_id: ID.semestre2,
+      ciclo: "",
+    }),
+  );
+
+  assert.equal(resultado.length, 2);
+
+  assert.ok(resultado.some((curso) => curso.id === ID.cs6));
+});
+
+test("47 - Limpiar ciclo incompatible con la escuela", () => {
+  const resultado = normalizarFiltrosAcademicos(
+    crearCatalogos(),
+    crearFiltros({
+      semestre_id: ID.semestre1,
+      facultad_id: ID.facultad1,
+      escuela_id: ID.escuela2,
+      ciclo: "2",
+    }),
+  );
+
+  assert.equal(resultado.ciclo, "");
+});
+
+test("48 - Conservar curso compatible y limpiar curso incompatible", () => {
+  const catalogos = crearCatalogos();
+
+  const inicial = crearFiltros({
+    semestre_id: ID.semestre1,
+    facultad_id: ID.facultad1,
+    escuela_id: ID.escuela1,
+    curso_semestre_id: ID.cs2,
+  });
+
+  const compatible = actualizarFiltroAcademico(
+    catalogos,
+    inicial,
+    "ciclo",
+    "2",
+  );
+
+  assert.equal(compatible.ciclo, "2");
+  assert.equal(compatible.curso_semestre_id, ID.cs2);
+
+  const incompatible = actualizarFiltroAcademico(
+    catalogos,
+    compatible,
+    "ciclo",
+    "1",
+  );
+
+  assert.equal(incompatible.ciclo, "1");
+  assert.equal(incompatible.curso_semestre_id, "");
+});
+
+test("49 - Reiniciar ciclo al cambiar filtros superiores", () => {
+  const catalogos = crearCatalogos();
+
+  const filtros = crearFiltros({
+    semestre_id: ID.semestre1,
+    facultad_id: ID.facultad1,
+    escuela_id: ID.escuela1,
+    ciclo: "2",
+    curso_semestre_id: ID.cs2,
+  });
+
+  const cambios = [
+    ["semestre_id", ID.semestre2],
+    ["facultad_id", ID.facultad2],
+    ["escuela_id", ID.escuela2],
+  ] as const;
+
+  for (const [campo, valor] of cambios) {
+    const resultado = actualizarFiltroAcademico(
+      catalogos,
+      filtros,
+      campo,
+      valor,
+    );
+
+    assert.equal(resultado.ciclo, "");
+    assert.equal(resultado.curso_semestre_id, "");
+  }
+});
+
+test("50 - Ordenar ciclos numericamente y aceptar valores de texto", () => {
+  const catalogos = crearCatalogos();
+
+  const curso = catalogos.cursos.find((registro) => registro.id === ID.curso4);
+
+  assert.ok(curso);
+
+  curso.ciclo = "10";
+
+  const opciones = obtenerOpcionesFiltrosMonitoreo(
+    catalogos,
+    crearFiltros({
+      semestre_id: ID.semestre1,
+    }),
+  );
+
+  assert.deepEqual(
+    opciones.ciclos.map((ciclo) => ciclo.id),
+    ["1", "2", "10"],
+  );
+
+  const resultado = filtrarCursosMonitoreo(
+    construirOpcionesCursosMonitoreo(catalogos),
+    crearFiltros({
+      semestre_id: ID.semestre1,
+      ciclo: "10",
+    }),
+  );
+
+  assert.deepEqual(
+    resultado.map((registro) => registro.id),
+    [ID.cs4],
   );
 });

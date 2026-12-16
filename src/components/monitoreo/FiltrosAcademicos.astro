@@ -165,11 +165,35 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
         </select>
       </div>
 
+      <!-- CICLO CURRICULAR -->
+
+      <div>
+        <label for={`${id}-ciclo`} class={claseEtiqueta}>
+          Ciclo
+        </label>
+
+        <select
+          id={`${id}-ciclo`}
+          name="ciclo"
+          data-campo-filtro="ciclo"
+          class={claseCampo}
+          disabled={!filtros.semestre_id || opciones.ciclos.length === 0}
+        >
+          <option value="">Todos los ciclos</option>
+
+          {opciones.ciclos.map((opcion) => (
+            <option value={opcion.id} selected={opcion.id === filtros.ciclo}>
+              {opcion.etiqueta}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <!-- BUSCADOR Y SELECTOR DE CURSOS -->
 
       {mostrarCurso && (
         <>
-          <div>
+          <div class="md:col-span-2">
             <label for={`${id}-buscar`} class={claseEtiqueta}>
               Buscar curso
             </label>
@@ -306,6 +330,10 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
       '[data-campo-filtro="escuela_id"]',
     );
 
+    const ciclo = raiz.querySelector<HTMLSelectElement>(
+      '[data-campo-filtro="ciclo"]',
+    );
+
     const curso = raiz.querySelector<HTMLSelectElement>(
       '[data-campo-filtro="curso_semestre_id"]',
     );
@@ -331,6 +359,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
       !semestre ||
       !facultad ||
       !escuela ||
+      !ciclo ||
       !contador ||
       !mensaje ||
       !botonLimpiar ||
@@ -438,6 +467,13 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
         filtros.escuela_id,
       );
 
+      cargarOpciones(
+        ciclo!,
+        opciones.ciclos,
+        "Todos los ciclos",
+        filtros.ciclo,
+      );
+
       const cursosVisibles = buscarCursosMonitoreo(opciones.cursos, busqueda);
 
       if (curso) {
@@ -466,6 +502,8 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
 
       escuela!.disabled =
         !filtros.semestre_id || opciones.escuelas.length === 0;
+
+      ciclo!.disabled = !filtros.semestre_id || opciones.ciclos.length === 0;
 
       if (buscador) {
         buscador.disabled =
@@ -499,7 +537,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
     // 11. CAMBIOS DE FILTROS
     // =================================================
 
-    const campos = [semestre, facultad, escuela, curso];
+    const campos = [semestre, facultad, escuela, ciclo, curso];
 
     for (const campo of campos) {
       if (!campo) {

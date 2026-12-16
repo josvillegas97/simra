@@ -60,6 +60,7 @@ export interface FiltrosAcademicosMonitoreo {
   semestre_id: UUID | "";
   facultad_id: UUID | "";
   escuela_id: UUID | "";
+  ciclo: string;
   curso_semestre_id: UUID | "";
 }
 
@@ -70,6 +71,7 @@ export function crearFiltrosAcademicosVacios(): FiltrosAcademicosMonitoreo {
     semestre_id: "",
     facultad_id: "",
     escuela_id: "",
+    ciclo: "",
     curso_semestre_id: "",
   };
 }
@@ -96,6 +98,7 @@ export interface OpcionesFiltrosMonitoreo {
   semestres: OpcionFiltroMonitoreo[];
   facultades: OpcionFiltroMonitoreo[];
   escuelas: OpcionFiltroMonitoreo[];
+  ciclos: OpcionFiltroMonitoreo[];
   cursos: OpcionCursoMonitoreo[];
 }
 
@@ -209,6 +212,20 @@ export function construirOpcionesCursosMonitoreo(
 }
 
 // =====================================================
+// 6.1. NORMALIZAR CICLO CURRICULAR
+// =====================================================
+
+function normalizarCicloCurricular(
+  ciclo: number | string | null | undefined,
+): string {
+  if (ciclo === null || ciclo === undefined) {
+    return "";
+  }
+
+  return String(ciclo).trim();
+}
+
+// =====================================================
 // 7. FILTRAR CURSOS ACADEMICOS
 // =====================================================
 
@@ -233,6 +250,13 @@ export function filtrarCursosMonitoreo(
       }
 
       if (filtros.escuela_id && curso.escuela_id !== filtros.escuela_id) {
+        return false;
+      }
+
+      if (
+        filtros.ciclo &&
+        normalizarCicloCurricular(curso.ciclo) !== filtros.ciclo
+      ) {
         return false;
       }
 
@@ -293,6 +317,20 @@ export function obtenerOpcionesFiltrosMonitoreo(
       .map((curso) => curso.escuela_id),
   );
 
+  const cursosParaCiclos = filtrarCursosMonitoreo(cursos, {
+    ...filtros,
+    ciclo: "",
+    curso_semestre_id: "",
+  });
+
+  const ciclosDisponibles = Array.from(
+    new Set(
+      cursosParaCiclos
+        .map((curso) => normalizarCicloCurricular(curso.ciclo))
+        .filter((ciclo) => ciclo !== ""),
+    ),
+  );
+
   return {
     semestres: ordenarOpciones(
       catalogos.semestres.map((semestre) => ({
@@ -319,6 +357,13 @@ export function obtenerOpcionesFiltrosMonitoreo(
         })),
     ),
 
+    ciclos: ordenarOpciones(
+      ciclosDisponibles.map((ciclo) => ({
+        id: ciclo,
+        etiqueta: `Ciclo ${ciclo}`,
+      })),
+    ),
+
     cursos: filtrarCursosMonitoreo(cursos, filtros),
   };
 }
@@ -331,7 +376,12 @@ export function normalizarFiltrosAcademicos(
   catalogos: CatalogosFiltrosMonitoreo,
   filtros: FiltrosAcademicosMonitoreo,
 ): FiltrosAcademicosMonitoreo {
-  const resultado = { ...filtros };
+  const resultado: FiltrosAcademicosMonitoreo = {
+    ...crearFiltrosAcademicosVacios(),
+    ...filtros,
+  };
+
+  resultado.ciclo = normalizarCicloCurricular(resultado.ciclo);
 
   const semestreValido = catalogos.semestres.some(
     (semestre) => semestre.id === resultado.semestre_id,
@@ -351,6 +401,7 @@ export function normalizarFiltrosAcademicos(
   ) {
     resultado.facultad_id = "";
     resultado.escuela_id = "";
+    resultado.ciclo = "";
     resultado.curso_semestre_id = "";
   }
 
@@ -361,6 +412,17 @@ export function normalizarFiltrosAcademicos(
     !opciones.escuelas.some((escuela) => escuela.id === resultado.escuela_id)
   ) {
     resultado.escuela_id = "";
+    resultado.ciclo = "";
+    resultado.curso_semestre_id = "";
+  }
+
+  opciones = obtenerOpcionesFiltrosMonitoreo(catalogos, resultado);
+
+  if (
+    resultado.ciclo &&
+    !opciones.ciclos.some((ciclo) => ciclo.id === resultado.ciclo)
+  ) {
+    resultado.ciclo = "";
     resultado.curso_semestre_id = "";
   }
 
@@ -386,7 +448,10 @@ export function actualizarFiltroAcademico(
   campo: CampoFiltroAcademico,
   valor: string,
 ): FiltrosAcademicosMonitoreo {
-  const resultado = { ...filtros };
+  const resultado = {
+    ...crearFiltrosAcademicosVacios(),
+    ...filtros,
+  };
 
   if (resultado[campo] === valor) {
     return normalizarFiltrosAcademicos(catalogos, resultado);
@@ -397,18 +462,25 @@ export function actualizarFiltroAcademico(
       resultado.semestre_id = valor;
       resultado.facultad_id = "";
       resultado.escuela_id = "";
+      resultado.ciclo = "";
       resultado.curso_semestre_id = "";
       break;
 
     case "facultad_id":
       resultado.facultad_id = valor;
       resultado.escuela_id = "";
+      resultado.ciclo = "";
       resultado.curso_semestre_id = "";
       break;
 
     case "escuela_id":
       resultado.escuela_id = valor;
+      resultado.ciclo = "";
       resultado.curso_semestre_id = "";
+      break;
+
+    case "ciclo":
+      resultado.ciclo = valor;
       break;
 
     case "curso_semestre_id":

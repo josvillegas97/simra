@@ -984,6 +984,8 @@ export function consultarMonitoreoMatricial(
 
       escuela_id: filtros.escuela_id || undefined,
 
+      ciclo: filtros.ciclo || undefined,
+
       curso_semestre_id: filtros.curso_semestre_id || undefined,
 
       pagina: filtros.pagina ?? 1,

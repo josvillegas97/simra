@@ -41,12 +41,13 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-slate-700";
     <h2 class="text-base font-semibold text-slate-800">Filtros académicos</h2>
 
     <p class="mt-1 text-sm text-slate-500">
-      Seleccione un semestre y, opcionalmente, una facultad, escuela o curso.
+      Seleccione un semestre y, opcionalmente, una facultad, escuela, ciclo o
+      curso.
     </p>
   </div>
 
   <form id="formulario-filtros-matricial">
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
       <!-- SEMESTRE -->
 
       <div>
@@ -100,6 +101,18 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-slate-700";
           disabled
         >
           <option value="">Todas las escuelas</option>
+        </select>
+      </div>
+
+      <!-- CICLO CURRICULAR -->
+
+      <div>
+        <label for="matricial-ciclo" class={claseEtiqueta}>
+          Ciclo
+        </label>
+
+        <select id="matricial-ciclo" name="ciclo" class={claseCampo} disabled>
+          <option value="">Todos los ciclos</option>
         </select>
       </div>
 

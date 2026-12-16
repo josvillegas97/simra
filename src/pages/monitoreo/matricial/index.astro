@@ -536,6 +536,7 @@ try {
       "semestre_id",
       "facultad_id",
       "escuela_id",
+      "ciclo",
       "curso_semestre_id",
     ];
 
@@ -1422,6 +1423,8 @@ try {
 
       cargarOpciones("escuela_id", opciones.escuelas, "Todas las escuelas");
 
+      cargarOpciones("ciclo", opciones.ciclos, "Todos los ciclos");
+
       cargarOpciones("curso_semestre_id", opciones.cursos, "Todos los cursos");
 
       const semestreSeleccionado = Boolean(filtros.semestre_id);
@@ -1433,7 +1436,9 @@ try {
           continue;
         }
 
-        selector.disabled = campo !== "semestre_id" && !semestreSeleccionado;
+        selector.disabled =
+          (campo !== "semestre_id" && !semestreSeleccionado) ||
+          (campo === "ciclo" && opciones.ciclos.length === 0);
       }
 
       const total = filtros.curso_semestre_id

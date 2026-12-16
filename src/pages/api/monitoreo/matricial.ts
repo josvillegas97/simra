@@ -37,6 +37,7 @@ const PARAMETROS_CONSULTA = [
   "semestre_id",
   "facultad_id",
   "escuela_id",
+  "ciclo",
   "curso_semestre_id",
   "pagina",
 ] as const;
@@ -102,6 +103,8 @@ export const GET: APIRoute = async ({ url }) => {
 
       escuela_id: obtenerFiltroUUID(parametros, "escuela_id"),
 
+      ciclo: parametros.get("ciclo") ?? "",
+
       curso_semestre_id: obtenerFiltroUUID(parametros, "curso_semestre_id"),
     };
 
@@ -135,6 +138,7 @@ export const GET: APIRoute = async ({ url }) => {
       normalizados.semestre_id !== filtros.semestre_id ||
       normalizados.facultad_id !== filtros.facultad_id ||
       normalizados.escuela_id !== filtros.escuela_id ||
+      normalizados.ciclo !== filtros.ciclo ||
       normalizados.curso_semestre_id !== filtros.curso_semestre_id
     ) {
       throw new ErrorMonitoreo(

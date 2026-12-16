@@ -948,3 +948,48 @@ test("60 - No reintentar automaticamente una escritura", async () => {
 
   assert.equal(intentos, 1);
 });
+
+// =====================================================
+// CONSULTAS MATRICIALES POR CICLO CURRICULAR
+// ETAPA 34
+// =====================================================
+
+test("61 - Consultar matriz con filtro de ciclo", async () => {
+  await comprobarGET(
+    () =>
+      cliente.consultarMonitoreoMatricial({
+        semestre_id: ID,
+        facultad_id: ID2,
+        escuela_id: ID3,
+        ciclo: "2",
+        curso_semestre_id: "",
+        pagina: 1,
+      }),
+    "matricial",
+    {
+      semestre_id: ID,
+      facultad_id: ID2,
+      escuela_id: ID3,
+      ciclo: "2",
+      pagina: "1",
+    },
+  );
+});
+
+test("62 - Consultar matriz sin filtro de ciclo", async () => {
+  await comprobarGET(
+    () =>
+      cliente.consultarMonitoreoMatricial({
+        semestre_id: ID,
+        facultad_id: "",
+        escuela_id: "",
+        ciclo: "",
+        curso_semestre_id: "",
+      }),
+    "matricial",
+    {
+      semestre_id: ID,
+      pagina: "1",
+    },
+  );
+});
