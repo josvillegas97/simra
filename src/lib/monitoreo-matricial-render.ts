@@ -19,6 +19,8 @@ import {
   calcularAvanceSesionMatricial,
 } from "./monitoreo-matricial.ts";
 
+import { esTransicionRecursoPermitidaConTI } from "./monitoreo-estados-recurso.ts";
+
 import {
   crearSelectorMatricial,
   crearObservacionMatricial,
@@ -982,10 +984,19 @@ function renderizarBloqueSesion(
         return puedeImplementarRecurso;
       }
 
-      // Los demas estados corresponden a produccion.
-      // El servidor valida las restricciones finales.
+      return esTransicionRecursoPermitidaConTI({
+        tieneTI: Boolean(bloque.sesion.despliegue?.responsable_ti_id),
 
-      return true;
+        recursoId: recurso.id,
+
+        estadoActualId: recurso.estado_recurso_id,
+
+        estadoDestinoId: estado.id,
+
+        recursos: bloque.sesion.recursos,
+
+        estados: catalogos.estados_recurso,
+      });
     });
 
     const selectorEstado = crearSelectorMatricial({

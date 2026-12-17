@@ -402,6 +402,12 @@ const ERRORES_NEGOCIO: Record<string, string> = {
   TI_SIN_RECURSO_APROBADO_O_IMPLEMENTADO:
     "La sesión debe conservar al menos un recurso aprobado o implementado.",
 
+  TRANSICION_RECURSO_TI_NO_PERMITIDA:
+    "Con un TI asignado, un recurso aprobado solo puede cambiar a Observado, Sin Materiales o Implementado.",
+
+  TI_SIN_RECURSO_COMPATIBLE:
+    "La sesión con un TI asignado debe conservar al menos un recurso activo en Aprobado, Implementado, Observado o Sin Materiales.",
+
   REASIGNACION_TI_PENDIENTE_DE_HISTORIAL:
     "La reasignación de TI todavía no está habilitada.",
 

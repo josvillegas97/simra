@@ -688,9 +688,12 @@ try {
 
   import { inicializarActualizacionMonitoreo } from "../../../lib/monitoreo-sincronizacion";
 
+  import { esTransicionRecursoPermitidaConTI } from "../../../lib/monitoreo-estados-recurso.ts";
+
   import type {
     MonitoreoCurso,
     MonitoreoCursoDetalle,
+    MonitoreoSesionDetalle,
     CrearMonitoreoCurso,
     ActualizarMonitoreoCurso,
     MonitoreoRecurso,
@@ -4841,13 +4844,38 @@ try {
 
     function estadosProduccionRecurso(
       registros: OpcionRecursoFormulario[],
-      estadoActualId: string,
+      recurso: MonitoreoRecurso,
+      sesion: MonitoreoSesionDetalle,
     ): OpcionRecursoFormulario[] {
-      return registros.filter(
-        (registro) =>
-          registro.codigo !== "implementado" &&
-          (registro.activo || registro.id === estadoActualId),
-      );
+      return registros.filter((registro) => {
+        // La implementacion conserva su operacion exclusiva.
+
+        if (registro.codigo === "implementado") {
+          return false;
+        }
+
+        if (registro.id === recurso.estado_recurso_id) {
+          return true;
+        }
+
+        if (!registro.activo) {
+          return false;
+        }
+
+        return esTransicionRecursoPermitidaConTI({
+          tieneTI: Boolean(sesion.despliegue?.responsable_ti_id),
+
+          recursoId: recurso.id,
+
+          estadoActualId: recurso.estado_recurso_id,
+
+          estadoDestinoId: registro.id,
+
+          recursos: sesion.recursos,
+
+          estados: registros,
+        });
+      });
     }
 
     // =================================================
@@ -5128,7 +5156,8 @@ try {
       const estadosDisponibles = registroActual
         ? estadosProduccionRecurso(
             catalogos.estados_recurso,
-            registroActual.estado_recurso_id,
+            registroActual,
+            sesionActual,
           )
         : estadosInicialesRecurso(catalogos.estados_recurso);
 
@@ -5421,6 +5450,29 @@ try {
         (!estadoSeleccionado || !estadoSeleccionado.activo)
       ) {
         mostrarErrorRecurso("Seleccione un estado de producción activo.");
+
+        return;
+      }
+
+      if (
+        original &&
+        !esTransicionRecursoPermitidaConTI({
+          tieneTI: Boolean(sesionActual.despliegue?.responsable_ti_id),
+
+          recursoId: original.id,
+
+          estadoActualId: original.estado_recurso_id,
+
+          estadoDestinoId: estadoId,
+
+          recursos: sesionActual.recursos,
+
+          estados: catalogos.estados_recurso,
+        })
+      ) {
+        mostrarErrorRecurso(
+          "El cambio de estado no está permitido con el TI asignado.",
+        );
 
         return;
       }
