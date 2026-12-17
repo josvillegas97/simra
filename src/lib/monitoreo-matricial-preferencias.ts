@@ -59,7 +59,9 @@ function esColumnaValida(
   }
 
   const sesion =
-    /^sesion:([1-9]\d*):(avance|recurso|unidad|disenador|ti|estado)$/.exec(id);
+    /^sesion:([1-9]\d*):(avance|recurso|unidad|disenador|tipo_personal|ti|estado)$/.exec(
+      id,
+    );
 
   return Boolean(sesion && Number.isSafeInteger(Number(sesion[1])));
 }

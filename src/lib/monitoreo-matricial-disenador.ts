@@ -231,7 +231,7 @@ export function solicitarCondicionDisenadorMatricial(
 
       aviso.textContent =
         "El diseñador pertenece al personal externo. " +
-        "No requiere seleccionar trabajo fuera de horario.";
+        "No requiere seleccionar jornada laboral o extras.";
 
       // ===============================================
       // 5.4. CONDICION LABORAL NO CONFIGURADA

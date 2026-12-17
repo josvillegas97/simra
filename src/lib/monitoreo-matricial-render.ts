@@ -33,6 +33,7 @@ import type { DefinicionColumnaMatricial } from "./monitoreo-matricial-columnas.
 import {
   COLUMNAS_GENERALES_MATRICIALES,
   COLUMNAS_LMS_MATRICIALES,
+  COLUMNAS_DETALLADAS_SESION_MATRICIALES,
   obtenerColumnasSesionMatricial,
   obtenerAnchoColumnaMatricial,
   esColumnaVisibleMatricial,
@@ -53,7 +54,9 @@ const COLUMNAS_GENERALES = [
   "DI",
 ];
 
-const COLUMNAS_SESION = ["Recurso", "Unidad", "Diseñador", "TI", "Estado"];
+const COLUMNAS_SESION = COLUMNAS_DETALLADAS_SESION_MATRICIALES.map(
+  (columna) => columna.etiqueta,
+);
 
 const COLUMNAS_LMS = [
   "Observaciones Despliegue",
@@ -555,7 +558,7 @@ function renderizarBloqueSesion(
       `Evaluación · U${bloque.unidad.numero}`,
       "matriz-evaluacion matriz-fin-grupo",
       1,
-      5,
+      COLUMNAS_SESION.length,
     );
 
     return cantidad;
@@ -577,6 +580,12 @@ function renderizarBloqueSesion(
     );
 
     crearCelda(primeraFila, `U${bloque.unidad.numero}`, "matriz-celda-centro");
+
+    // DISEÑADOR
+
+    crearCelda(primeraFila, "—");
+
+    // TIPO DE PERSONAL
 
     crearCelda(primeraFila, "—");
 
@@ -815,21 +824,25 @@ function renderizarBloqueSesion(
 
     celdaDisenador.replaceChildren(selectorDisenador);
 
-    // Mostrar la condicion laboral registrada.
+    // =================================================
+    // TIPO DE PERSONAL Y CONDICION LABORAL
+    // =================================================
+
+    const celdaTipoPersonal = crearCelda(filaHTML, null);
 
     if (recurso.disenador_id && recurso.tipo_personal) {
       const condicion = document.createElement("div");
 
-      condicion.className = "matriz-celda-secundaria";
-
       condicion.textContent =
         recurso.tipo_personal === "Interno"
-          ? recurso.fuera_horario
-            ? "Interno · Fuera de horario"
-            : "Interno · Horario regular"
+          ? recurso.fuera_horario === true
+            ? "Interno · Extras"
+            : recurso.fuera_horario === false
+              ? "Interno · Jornada laboral"
+              : "Interno · Sin condición"
           : recurso.tipo_personal;
 
-      celdaDisenador.append(condicion);
+      celdaTipoPersonal.replaceChildren(condicion);
     }
 
     // Permitir modificar el horario del personal interno.
@@ -841,7 +854,7 @@ function renderizarBloqueSesion(
 
       botonHorario.className = "matriz-editar-horario";
 
-      botonHorario.textContent = "Editar horario";
+      botonHorario.textContent = "Editar condición";
 
       botonHorario.title =
         "Modificar condición laboral sin cambiar de diseñador";
@@ -861,7 +874,7 @@ function renderizarBloqueSesion(
       botonHorario.dataset.fueraHorario =
         recurso.fuera_horario === null ? "" : String(recurso.fuera_horario);
 
-      celdaDisenador.append(botonHorario);
+      celdaTipoPersonal.append(botonHorario);
     }
 
     // Responsable TI agrupado.
@@ -1021,7 +1034,7 @@ function renderizarSesion(
       "—",
       "matriz-no-aplica matriz-fin-grupo",
       filasHTML.length,
-      5,
+      COLUMNAS_SESION.length,
     );
 
     return;
@@ -1050,7 +1063,7 @@ function renderizarSesion(
       "",
       "matriz-no-aplica matriz-fin-grupo",
       filasRestantes,
-      5,
+      COLUMNAS_SESION.length,
     ).textContent = "";
   }
 }
@@ -1624,10 +1637,7 @@ export function renderizarMatrizMonitoreo(
       : []),
   ];
 
-  const cantidadColumnas =
-    generales.length +
-    sesionesVisibles.length * (esCompacto ? 1 : 5) +
-    (configuracion.mostrar_lms ? 5 : 0);
+  const cantidadColumnas = definicionesColumnas.length;
 
   if (totalVisible) {
     totalVisible.textContent = `${estructura.filas.length} cursos visibles`;
@@ -1714,7 +1724,7 @@ export function renderizarMatrizMonitoreo(
       grupos,
       sesion.etiqueta.toUpperCase(),
       "matriz-grupo-sesion matriz-fin-grupo",
-      esCompacto ? 1 : 5,
+      esCompacto ? 1 : COLUMNAS_SESION.length,
     );
 
     const nombres = esCompacto ? ["Avance"] : COLUMNAS_SESION;

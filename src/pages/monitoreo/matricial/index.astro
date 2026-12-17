@@ -3149,10 +3149,18 @@ try {
             return;
           }
 
-          const celda = boton.closest("td");
+          const filaHorario = boton.closest("tr");
 
-          const selector = celda?.querySelector<HTMLSelectElement>(
-            'select[data-campo="disenador_id"]',
+          const selector = Array.from(
+            filaHorario?.querySelectorAll<HTMLSelectElement>(
+              'select[data-campo="disenador_id"]',
+            ) ?? [],
+          ).find(
+            (control) =>
+              control.dataset.registroId === boton.dataset.registroId &&
+              control.dataset.cursoSemestreId ===
+                boton.dataset.cursoSemestreId &&
+              control.dataset.sesionId === boton.dataset.sesionId,
           );
 
           if (

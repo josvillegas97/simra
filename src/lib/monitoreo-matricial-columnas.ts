@@ -87,11 +87,36 @@ export const COLUMNAS_GENERALES_MATRICIALES = [
 // 3. COLUMNAS DE SESIONES
 // =====================================================
 
+export const COLUMNAS_DETALLADAS_SESION_MATRICIALES = [
+  {
+    campo: "recurso",
+    etiqueta: "Recurso",
+  },
+  {
+    campo: "unidad",
+    etiqueta: "Unidad",
+  },
+  {
+    campo: "disenador",
+    etiqueta: "Diseñador",
+  },
+  {
+    campo: "tipo_personal",
+    etiqueta: "Tipo de personal",
+  },
+  {
+    campo: "ti",
+    etiqueta: "TI",
+  },
+  {
+    campo: "estado",
+    etiqueta: "Estado",
+  },
+] as const;
+
 export function obtenerColumnasSesionMatricial(
   numero: number,
-
   compacto: boolean,
-
   ancho: number,
 ): DefinicionColumnaMatricial[] {
   const campos = compacto
@@ -101,28 +126,7 @@ export function obtenerColumnasSesionMatricial(
           etiqueta: "Avance",
         },
       ]
-    : [
-        {
-          campo: "recurso",
-          etiqueta: "Recurso",
-        },
-        {
-          campo: "unidad",
-          etiqueta: "Unidad",
-        },
-        {
-          campo: "disenador",
-          etiqueta: "Diseñador",
-        },
-        {
-          campo: "ti",
-          etiqueta: "TI",
-        },
-        {
-          campo: "estado",
-          etiqueta: "Estado",
-        },
-      ];
+    : COLUMNAS_DETALLADAS_SESION_MATRICIALES;
 
   return campos.map((campo) => ({
     id: `sesion:${numero}:${campo.campo}`,
