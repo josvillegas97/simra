@@ -27,3 +27,6 @@ pnpm-debug.log*
 
 # Archivos SQL generados automaticamente
 /supabase/setup/simra_test_setup.sql
+
+# Vercel
+.vercel/

@@ -1,4 +1,6 @@
 ---
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 // =====================================================
 // SIMRA - MONITOREO MATRICIAL
 // ETAPA 31.4.11
@@ -21,7 +23,7 @@ import type { CatalogosRenderizadoMatricial } from "../../../types/monitoreo-mat
 export const prerender = false;
 
 const monitoreoDisponible =
-  import.meta.env.DEV && ["development", "test"].includes(import.meta.env.MODE);
+  entornoSimraDisponible;
 
 if (!monitoreoDisponible) {
   return new Response(

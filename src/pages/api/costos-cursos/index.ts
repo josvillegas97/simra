@@ -1,3 +1,5 @@
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 import type { APIRoute } from "astro";
 
 export const prerender = false;
@@ -35,7 +37,7 @@ function responderError(mensaje: string, estado = 400) {
 // =============================================
 
 export const GET: APIRoute = async ({ request, url }) => {
-  if (!import.meta.env.DEV) {
+  if (!entornoSimraDisponible) {
     return responderError("Acceso no disponible.", 403);
   }
 

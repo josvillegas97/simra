@@ -1,3 +1,5 @@
+import { entornoSimraDisponible } from "../../../../lib/entorno.server.ts";
+
 import type { APIRoute } from "astro";
 
 import type {
@@ -89,7 +91,7 @@ function obtenerFiltros(
 // =============================================
 
 export const GET: APIRoute = async ({ url }) => {
-  if (!import.meta.env.DEV) {
+  if (!entornoSimraDisponible) {
     return responderJSON(
       {
         ok: false,

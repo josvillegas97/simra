@@ -1,4 +1,6 @@
 ---
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 export const prerender = false;
 
 import AdminLayout from "../../../layouts/AdminLayout.astro";
@@ -21,7 +23,7 @@ import type { Semestre } from "../../../types/semestre";
 import type { Docente, TipoContrato } from "../../../types/docente";
 import type { Curso, CursoSemestre } from "../../../types/curso";
 
-if (!import.meta.env.DEV) {
+if (!entornoSimraDisponible) {
   return new Response("Acceso no disponible", {
     status: 403,
   });

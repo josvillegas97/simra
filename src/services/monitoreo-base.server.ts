@@ -1,3 +1,5 @@
+import { entornoSimraDisponible } from "../lib/entorno.server.ts";
+
 // =====================================================
 // SIMRA - MONITOREO ACADEMICO
 // ETAPA 31.3.4 - SERVICIO BASE
@@ -196,8 +198,7 @@ type ErrorBaseDatos = {
 
 export function verificarEntornoMonitoreo(): void {
   if (
-    !import.meta.env.DEV ||
-    !["development", "test"].includes(import.meta.env.MODE)
+    !entornoSimraDisponible
   ) {
     throw new ErrorMonitoreo(
       "ACCESO_NO_DISPONIBLE",

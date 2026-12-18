@@ -1,4 +1,6 @@
 ---
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 export const prerender = false;
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import Button from "../../../components/ui/Button.astro";
@@ -8,7 +10,7 @@ import type { Facultad } from "../../../types/facultad";
 import type { Escuela } from "../../../types/escuela";
 import type { Semestre } from "../../../types/semestre";
 import Pagination from "../../../components/ui/Pagination.astro";
-if (!import.meta.env.DEV)
+if (!entornoSimraDisponible)
   return new Response("Acceso no disponible", { status: 403 });
 Astro.response.headers.set("Cache-Control", "no-store");
 let cursos: Curso[] = [],

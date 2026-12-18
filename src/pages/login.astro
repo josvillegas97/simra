@@ -1,0 +1,232 @@
+---
+import { crearClienteAutenticacion } from "../lib/autenticacion.server";
+
+import {
+  esRolSimra,
+  obtenerRutaInicialSimra,
+} from "../lib/autenticacion-permisos";
+
+let mensajeError = "";
+
+if (Astro.request.method === "POST") {
+  try {
+    const datos = await Astro.request.formData();
+
+    const correo = datos.get("correo");
+    const contrasena = datos.get("contrasena");
+
+    if (
+      typeof correo !== "string" ||
+      typeof contrasena !== "string" ||
+      !correo.trim() ||
+      !contrasena
+    ) {
+      mensajeError = "Ingrese su correo y contraseña.";
+    } else {
+      const cliente = crearClienteAutenticacion(Astro);
+
+      const { data, error } = await cliente.auth.signInWithPassword({
+        email: correo.trim(),
+        password: contrasena,
+      });
+
+      if (error || !data.user) {
+        mensajeError = "El correo o la contraseña no son válidos.";
+      } else {
+        const rol = data.user.app_metadata.simra_rol;
+
+        if (!esRolSimra(rol)) {
+          await cliente.auth.signOut({
+            scope: "local",
+          });
+
+          mensajeError = "Su cuenta no tiene permisos de acceso a SIMRA.";
+        } else {
+          return Astro.redirect(obtenerRutaInicialSimra(rol), 303);
+        }
+      }
+    }
+  } catch {
+    mensajeError = "No fue posible iniciar sesión. Inténtelo nuevamente.";
+  }
+}
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SIMRA | Iniciar sesión</title>
+  </head>
+
+  <body>
+    <main class="contenedor">
+      <section class="tarjeta">
+        <div class="marca">
+          <div class="logo">S</div>
+
+          <h1>SIMRA</h1>
+
+          <p>Sistema de Monitoreo y Remuneraciones Académicas</p>
+        </div>
+
+        <h2>Iniciar sesión</h2>
+
+        {mensajeError && (
+          <div class="error" role="alert">
+            {mensajeError}
+          </div>
+        )}
+
+        <form method="POST" action="/login">
+          <label for="correo">Correo electrónico</label>
+
+          <input
+            type="email"
+            id="correo"
+            name="correo"
+            autocomplete="username"
+            placeholder="usuario@universidad.edu.pe"
+            required
+          />
+
+          <label for="contrasena">Contraseña</label>
+
+          <input
+            type="password"
+            id="contrasena"
+            name="contrasena"
+            autocomplete="current-password"
+            placeholder="Ingrese su contraseña"
+            required
+          />
+
+          <button type="submit">Iniciar sesión</button>
+        </form>
+
+        <p class="pie">Acceso exclusivo para personal autorizado.</p>
+      </section>
+    </main>
+  </body>
+</html>
+
+<style>
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    font-family: system-ui, sans-serif;
+    color: #1e293b;
+    background: #f1f5f9;
+  }
+
+  .contenedor {
+    min-height: 100vh;
+    padding: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tarjeta {
+    width: 100%;
+    max-width: 440px;
+    padding: 36px;
+    border-radius: 16px;
+    background: white;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 10px 30px #0f172a12;
+  }
+
+  .marca {
+    text-align: center;
+    margin-bottom: 30px;
+  }
+
+  .logo {
+    width: 58px;
+    height: 58px;
+    margin: 0 auto 15px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: #2563eb;
+    color: white;
+    font-size: 30px;
+    font-weight: 700;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 28px;
+  }
+
+  .marca p {
+    color: #64748b;
+    font-size: 13px;
+  }
+
+  h2 {
+    font-size: 20px;
+    margin-bottom: 24px;
+  }
+
+  form {
+    display: flex;
+    flex-direction: column;
+  }
+
+  label {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+
+  input {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    margin-bottom: 20px;
+    font-size: 14px;
+  }
+
+  input:focus {
+    outline: 2px solid #2563eb;
+    outline-offset: 1px;
+  }
+
+  button {
+    padding: 13px;
+    border: none;
+    border-radius: 8px;
+    color: white;
+    background: #2563eb;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  button:hover {
+    background: #1d4ed8;
+  }
+
+  .error {
+    background: #fef2f2;
+    color: #b91c1c;
+    padding: 12px;
+    border-radius: 8px;
+    margin-bottom: 18px;
+    font-size: 13px;
+  }
+
+  .pie {
+    text-align: center;
+    margin-top: 24px;
+    color: #64748b;
+    font-size: 12px;
+  }
+</style>

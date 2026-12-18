@@ -1,4 +1,6 @@
 ---
+import { entornoSimraDisponible, nombreEntornoSimra } from "../../../lib/entorno.server.ts";
+
 // =====================================================
 // SIMRA - MONITOREO ACADEMICO
 // ETAPA 31.4.4.4 - MONITOREO POR CURSO
@@ -47,8 +49,7 @@ import type { CatalogosLMSMonitoreo } from "../../../types/monitoreo-catalogos";
 // =====================================================
 
 if (
-  !import.meta.env.DEV ||
-  !["development", "test"].includes(import.meta.env.MODE)
+  !entornoSimraDisponible
 ) {
   return new Response("Acceso no disponible", {
     status: 403,
@@ -59,7 +60,7 @@ if (
 }
 
 const nombreEntornoMonitoreo =
-  import.meta.env.MODE === "test" ? "SIMRA-TEST" : "SIMRA";
+  nombreEntornoSimra;
 
 Astro.response.headers.set("Cache-Control", "no-store");
 

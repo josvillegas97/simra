@@ -1,3 +1,5 @@
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 import type { APIRoute } from "astro";
 
 import { ESTADOS_INFORMACION } from "../../../types/asignacion";
@@ -46,7 +48,7 @@ function obtenerId(valor: unknown): string {
 // =============================================
 
 export const GET: APIRoute = async ({ url }) => {
-  if (!import.meta.env.DEV) {
+  if (!entornoSimraDisponible) {
     return responderError("Acceso no disponible.", 403);
   }
 
@@ -122,7 +124,7 @@ export const GET: APIRoute = async ({ url }) => {
 export const POST: APIRoute = async ({ request, url }) => {
   // Mantener la protección actual de SIMRA.
 
-  if (!import.meta.env.DEV) {
+  if (!entornoSimraDisponible) {
     return responderError("Acceso no disponible.", 403);
   }
 

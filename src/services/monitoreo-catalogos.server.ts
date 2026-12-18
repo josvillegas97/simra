@@ -1,3 +1,5 @@
+import { entornoSimraDisponible } from "../lib/entorno.server.ts";
+
 import type {
   EmpresaRecurso,
   DisenadorInstruccional,
@@ -142,8 +144,7 @@ export class ErrorCatalogoMonitoreo extends Error {
 
 async function obtenerClienteMonitoreo() {
   if (
-    !import.meta.env.DEV ||
-    !["development", "test"].includes(import.meta.env.MODE)
+    !entornoSimraDisponible
   ) {
     throw new ErrorCatalogoMonitoreo(
       "ACCESO_NO_DISPONIBLE",

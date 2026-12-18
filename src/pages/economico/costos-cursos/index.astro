@@ -1,4 +1,6 @@
 ---
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 export const prerender = false;
 
 import AdminLayout from "../../../layouts/AdminLayout.astro";
@@ -24,7 +26,7 @@ import {
 // PROTECCION DEL ENTORNO
 // =============================================
 
-if (!import.meta.env.DEV) {
+if (!entornoSimraDisponible) {
   return new Response("Acceso no disponible", {
     status: 403,
   });

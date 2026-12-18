@@ -1,3 +1,5 @@
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 import type { APIRoute } from "astro";
 
 import {
@@ -157,7 +159,7 @@ function responderError(error: unknown): Response {
 // =============================================
 
 export const GET: APIRoute = async ({ url }) => {
-  if (!import.meta.env.DEV) {
+  if (!entornoSimraDisponible) {
     return responder(
       {
         ok: false,
@@ -223,7 +225,7 @@ export const POST: APIRoute = async ({
 }) => {
   // SEGURIDAD DE ACCESO
 
-  if (!import.meta.env.DEV) {
+  if (!entornoSimraDisponible) {
     return responder(
       {
         ok: false,

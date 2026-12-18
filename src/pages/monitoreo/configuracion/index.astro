@@ -1,4 +1,6 @@
 ---
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 export const prerender = false;
 
 import AdminLayout from "../../../layouts/AdminLayout.astro";
@@ -13,8 +15,7 @@ import type {
 } from "../../../types/monitoreo-catalogos";
 
 if (
-  !import.meta.env.DEV ||
-  !["development", "test"].includes(import.meta.env.MODE)
+  !entornoSimraDisponible
 ) {
   return new Response("Acceso no disponible", {
     status: 403,

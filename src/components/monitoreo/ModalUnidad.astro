@@ -1,4 +1,6 @@
 ---
+import { entornoSimraDisponible } from "../../lib/entorno.server.ts";
+
 import {
   MAX_UNIDADES_ESTRUCTURA_MASIVA,
   MAX_SESIONES_ESTRUCTURA_MASIVA,
@@ -10,7 +12,7 @@ interface Props {
 
 const { id = "modal-unidad" } = Astro.props;
 
-const creacionMasivaDisponible = import.meta.env.DEV;
+const creacionMasivaDisponible = entornoSimraDisponible;
 
 const claseCampo =
   "block w-full rounded-lg border border-slate-300 " +

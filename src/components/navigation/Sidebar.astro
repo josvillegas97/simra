@@ -1,8 +1,12 @@
 ---
+import { entornoSimraDisponible } from "../../lib/entorno.server.ts";
+
+import { puedeAccederRutaSimra } from "../../lib/autenticacion-permisos";
 const pathname = Astro.url.pathname;
+const usuario = Astro.locals.usuarioSimra;
 
 const monitoreoDisponible =
-  import.meta.env.DEV && ["development", "test"].includes(import.meta.env.MODE);
+  entornoSimraDisponible;
 
 const grupos = [
   {
@@ -108,26 +112,36 @@ const grupos = [
       {
         nombre: "Costos por ciclo",
         ruta: "/reportes/costos-ciclo",
-        disponible: import.meta.env.DEV,
+        disponible: entornoSimraDisponible,
       },
       {
         nombre: "Pago a asesores",
         ruta: "/reportes/asesores",
-        disponible: import.meta.env.DEV,
+        disponible: entornoSimraDisponible,
       },
       {
         nombre: "Diseñadores y recursos",
         ruta: "/reportes/disenadores",
-        disponible: import.meta.env.DEV,
+        disponible: entornoSimraDisponible,
       },
       {
         nombre: "Consolidado financiero",
         ruta: "/reportes/consolidado",
-        disponible: import.meta.env.DEV,
+        disponible: entornoSimraDisponible,
       },
     ],
   },
 ];
+
+const gruposVisibles = grupos
+  .map((grupo) => ({
+    ...grupo,
+
+    opciones: grupo.opciones.filter(
+      (opcion) => usuario && puedeAccederRutaSimra(usuario.rol, opcion.ruta),
+    ),
+  }))
+  .filter((grupo) => grupo.opciones.length > 0);
 ---
 
 <aside
@@ -154,7 +168,7 @@ const grupos = [
   </div>
 
   <nav class="flex-1 overflow-y-auto px-3 py-5">
-    {grupos.map((grupo) => (
+    {gruposVisibles.map((grupo) => (
       <section class="mb-6">
         <h2
           class="mb-2 px-3 text-[11px] font-semibold
@@ -202,6 +216,26 @@ const grupos = [
       </section>
     ))}
   </nav>
+
+  {usuario && (
+    <div class="border-t border-slate-700 px-4 py-3">
+      <p class="break-all text-xs text-slate-300">{usuario.correo}</p>
+
+      <p class="mt-1 text-xs font-semibold uppercase text-blue-300">
+        {usuario.rol}
+      </p>
+
+      <form method="POST" action="/api/auth/salir" class="mt-3">
+        <button
+          type="submit"
+          class="w-full rounded-lg bg-slate-700 px-3 py-2
+                 text-sm text-white hover:bg-slate-600"
+        >
+          Cerrar sesión
+        </button>
+      </form>
+    </div>
+  )}
 
   <div class="border-t border-slate-700 px-6 py-4">
     <p class="text-xs text-slate-400">SIMRA · v0.2.0-dev</p>

@@ -1,11 +1,13 @@
 ---
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 export const prerender = false;
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 import Button from "../../../components/ui/Button.astro";
 import Alert from "../../../components/ui/Alert.astro";
 import type { Docente, TipoContrato } from "../../../types/docente";
 
-if (!import.meta.env.DEV)
+if (!entornoSimraDisponible)
   return new Response("Acceso no disponible", { status: 403 });
 Astro.response.headers.set("Cache-Control", "no-store");
 let docentes: Docente[] = [];

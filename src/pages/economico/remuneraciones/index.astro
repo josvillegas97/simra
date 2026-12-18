@@ -1,4 +1,6 @@
 ---
+import { entornoSimraDisponible } from "../../../lib/entorno.server.ts";
+
 import AdminLayout from "../../../layouts/AdminLayout.astro";
 
 import ModalRemuneracion from "../../../components/economico/ModalRemuneracion.astro";
@@ -15,7 +17,7 @@ import type { RemuneracionResumen } from "../../../types/remuneracion";
 
 export const prerender = false;
 
-if (!import.meta.env.DEV) {
+if (!entornoSimraDisponible) {
   return new Response("Acceso no disponible", {
     status: 403,
   });
