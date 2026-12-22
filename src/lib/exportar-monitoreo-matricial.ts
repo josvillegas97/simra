@@ -5,6 +5,7 @@
 // =====================================================
 
 import type { Worksheet } from "exceljs";
+import { enlaceSeguroMonitoreo } from "./monitoreo-enlaces.ts";
 
 import type {
   ResultadoConsultaMatricial,
@@ -544,9 +545,19 @@ function copiarSeccionExcel(
         );
       }
 
-      // Exportar valores como texto, nunca como fórmulas.
+      // Conservar los hipervínculos de carpeta y recursos sin utilizar fórmulas.
+      const enlaceExportable =
+        !encabezado
+          ? enlaceSeguroMonitoreo(
+              celdaHTML
+                .querySelector<HTMLAnchorElement>("a.matriz-enlace-externo[href]")
+                ?.getAttribute("href"),
+            )
+          : null;
 
-      celda.value = texto;
+      celda.value = enlaceExportable
+        ? { text: texto, hyperlink: enlaceExportable }
+        : texto;
 
       // Apariencia.
 
@@ -561,8 +572,9 @@ function copiarSeccionExcel(
           celdaHTML.classList.contains("matriz-evaluacion") ||
           Boolean(obtenerColorEstado(celdaHTML)),
 
+        ...(enlaceExportable ? { underline: true } : {}),
         color: {
-          argb: "FF1E293B",
+          argb: enlaceExportable ? "FF0563C1" : "FF1E293B",
         },
       };
 
