@@ -19,7 +19,7 @@ const BASE_URL = "http://localhost:4322";
 
 const ID_CURSO = "039f772a-2322-4fd2-a8e4-65650c2682d7";
 
-const ID_CURSO_SIN_MONITOREO = "13ff6548-5f22-4070-a66e-767a31d07761";
+const ID_CURSO_AUTO_MONITOREO = "13ff6548-5f22-4070-a66e-767a31d07761";
 
 const ID_TI = "f53f0e0b-6b03-423f-be0a-be1d65e22224";
 
@@ -172,12 +172,14 @@ test("Cliente API real SIMRA-TEST", async (t) => {
     comprobarVersion(estructura);
   });
 
-  await paso("04 - Consultar curso sin monitoreo", async () => {
+  await paso("04 - Consultar curso con monitoreo automático", async () => {
     const r = await cliente.consultarMonitoreoPorCursoSemestre(
-      ID_CURSO_SIN_MONITOREO,
+      ID_CURSO_AUTO_MONITOREO,
     );
 
-    assert.equal(r, null);
+    assert.ok(r);
+    assert.equal(r.curso_semestre_id, ID_CURSO_AUTO_MONITOREO);
+    comprobarVersion(r);
   });
 
   await paso("05 - Filtrar cursos por empresa", async () => {

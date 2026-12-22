@@ -42,7 +42,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-slate-700";
 
     <p class="mt-1 text-sm text-slate-500">
       Seleccione un semestre y, opcionalmente, una facultad, escuela, ciclo o
-      curso.
+      nombre de curso.
     </p>
   </div>
 
@@ -116,17 +116,26 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-slate-700";
         </select>
       </div>
 
-      <!-- CURSO -->
-
+      <!-- CURSO CON BUSQUEDA SENSITIVA -->
       <div>
-        <label for="matricial-curso" class={claseEtiqueta}>
+        <label for="matricial-busqueda" class={claseEtiqueta}>
           Curso
         </label>
-
+        <input
+          id="matricial-busqueda"
+          name="busqueda"
+          type="text"
+          maxlength="150"
+          autocomplete="off"
+          placeholder="Todos los cursos (escribe para buscar)"
+          class={claseCampo}
+          disabled
+        />
         <select
           id="matricial-curso"
           name="curso_semestre_id"
-          class={claseCampo}
+          hidden
+          class="hidden"
           disabled
         >
           <option value="">Todos los cursos</option>

@@ -820,3 +820,31 @@ test("75 - Rechazar datos de implementacion invalidos", () => {
     assert.equal(validarImplementacionMonitoreo(entrada).ok, false);
   }
 });
+
+test("ETAPA 38 - Validar enlace de recursos y permitir retirarlo", () => {
+  const url = "https://example.org/recursos?curso=1";
+  assert.deepEqual(validarActualizacionMonitoreo("monitoreo_cursos", {
+    recursos_url: url,
+  }), { ok: true, datos: { recursos_url: url } });
+  assert.deepEqual(validarActualizacionMonitoreo("monitoreo_cursos", {
+    recursos_url: null,
+  }), { ok: true, datos: { recursos_url: null } });
+
+  for (const invalido of [
+    "javascript:alert(1)",
+    "https://",
+    "https:///example.org",
+    "https://user:password@example.org",
+    "https://example.org/mi carpeta",
+    "https://example.org/" + "a".repeat(2048),
+    123,
+  ]) {
+    const r = validarActualizacionMonitoreo("monitoreo_cursos", { recursos_url: invalido });
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.ok(r.errores.recursos_url);
+  }
+
+  assert.equal(validarActualizacionMonitoreo("monitoreo_cursos", {
+    inicio_automatico: true,
+  }).ok, false);
+});

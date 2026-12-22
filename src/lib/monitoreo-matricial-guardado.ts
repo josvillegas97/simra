@@ -13,12 +13,13 @@ import type {
   MonitoreoLMS,
 } from "../types/monitoreo.ts";
 
+import { esEnlaceRecursosValido } from "./monitoreo-enlaces.ts";
+
 import type { CambioCeldaMatricial } from "./monitoreo-matricial-controles.ts";
 import type { ResultadoConsultaMatricial } from "../types/monitoreo-matricial.ts";
 import type { CatalogosLMSMonitoreo } from "../types/monitoreo-catalogos.ts";
 
 import {
-  registrarMonitoreoCurso,
   guardarMonitoreoCurso,
   guardarRecursoMonitoreo,
   asignarDisenadorMonitoreo,
@@ -37,7 +38,7 @@ import {
 // 1. CAMPOS AUTORIZADOS
 // =====================================================
 
-export type CampoCursoMatricial = "empresa_id" | "estado_mdi_id" | "di_id";
+export type CampoCursoMatricial = "empresa_id" | "estado_mdi_id" | "di_id" | "recursos_url";
 
 // =====================================================
 // 2. CONTRATO DE RESPUESTA
@@ -63,7 +64,7 @@ export function esCampoCursoMatricial(
   campo: string,
 ): campo is CampoCursoMatricial {
   return (
-    campo === "empresa_id" || campo === "estado_mdi_id" || campo === "di_id"
+    campo === "empresa_id" || campo === "estado_mdi_id" || campo === "di_id" || campo === "recursos_url"
   );
 }
 
@@ -86,6 +87,13 @@ function construirDatosCursoMatricial(
 
   valor: string | null,
 ): ActualizarMonitoreoCurso {
+  if (campo === "recursos_url") {
+    if (valor !== null && !esEnlaceRecursosValido(valor)) {
+      throw new Error("Ingrese un enlace HTTP o HTTPS válido, sin espacios.");
+    }
+    return { recursos_url: valor };
+  }
+
   if (valor !== null && !esUUIDMatricial(valor)) {
     throw new Error("El identificador seleccionado no es válido.");
   }
@@ -143,32 +151,9 @@ export async function guardarCursoMatricial(
     cambio.valor_nuevo,
   );
 
-  // ===============================================
-  // 6.2. CREAR MONITOREO DEL CURSO
-  // ===============================================
-
+  // El registro debe existir desde el alta de curso-semestre.
   if (!cambio.registro_id) {
-    if (cambio.updated_at) {
-      throw new Error("La identidad del registro es inconsistente.");
-    }
-
-    const respuesta = await registrarMonitoreoCurso({
-      curso_semestre_id: cambio.curso_semestre_id,
-
-      ...datos,
-    });
-
-    return {
-      entidad: "curso",
-
-      campo,
-
-      registro: respuesta.datos,
-
-      mensaje: respuesta.mensaje,
-
-      creado: true,
-    };
+    throw new Error("El monitoreo automático no está disponible. Consulte nuevamente la matriz.");
   }
 
   // ===============================================

@@ -454,16 +454,15 @@ try {
               class="hidden rounded-lg border border-amber-200 bg-amber-50 p-5"
             >
               <h3 class="font-semibold text-amber-800">
-                Monitoreo no iniciado
+                Monitoreo automático no disponible
               </h3>
 
               <p class="mt-2 text-sm text-amber-700">
-                Este curso todavía no cuenta con un registro de monitoreo
-                académico.
+                No se pudo recuperar el registro automático de monitoreo.
               </p>
 
               <button
-                id="monitoreo-iniciar"
+                id="monitoreo-reintentar-automatico"
                 type="button"
                 class="mt-4 rounded-lg bg-blue-600 px-4 py-2
          text-sm font-medium text-white
@@ -471,12 +470,11 @@ try {
          disabled:cursor-not-allowed
          disabled:opacity-50"
               >
-                Iniciar monitoreo
+                Volver a consultar
               </button>
 
               <p class="mt-2 text-xs text-amber-700">
-                Registre la información general para comenzar el monitoreo
-                académico de este curso.
+                Si el problema persiste, revise la configuración de monitoreo automático.
               </p>
             </div>
 
@@ -562,6 +560,19 @@ try {
                     >
                       Sin estado asignado
                     </span>
+                  </div>
+                  <div class="md:col-span-3">
+                    <p class="text-xs text-slate-500">Enlace de recursos</p>
+                    <a
+                      id="monitoreo-recursos-url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="hidden mt-1 text-sm font-medium text-blue-700 underline break-all"
+                    >Abrir recursos</a>
+                    <p
+                      id="monitoreo-recursos-vacio"
+                      class="mt-1 text-sm font-medium text-slate-800"
+                    >Sin enlace registrado</p>
                   </div>
                 </div>
               </section>
@@ -662,7 +673,6 @@ try {
 
   import {
     consultarDetallePorCursoSemestre,
-    registrarMonitoreoCurso,
     guardarMonitoreoCurso,
     registrarUnidadMonitoreo,
     registrarEstructuraAcademicaMasiva,
@@ -689,13 +699,14 @@ try {
 
   import { inicializarActualizacionMonitoreo } from "../../../lib/monitoreo-sincronizacion";
 
+  import { enlaceSeguroMonitoreo } from "../../../lib/monitoreo-enlaces";
+
   import { esTransicionRecursoPermitidaConTI } from "../../../lib/monitoreo-estados-recurso.ts";
 
   import type {
     MonitoreoCurso,
     MonitoreoCursoDetalle,
     MonitoreoSesionDetalle,
-    CrearMonitoreoCurso,
     ActualizarMonitoreoCurso,
     MonitoreoRecurso,
     CrearMonitoreoRecurso,
@@ -749,6 +760,7 @@ try {
       di_id: string | null;
       estado_mdi_id: string | null;
       observacion_monitoreo: string | null;
+      recursos_url: string | null;
     };
   }
 
@@ -786,8 +798,8 @@ try {
 
     const estructuraAcademica = document.getElementById("estructura-academica");
 
-    const botonIniciar =
-      document.querySelector<HTMLButtonElement>("#monitoreo-iniciar");
+    const botonReintentarAutomatico =
+      document.querySelector<HTMLButtonElement>("#monitoreo-reintentar-automatico");
 
     const botonEditar =
       document.querySelector<HTMLButtonElement>("#monitoreo-editar");
@@ -802,7 +814,7 @@ try {
       !botonReintentar ||
       !formularioGeneral ||
       !estructuraAcademica ||
-      !botonIniciar ||
+      !botonReintentarAutomatico ||
       !botonEditar ||
       !notificacion
     ) {
@@ -1080,6 +1092,19 @@ try {
         etiquetaEstado.style.borderColor = color;
       }
 
+      const enlace = document.querySelector<HTMLAnchorElement>("#monitoreo-recursos-url");
+      const avisoEnlace = document.getElementById("monitoreo-recursos-vacio");
+      const url = enlaceSeguroMonitoreo(registro.recursos_url);
+      if (enlace) {
+        if (url) enlace.href = url;
+        else enlace.removeAttribute("href");
+        enlace.classList.toggle("hidden", !url);
+      }
+      if (avisoEnlace) {
+        avisoEnlace.textContent = registro.recursos_url ? "Enlace no válido" : "Sin enlace registrado";
+        avisoEnlace.classList.toggle("hidden", Boolean(url));
+      }
+
       registroMonitoreoActual = {
         id: registro.id,
         curso_semestre_id: registro.curso_semestre_id,
@@ -1087,6 +1112,7 @@ try {
         di_id: registro.di_id,
         estado_mdi_id: registro.estado_mdi_id,
         observacion_monitoreo: registro.observacion_monitoreo,
+        recursos_url: registro.recursos_url,
         created_at: registro.created_at,
         updated_at: registro.updated_at,
       };
@@ -1406,30 +1432,11 @@ try {
       notificacion!.classList.toggle("hidden", !mensaje);
     }
 
-    // =================================================
-    // ABRIR FORMULARIO DE CREACION
-    // =================================================
-
-    botonIniciar.addEventListener("click", () => {
-      if (
-        !cursoActual ||
-        guardandoMonitoreo ||
-        estadoConsultaActual !== "sin-registro"
-      ) {
-        return;
+    // Recuperar el monitoreo automatico si faltara en la consulta.
+    botonReintentarAutomatico.addEventListener("click", () => {
+      if (cursoActual && !guardandoMonitoreo && estadoConsultaActual === "sin-registro") {
+        void consultarCurso({ ...cursoActual });
       }
-
-      formularioGeneral!.dispatchEvent(
-        new CustomEvent("monitoreo:general-abrir", {
-          detail: {
-            curso_semestre_id: cursoActual.id,
-
-            nombre_curso: cursoActual.etiqueta,
-
-            registro: null,
-          },
-        }),
-      );
     });
 
     // =================================================
@@ -1464,159 +1471,6 @@ try {
         }),
       );
     });
-
-    // =================================================
-    // GUARDAR NUEVO MONITOREO
-    // =================================================
-
-    async function crearMonitoreoGeneral(
-      solicitud: SolicitudGuardarMonitoreoGeneral,
-    ): Promise<void> {
-      if (
-        guardandoMonitoreo ||
-        !cursoActual ||
-        estadoConsultaActual !== "sin-registro" ||
-        solicitud.registro !== null ||
-        solicitud.curso_semestre_id !== cursoActual.id
-      ) {
-        actualizarEstadoFormularioGeneral({
-          guardando: false,
-          bloquearGuardado: true,
-          error: "La operación no corresponde al curso seleccionado.",
-          permitirRecarga: true,
-        });
-
-        return;
-      }
-
-      const cursoGuardado = { ...cursoActual };
-
-      guardandoMonitoreo = true;
-
-      botonIniciar!.disabled = true;
-
-      actualizarEstadoFormularioGeneral({
-        guardando: true,
-        error: "",
-        aviso: "",
-        errores: {},
-        permitirRecarga: false,
-      });
-
-      const datos: CrearMonitoreoCurso = {
-        curso_semestre_id: cursoGuardado.id,
-
-        empresa_id: solicitud.datos.empresa_id,
-
-        di_id: solicitud.datos.di_id,
-
-        estado_mdi_id: solicitud.datos.estado_mdi_id,
-
-        observacion_monitoreo: solicitud.datos.observacion_monitoreo,
-      };
-
-      try {
-        const respuesta = await registrarMonitoreoCurso(datos);
-
-        if (
-          !respuesta.datos?.id ||
-          respuesta.datos.curso_semestre_id !== cursoGuardado.id
-        ) {
-          throw new Error("RESPUESTA_CREACION_INCONSISTENTE");
-        }
-
-        actualizarEstadoFormularioGeneral({
-          guardando: false,
-          bloquearGuardado: true,
-        });
-
-        cerrarFormularioGeneral();
-
-        // Recuperar nuevamente el registro desde el
-        // servidor. No construir datos localmente.
-
-        if (cursoActual?.id === cursoGuardado.id) {
-          await consultarCurso(cursoGuardado);
-
-          if (cursoActual?.id === cursoGuardado.id) {
-            mostrarNotificacion(
-              respuesta.mensaje ||
-                "Monitoreo académico registrado correctamente.",
-            );
-          }
-        }
-      } catch (error) {
-        if (error instanceof ErrorClienteMonitoreo) {
-          // Un conflicto puede indicar que el curso
-          // ya fue registrado por otra solicitud.
-
-          if (
-            error.estadoHTTP === 409 ||
-            error.esErrorConexion ||
-            error.estadoHTTP >= 500 ||
-            error.estadoHTTP === 0 ||
-            error.codigo === "RESPUESTA_NO_JSON" ||
-            error.codigo === "RESPUESTA_INVALIDA"
-          ) {
-            actualizarEstadoFormularioGeneral({
-              guardando: false,
-              bloquearGuardado: true,
-              permitirRecarga: true,
-
-              error: error.message,
-
-              aviso:
-                "Recargue la información antes de intentar guardar nuevamente.",
-            });
-
-            return;
-          }
-
-          if (error.esAccesoDenegado) {
-            actualizarEstadoFormularioGeneral({
-              guardando: false,
-              bloquearGuardado: true,
-
-              error:
-                "El acceso al monitoreo no está disponible en este entorno.",
-            });
-
-            return;
-          }
-
-          actualizarEstadoFormularioGeneral({
-            guardando: false,
-            bloquearGuardado: false,
-            error: error.message,
-            errores: error.errores,
-          });
-
-          return;
-        }
-
-        // Ante una respuesta inesperada no se debe
-        // repetir automaticamente la escritura.
-
-        actualizarEstadoFormularioGeneral({
-          guardando: false,
-          bloquearGuardado: true,
-          permitirRecarga: true,
-
-          error: "No fue posible confirmar el resultado del registro.",
-
-          aviso:
-            "Consulte nuevamente el curso antes de intentar otra operación.",
-        });
-      } finally {
-        guardandoMonitoreo = false;
-
-        botonIniciar!.disabled = false;
-
-        botonEditar!.disabled =
-          (estadoConsultaActual as EstadoConsulta) !== "con-registro" ||
-          registroMonitoreoActual === null;
-      }
-    }
 
     // =================================================
     // ACTUALIZAR MONITOREO EXISTENTE
@@ -1677,6 +1531,10 @@ try {
         registroOriginal.observacion_monitoreo
       ) {
         datos.observacion_monitoreo = solicitud.datos.observacion_monitoreo;
+      }
+
+      if (solicitud.datos.recursos_url !== registroOriginal.recursos_url) {
+        datos.recursos_url = solicitud.datos.recursos_url;
       }
 
       // No generar una nueva version cuando no
@@ -1833,11 +1691,7 @@ try {
           return;
         }
 
-        if (solicitud.detail.registro === null) {
-          void crearMonitoreoGeneral(solicitud.detail);
-        } else {
-          void editarMonitoreoGeneral(solicitud.detail);
-        }
+        void editarMonitoreoGeneral(solicitud.detail);
       },
     );
 

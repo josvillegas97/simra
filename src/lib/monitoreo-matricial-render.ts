@@ -19,6 +19,8 @@ import {
   calcularAvanceSesionMatricial,
 } from "./monitoreo-matricial.ts";
 
+import { enlaceSeguroMonitoreo, MAX_ENLACE_RECURSOS } from "./monitoreo-enlaces.ts";
+
 import { esTransicionRecursoPermitidaConTI } from "./monitoreo-estados-recurso.ts";
 
 import {
@@ -45,16 +47,9 @@ import {
 // 1. DEFINICION DE COLUMNAS
 // =====================================================
 
-const COLUMNAS_GENERALES = [
-  "EMP",
-  "Curso",
-  "Facultad",
-  "Carrera",
-  "Ciclo",
-  "Docente",
-  "Estado MDI",
-  "DI",
-];
+const COLUMNAS_GENERALES = COLUMNAS_GENERALES_MATRICIALES.map(
+  (columna) => columna.etiqueta,
+);
 
 const COLUMNAS_SESION = COLUMNAS_DETALLADAS_SESION_MATRICIALES.map(
   (columna) => columna.etiqueta,
@@ -244,18 +239,59 @@ function renderizarDatosGenerales(
 
   celdaCurso.dataset.cursoSemestreId = curso.id;
 
+  const carpeta = enlaceSeguroMonitoreo(curso.carpeta_url);
+  if (carpeta) {
+    const enlace = document.createElement("a");
+    enlace.href = carpeta;
+    enlace.target = "_blank";
+    enlace.rel = "noopener noreferrer";
+    enlace.className = "matriz-enlace-externo";
+    enlace.textContent = curso.nombre_curso;
+    enlace.title = "Abrir carpeta del curso";
+    celdaCurso.replaceChildren(enlace);
+  }
+
   if (!monitoreo) {
     const aviso = document.createElement("div");
 
     aviso.className = "matriz-celda-secundaria";
 
-    aviso.textContent = "Pendiente de monitoreo";
+    aviso.textContent = "Monitoreo automático no disponible";
 
     celdaCurso.append(aviso);
   }
 
   if (!configuracion.mostrar_datos_generales) {
     return;
+  }
+
+  const celdaRecursos = crearCelda(filaHTML, null, "", cantidadFilas);
+  const editorRecursos = crearObservacionMatricial({
+    entidad: "curso",
+    campo: "recursos_url",
+    registro_id: monitoreo?.id ?? null,
+    curso_semestre_id: curso.id,
+    updated_at: monitoreo?.updated_at ?? null,
+    valor: monitoreo?.recursos_url ?? null,
+    maxlength: MAX_ENLACE_RECURSOS,
+    placeholder: "Asignar enlace...",
+    bloqueado: !monitoreo || !monitoreo.updated_at,
+  });
+  editorRecursos.rows = 1;
+  editorRecursos.setAttribute("aria-label", "Enlace de recursos de " + curso.nombre_curso);
+  editorRecursos.title = "Pegue el enlace y salga del campo para guardar.";
+  celdaRecursos.replaceChildren(editorRecursos);
+
+  const recursos = enlaceSeguroMonitoreo(monitoreo?.recursos_url);
+  if (recursos) {
+    const enlace = document.createElement("a");
+    enlace.href = recursos;
+    enlace.target = "_blank";
+    enlace.rel = "noopener noreferrer";
+    enlace.className = "matriz-enlace-externo matriz-enlace-recursos";
+    enlace.dataset.matrizNoExportar = "true";
+    enlace.textContent = "Abrir recursos";
+    celdaRecursos.append(enlace);
   }
 
   crearCelda(filaHTML, curso.nombre_facultad, "", cantidadFilas);
@@ -1622,7 +1658,9 @@ export function renderizarMatrizMonitoreo(
         ...columna,
 
         ancho_predeterminado:
-          columna.id === "general:curso" || columna.id === "general:emp"
+          columna.id === "general:curso" ||
+          columna.id === "general:emp" ||
+          columna.id === "general:recursos"
             ? columna.ancho_predeterminado
             : ancho,
       })),
@@ -1682,7 +1720,7 @@ export function renderizarMatrizMonitoreo(
   }
 
   for (const nombre of generales) {
-    agregarColumna(nombre === "Curso" ? 240 : nombre === "EMP" ? 100 : ancho);
+    agregarColumna(nombre === "Curso" ? 240 : nombre === "EMP" ? 100 : nombre === "Enlace de recursos" ? 220 : ancho);
   }
 
   const cantidadColumnasSesiones =

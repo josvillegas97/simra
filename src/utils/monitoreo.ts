@@ -10,6 +10,8 @@ import {
   esOrdenMonitoreo,
 } from "./monitoreo-catalogos.ts";
 
+import { esEnlaceRecursosValido } from "../lib/monitoreo-enlaces.ts";
+
 import type { ResultadoValidacionMonitoreo } from "../types/monitoreo-catalogos.ts";
 
 import type {
@@ -42,6 +44,7 @@ type ReglaCampo =
   | "uuid_nullable"
   | "texto"
   | "texto_nullable"
+  | "enlace_nullable"
   | "entero"
   | "booleano"
   | "booleano_nullable"
@@ -66,6 +69,7 @@ const CONFIGURACION: Record<TablaMonitoreo, ConfiguracionTabla> = {
       di_id: "uuid_nullable",
       estado_mdi_id: "uuid_nullable",
       observacion_monitoreo: "texto_nullable",
+      recursos_url: "enlace_nullable",
     },
     obligatorios: ["curso_semestre_id"],
     inmutables: ["curso_semestre_id"],
@@ -303,6 +307,21 @@ function validarCampo(
       datos[campo] = valor.trim() === "" ? null : valor.trim();
 
       return;
+
+    case "enlace_nullable": {
+      if (valor === null || (typeof valor === "string" && valor.trim() === "")) {
+        datos[campo] = null;
+        return;
+      }
+
+      if (typeof valor !== "string" || !esEnlaceRecursosValido(valor.trim())) {
+        errores[campo] = "Ingrese un enlace HTTP o HTTPS válido, sin espacios, de hasta 2048 caracteres.";
+        return;
+      }
+
+      datos[campo] = valor.trim();
+      return;
+    }
 
     case "entero":
       if (!esOrdenMonitoreo(valor)) {

@@ -40,6 +40,7 @@ const COLUMNAS: Record<TablaMonitoreo, string> = {
     di_id,
     estado_mdi_id,
     observacion_monitoreo,
+    recursos_url,
     created_at,
     updated_at
   `,

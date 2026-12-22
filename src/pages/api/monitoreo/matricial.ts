@@ -11,6 +11,7 @@ import type { FiltrosAcademicosMonitoreo } from "../../../lib/monitoreo-filtros.
 import type { ResultadoConsultaMatricial } from "../../../types/monitoreo-matricial.ts";
 
 import {
+  buscarCursosMonitoreo,
   construirOpcionesCursosMonitoreo,
   filtrarCursosMonitoreo,
   normalizarFiltrosAcademicos,
@@ -39,6 +40,7 @@ const PARAMETROS_CONSULTA = [
   "escuela_id",
   "ciclo",
   "curso_semestre_id",
+  "busqueda",
   "pagina",
 ] as const;
 
@@ -108,6 +110,14 @@ export const GET: APIRoute = async ({ url }) => {
       curso_semestre_id: obtenerFiltroUUID(parametros, "curso_semestre_id"),
     };
 
+    const busqueda = parametros.get("busqueda") ?? "";
+    if (busqueda.length > 150 || /[\u0000-\u001f\u007f]/.test(busqueda)) {
+      throw new ErrorMonitoreo(
+        "FILTRO_INVALIDO",
+        "La búsqueda del curso no es válida.",
+      );
+    }
+
     const pagina = obtenerPagina(parametros);
 
     // ===============================================
@@ -153,7 +163,10 @@ export const GET: APIRoute = async ({ url }) => {
 
     const opcionesCursos = construirOpcionesCursosMonitoreo(catalogos);
 
-    let cursos = filtrarCursosMonitoreo(opcionesCursos, filtros);
+    let cursos = buscarCursosMonitoreo(
+      filtrarCursosMonitoreo(opcionesCursos, filtros),
+      busqueda,
+    );
 
     // El filtro individual de curso debe
     // aplicarse explicitamente.

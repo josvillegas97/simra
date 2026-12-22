@@ -37,6 +37,7 @@ export interface MonitoreoCurso extends RegistroMonitoreo {
   di_id: UUID | null;
   estado_mdi_id: UUID | null;
   observacion_monitoreo: string | null;
+  recursos_url: string | null;
 }
 
 export interface CrearMonitoreoCurso {
@@ -45,6 +46,7 @@ export interface CrearMonitoreoCurso {
   di_id?: UUID | null;
   estado_mdi_id?: UUID | null;
   observacion_monitoreo?: string | null;
+  recursos_url?: string | null;
 }
 
 export type ActualizarMonitoreoCurso = Partial<

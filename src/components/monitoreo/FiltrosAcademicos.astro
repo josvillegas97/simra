@@ -189,39 +189,34 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
         </select>
       </div>
 
-      <!-- BUSCADOR Y SELECTOR DE CURSOS -->
+      <!-- CURSO CON BUSQUEDA SENSITIVA -->
 
       {mostrarCurso && (
         <>
           <div class="md:col-span-2">
             <label for={`${id}-buscar`} class={claseEtiqueta}>
-              Buscar curso
-            </label>
-
-            <input
-              id={`${id}-buscar`}
-              type="search"
-              data-buscar-curso
-              class={claseCampo}
-              placeholder="Código o nombre del curso"
-              autocomplete="off"
-              disabled={!filtros.semestre_id}
-            />
-          </div>
-
-          <div class="md:col-span-2">
-            <label for={`${id}-curso`} class={claseEtiqueta}>
               Curso académico
               <span class="text-red-600">*</span>
             </label>
 
+            <input
+              id={`${id}-buscar`}
+              type="text"
+              data-buscar-curso
+              class={claseCampo}
+              placeholder="Escribe el nombre o código del curso..."
+              autocomplete="off"
+              maxlength="150"
+              aria-required="true"
+              disabled={!filtros.semestre_id}
+            />
             <select
               id={`${id}-curso`}
               name="curso_semestre_id"
               data-campo-filtro="curso_semestre_id"
-              class={claseCampo}
+              hidden
+              class="hidden"
               disabled={!filtros.semestre_id}
-              required
             >
               <option value="">Seleccione un curso</option>
 
@@ -297,6 +292,8 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
     obtenerCursoSeleccionadoMonitoreo,
     buscarCursosMonitoreo,
   } from "../../lib/monitoreo-filtros";
+
+  import { conectarBuscadorCursoMonitoreo } from "../../lib/monitoreo-buscador-curso";
 
   import type {
     CatalogosFiltrosMonitoreo,
@@ -400,6 +397,9 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
     raiz.dataset.inicializado = "true";
 
     let busqueda = "";
+    const buscadorCurso = curso && buscador
+      ? conectarBuscadorCursoMonitoreo(buscador, curso)
+      : null;
 
     // =================================================
     // 8. ACTUALIZAR OPCIONES DE UN SELECT
@@ -505,12 +505,10 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
 
       ciclo!.disabled = !filtros.semestre_id || opciones.ciclos.length === 0;
 
-      if (buscador) {
-        buscador.disabled =
-          !filtros.semestre_id || opciones.cursos.length === 0;
-
-        buscador.value = busqueda;
-      }
+      buscadorCurso?.sincronizar(
+        busqueda,
+        !filtros.semestre_id || opciones.cursos.length === 0,
+      );
 
       const cantidad = cursosVisibles.length;
 
@@ -547,9 +545,9 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
       campo.addEventListener("change", () => {
         const nombre = campo.dataset.campoFiltro as CampoFiltroAcademico;
 
-        if (nombre !== "curso_semestre_id") {
-          busqueda = "";
-        }
+        // Al seleccionar un curso concreto, conservar solo su UUID.
+        busqueda = "";
+        buscadorCurso?.cerrar();
 
         filtros = actualizarFiltroAcademico(
           catalogos,
@@ -570,6 +568,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
 
     buscador?.addEventListener("input", () => {
       busqueda = buscador.value;
+      filtros = { ...filtros, curso_semestre_id: "" };
 
       renderizar();
 
@@ -582,6 +581,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
 
     botonLimpiar.addEventListener("click", () => {
       filtros = crearFiltrosAcademicosVacios();
+      buscadorCurso?.cerrar();
 
       busqueda = "";
 

@@ -3,6 +3,8 @@
 // CONTROLADOR DE EVENTOS DE EDICION
 // =====================================================
 
+import { esEnlaceRecursosValido } from "./monitoreo-enlaces.ts";
+
 import type {
   CambioCeldaMatricial,
   ControlEditableMatricial,
@@ -70,6 +72,16 @@ export function inicializarEdicionMatricial(
 
       eventos.alError("Seleccione una opción oficial activa.");
 
+      return;
+    }
+
+    if (
+      cambio.campo === "recursos_url" &&
+      cambio.valor_nuevo !== null &&
+      !esEnlaceRecursosValido(cambio.valor_nuevo)
+    ) {
+      restaurarControlMatricial(control);
+      eventos.alError("Ingrese un enlace HTTP o HTTPS válido, sin espacios.");
       return;
     }
 
@@ -201,7 +213,7 @@ export function inicializarEdicionMatricial(
 
       if (
         control instanceof HTMLTextAreaElement &&
-        evento.ctrlKey &&
+        (evento.ctrlKey || control.dataset.campo === "recursos_url") &&
         evento.key === "Enter"
       ) {
         evento.preventDefault();

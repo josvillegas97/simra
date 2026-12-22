@@ -993,3 +993,35 @@ test("62 - Consultar matriz sin filtro de ciclo", async () => {
     },
   );
 });
+
+test("ETAPA 38 - Enviar búsqueda de curso y conservar filtros matriciales", async () => {
+  await comprobarGET(
+    () => cliente.consultarMonitoreoMatricial({
+      semestre_id: ID,
+      facultad_id: ID2,
+      escuela_id: ID3,
+      ciclo: "2",
+      curso_semestre_id: "",
+      busqueda: "Gestión académica",
+      pagina: 2,
+    }),
+    "matricial",
+    {
+      semestre_id: ID,
+      facultad_id: ID2,
+      escuela_id: ID3,
+      ciclo: "2",
+      busqueda: "Gestión académica",
+      pagina: "2",
+    },
+  );
+});
+
+test("ETAPA 38 - Guardar enlace de recursos con la versión del curso", async () => {
+  const datos = { recursos_url: "https://example.org/recursos" };
+  await comprobarPOST(
+    () => cliente.guardarMonitoreoCurso(REGISTRO, datos),
+    "cursos",
+    { accion: "actualizar", id: ID, updated_at: VERSION, datos },
+  );
+});

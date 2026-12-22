@@ -160,14 +160,17 @@ test("Integracion academica SIMRA-TEST", async (t) => {
   // 4. VERIFICACIONES PREVIAS
   // =================================================
 
-  await paso("01 - Verificar curso sin monitoreo previo", async () => {
-    const registro = await exito(`cursos?curso_semestre_id=${ID.curso}`);
+  await paso("01 - Verificar monitoreo automático vacío del curso de prueba", async () => {
+    const registro = await exito(`cursos?curso_semestre_id=${ID.curso}&detalle=true`);
 
-    assert.equal(
-      registro,
-      null,
-      "El curso ya tiene monitoreo. No repetir el script.",
-    );
+    assert.ok(registro, "El curso debe tener monitoreo automático (migración 058).");
+    assert.equal(registro.curso_semestre_id, ID.curso);
+    for (const campo of ["empresa_id", "di_id", "estado_mdi_id", "observacion_monitoreo", "recursos_url"]) {
+      assert.equal(registro[campo], null, "El curso ya tiene información: no repetir el script.");
+    }
+    assert.equal(registro.unidades.length, 0);
+    assert.equal(registro.lms, null);
+    curso = registro;
   });
 
   await paso("02 - Verificar curso sin informacion LMS", async () => {
@@ -210,9 +213,8 @@ test("Integracion academica SIMRA-TEST", async (t) => {
   // 5. MONITOREO DE CURSO
   // =================================================
 
-  await paso("05 - Crear monitoreo de curso", async () => {
-    curso = await crear("cursos", {
-      curso_semestre_id: ID.curso,
+  await paso("05 - Completar monitoreo automático del curso", async () => {
+    curso = await actualizar("cursos", curso, {
       empresa_id: ID.empresa,
       di_id: ID.di,
       estado_mdi_id: ID.mdi,

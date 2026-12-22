@@ -988,6 +988,8 @@ export function consultarMonitoreoMatricial(
 
       curso_semestre_id: filtros.curso_semestre_id || undefined,
 
+      busqueda: filtros.busqueda || undefined,
+
       pagina: filtros.pagina ?? 1,
     },
 

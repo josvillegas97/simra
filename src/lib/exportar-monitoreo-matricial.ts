@@ -23,7 +23,7 @@ import {
 } from "./monitoreo-matricial.ts";
 
 import { renderizarMatrizMonitoreo } from "./monitoreo-matricial-render.ts";
-import { COLUMNAS_DETALLADAS_SESION_MATRICIALES } from "./monitoreo-matricial-columnas.ts";
+import { COLUMNAS_DETALLADAS_SESION_MATRICIALES, COLUMNAS_GENERALES_MATRICIALES } from "./monitoreo-matricial-columnas.ts";
 
 // =====================================================
 // 1. CONTRATOS Y LIMITES
@@ -203,7 +203,7 @@ function validarDimensiones(
   const compacto = configuracion.modo === "compacto";
 
   const columnas =
-    (configuracion.mostrar_datos_generales ? 8 : 1) +
+    (configuracion.mostrar_datos_generales ? COLUMNAS_GENERALES_MATRICIALES.length : 1) +
     sesiones.length *
       (compacto ? 1 : COLUMNAS_DETALLADAS_SESION_MATRICIALES.length) +
     (configuracion.mostrar_lms ? 5 : 0);
@@ -328,7 +328,7 @@ function obtenerTextoNodo(nodo: Node): string {
 
   if (
     nodo instanceof HTMLElement &&
-    (nodo.hidden || nodo.classList.contains("matriz-redimensionador"))
+    (nodo.hidden || nodo.dataset.matrizNoExportar === "true" || nodo.classList.contains("matriz-redimensionador"))
   ) {
     return "";
   }

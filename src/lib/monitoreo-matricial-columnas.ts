@@ -41,6 +41,13 @@ export const COLUMNAS_GENERALES_MATRICIALES = [
   },
 
   {
+    id: "general:recursos",
+    etiqueta: "Enlace de recursos",
+    ancho_predeterminado: 220,
+    ocultable: true,
+  },
+
+  {
     id: "general:facultad",
     etiqueta: "Facultad",
     ancho_predeterminado: 120,

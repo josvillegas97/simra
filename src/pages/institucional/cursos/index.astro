@@ -1046,6 +1046,9 @@ const periodosOrdenados = [...periodos].sort((a, b) => {
         );
       }
       if (tipo === "curso") dependiente(fac, esc);
+      // Habilitar las opciones del semestre antes de que el buscador
+      // sincronice el UUID y el nombre al abrir el modal.
+      if (tipo === "periodo") actualizarCursosDisponibles(true);
       d.showModal();
     }
     get("nuevo-curso")?.addEventListener("click", () => abrir("curso"));
@@ -1072,9 +1075,6 @@ const periodosOrdenados = [...periodos].sort((a, b) => {
       );
     dependiente(fac, esc);
     dependiente(ff, fe);
-    document
-      .querySelectorAll<HTMLDialogElement>('dialog[data-error="true"]')
-      .forEach((d) => d.showModal());
     // Eliminación de cursos y asociaciones
 
     const modalEliminar = get<HTMLDialogElement>("modal-eliminar")!;
@@ -1184,6 +1184,10 @@ const periodosOrdenados = [...periodos].sort((a, b) => {
       );
     }
 
+    // Preparar opciones antes de inicializar el buscador personalizado,
+    // también si el servidor devuelve el formulario con un error.
+    actualizarCursosDisponibles(true);
+
     // Activar el buscador reutilizable.
 
     convertirSelectEnBuscador(
@@ -1197,21 +1201,10 @@ const periodosOrdenados = [...periodos].sort((a, b) => {
       actualizarCursosDisponibles(false),
     );
 
-    // Actualizar al abrir el modal.
-
-    const observadorPeriodoCursos = new MutationObserver(() => {
-      if (modalPeriodoCursos.open) {
-        actualizarCursosDisponibles(true);
-      }
-    });
-
-    observadorPeriodoCursos.observe(modalPeriodoCursos, {
-      attributes: true,
-      attributeFilter: ["open"],
-    });
-
-    // Inicializar si el modal ya esta abierto.
-
-    actualizarCursosDisponibles(true);
+    // Abrir formularios con errores solo después de preparar sus selectores.
+    // Las aperturas normales sincronizan las opciones en abrir().
+    document
+      .querySelectorAll<HTMLDialogElement>('dialog[data-error="true"]')
+      .forEach((d) => d.showModal());
   </script>
 </AdminLayout>

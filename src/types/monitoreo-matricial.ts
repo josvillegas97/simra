@@ -35,6 +35,7 @@ export interface DocenteMonitoreoMatricial {
 
 export interface CursoInstitucionalMatricial extends OpcionCursoMonitoreo {
   nombre_curso: string;
+  carpeta_url: string | null;
 
   nombre_facultad: string;
 
@@ -60,6 +61,7 @@ export interface FilaMonitoreoMatricial {
 // =====================================================
 
 export interface SolicitudMonitoreoMatricial extends FiltrosAcademicosMonitoreo {
+  busqueda?: string;
   pagina?: number;
 }
 

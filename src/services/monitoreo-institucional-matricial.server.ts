@@ -73,6 +73,7 @@ export async function obtenerCursosInstitucionalesMatriciales(
   // ===================================================
 
   const asignaciones: AsignacionMatricial[] = [];
+  const carpetasPorCurso = new Map<string, string | null>();
 
   for (
     let posicion = 0;
@@ -80,6 +81,17 @@ export async function obtenerCursosInstitucionalesMatriciales(
     posicion += TAMANO_BLOQUE
   ) {
     const bloque = idsCursos.slice(posicion, posicion + TAMANO_BLOQUE);
+
+    const { data: carpetas, error: errorCarpetas } = await supabase
+      .from("cursos_semestre")
+      .select("id,carpeta_url")
+      .in("id", bloque);
+
+    if (errorCarpetas) throw errorCarpetas;
+
+    for (const registro of carpetas ?? []) {
+      carpetasPorCurso.set(registro.id, registro.carpeta_url);
+    }
 
     for (let inicio = 0; ; inicio += TAMANO_PAGINA) {
       const { data, error } = await supabase
@@ -214,6 +226,7 @@ export async function obtenerCursosInstitucionalesMatriciales(
       ...curso,
 
       nombre_curso: registroCurso?.nombre ?? curso.etiqueta,
+      carpeta_url: carpetasPorCurso.get(curso.id) ?? null,
 
       nombre_facultad: facultad?.nombre ?? "",
 

@@ -252,9 +252,12 @@ try {
     ConfiguracionVisualMatricial,
   } from "../../../types/monitoreo-matricial";
 
+  import { conectarBuscadorCursoMonitoreo } from "../../../lib/monitoreo-buscador-curso";
+
   import {
     crearFiltrosAcademicosVacios,
     actualizarFiltroAcademico,
+    buscarCursosMonitoreo,
     obtenerOpcionesFiltrosMonitoreo,
   } from "../../../lib/monitoreo-filtros";
 
@@ -378,6 +381,9 @@ try {
       "#formulario-filtros-matricial",
     );
 
+    const busquedaCurso = raiz.querySelector<HTMLInputElement>("#matricial-busqueda");
+    const selectorCurso = raiz.querySelector<HTMLSelectElement>("#matricial-curso");
+
     const botonConsultar = raiz.querySelector<HTMLButtonElement>(
       "#matricial-consultar",
     );
@@ -441,6 +447,8 @@ try {
 
     if (
       !formulario ||
+      !busquedaCurso ||
+      !selectorCurso ||
       !botonConsultar ||
       !botonLimpiar ||
       !cantidadDisponibles ||
@@ -487,7 +495,8 @@ try {
     // 4. ESTADO DEL MONITOREO MATRICIAL
     // ===============================================
 
-    let filtros = crearFiltrosAcademicosVacios();
+    let filtros = { ...crearFiltrosAcademicosVacios(), busqueda: "" };
+    const buscadorCurso = conectarBuscadorCursoMonitoreo(busquedaCurso, selectorCurso);
 
     let controladorConsulta: AbortController | null = null;
 
@@ -1427,7 +1436,15 @@ try {
 
       cargarOpciones("ciclo", opciones.ciclos, "Todos los ciclos");
 
-      cargarOpciones("curso_semestre_id", opciones.cursos, "Todos los cursos");
+      const cursosEncontrados = buscarCursosMonitoreo(opciones.cursos, filtros.busqueda);
+      if (
+        filtros.curso_semestre_id &&
+        !cursosEncontrados.some((curso) => curso.id === filtros.curso_semestre_id)
+      ) {
+        filtros.curso_semestre_id = "";
+      }
+      cargarOpciones("curso_semestre_id", cursosEncontrados, "Todos los cursos");
+      buscadorCurso.sincronizar(filtros.busqueda, !filtros.semestre_id);
 
       const semestreSeleccionado = Boolean(filtros.semestre_id);
 
@@ -1444,10 +1461,10 @@ try {
       }
 
       const total = filtros.curso_semestre_id
-        ? opciones.cursos.filter(
+        ? cursosEncontrados.filter(
             (curso) => curso.id === filtros.curso_semestre_id,
           ).length
-        : opciones.cursos.length;
+        : cursosEncontrados.length;
 
       if (cantidadDisponibles) {
         cantidadDisponibles.textContent = semestreSeleccionado
@@ -3683,6 +3700,7 @@ try {
         !requiereRecuperacionMatricial &&
         !escrituraDenegadaMatricial &&
         !administradorBorradoresMatriciales.tienePendientes() &&
+        !document.activeElement?.matches('textarea[data-campo="recursos_url"]') &&
         !raiz?.querySelector("dialog[open]"),
       );
     }
@@ -3724,6 +3742,7 @@ try {
 
       if (
         !sigueVigente() ||
+        !puedeSincronizarMatriz() ||
         resultadoActual !== resultadoAnterior ||
         JSON.stringify(resultadoActual) !== firmaAnterior ||
         JSON.stringify(filtros) !== firmaFiltros
@@ -3780,15 +3799,11 @@ try {
 
           cancelarConsulta();
 
-          filtros = actualizarFiltroAcademico(
-            catalogos,
-
-            filtros,
-
-            campo,
-
-            selector.value,
-          );
+          filtros = {
+            ...actualizarFiltroAcademico(catalogos, filtros, campo, selector.value),
+            busqueda: campo === "semestre_id" || campo === "curso_semestre_id" ? "" : filtros.busqueda,
+          };
+          buscadorCurso.cerrar();
 
           limpiarResultado();
 
@@ -3798,6 +3813,24 @@ try {
         },
       );
     }
+
+    // ===============================================
+    // 12.1. BUSQUEDA POR NOMBRE (misma consulta y exportacion)
+    // ===============================================
+
+    busquedaCurso.addEventListener("input", () => {
+      if (!puedeCambiarContextoMatricial()) {
+        actualizarInterfazFiltros();
+        mostrarNotificacion("Finalice los cambios antes de buscar otro curso.", "info");
+        return;
+      }
+
+      cancelarConsulta();
+      filtros = { ...filtros, curso_semestre_id: "", busqueda: busquedaCurso.value };
+      limpiarResultado();
+      mostrarNotificacion("", "info");
+      actualizarInterfazFiltros();
+    });
 
     // ===============================================
     // 13. LIMPIAR FILTROS
@@ -3820,7 +3853,8 @@ try {
 
         cancelarConsulta();
 
-        filtros = crearFiltrosAcademicosVacios();
+        filtros = { ...crearFiltrosAcademicosVacios(), busqueda: "" };
+        buscadorCurso.cerrar();
 
         limpiarResultado();
 

@@ -239,6 +239,28 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
           ></p>
         </div>
 
+        <!-- ENLACE DE RECURSOS -->
+        <div>
+          <label for={`${id}-recursos-url`} class={claseEtiqueta}>
+            Enlace de recursos
+          </label>
+          <input
+            id={`${id}-recursos-url`}
+            name="recursos_url"
+            data-campo-monitoreo="recursos_url"
+            type="url"
+            maxlength="2048"
+            class={claseCampo}
+            placeholder="https://..."
+            aria-describedby={`${id}-error-recursos-url`}
+          />
+          <p
+            id={`${id}-error-recursos-url`}
+            data-error-campo="recursos_url"
+            class="mt-1 hidden text-xs text-red-600"
+          ></p>
+        </div>
+
         <!-- OBSERVACIONES -->
 
         <div>
@@ -326,6 +348,8 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
 </div>
 
 <script>
+  import { esEnlaceRecursosValido } from "../../lib/monitoreo-enlaces.ts";
+
   // ===================================================
   // 6. TIPOS DEL COMPONENTE
   // ===================================================
@@ -347,6 +371,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
     di_id: string | null;
     estado_mdi_id: string | null;
     observacion_monitoreo: string | null;
+    recursos_url: string | null;
   }
 
   interface RegistroGeneral extends DatosFormulario {
@@ -399,6 +424,10 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
       '[data-campo-monitoreo="estado_mdi_id"]',
     );
 
+    const recursosUrl = raiz.querySelector<HTMLInputElement>(
+      '[data-campo-monitoreo="recursos_url"]',
+    );
+
     const observacion = raiz.querySelector<HTMLTextAreaElement>(
       '[data-campo-monitoreo="observacion_monitoreo"]',
     );
@@ -426,6 +455,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
       !di ||
       !mdi ||
       !observacion ||
+      !recursosUrl ||
       !botonGuardar ||
       !botonCancelar ||
       !botonCerrar ||
@@ -593,6 +623,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
       mdi!.disabled = guardando || bloqueado;
 
       observacion!.disabled = guardando || bloqueado;
+      recursosUrl!.disabled = guardando || bloqueado;
 
       botonGuardar!.disabled = guardando || bloqueado || contexto === null;
 
@@ -615,11 +646,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
       );
 
       if (textoGuardar) {
-        textoGuardar.textContent = guardando
-          ? "Guardando..."
-          : contexto?.registro
-            ? "Guardar cambios"
-            : "Iniciar monitoreo";
+        textoGuardar.textContent = guardando ? "Guardando..." : "Guardar cambios";
       }
     }
 
@@ -628,7 +655,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
     // =================================================
 
     function abrirFormulario(datos: AperturaFormulario): void {
-      if (guardando || modal!.open || !datos?.curso_semestre_id) {
+      if (guardando || modal!.open || !datos?.curso_semestre_id || !datos.registro) {
         return;
       }
 
@@ -676,13 +703,12 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
       );
 
       observacion!.value = registro?.observacion_monitoreo ?? "";
+      recursosUrl!.value = registro?.recursos_url ?? "";
 
       const titulo = raiz.querySelector<HTMLElement>("[data-titulo-monitoreo]");
 
       if (titulo) {
-        titulo.textContent = registro
-          ? "Editar monitoreo académico"
-          : "Iniciar monitoreo académico";
+        titulo.textContent = "Editar monitoreo académico";
       }
 
       const nombreCurso = raiz.querySelector<HTMLElement>(
@@ -799,6 +825,7 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
         di_id: di.value || null,
         estado_mdi_id: mdi.value || null,
         observacion_monitoreo: observacion.value.trim() || null,
+        recursos_url: recursosUrl.value.trim() || null,
       };
 
       const original = contexto.registro;
@@ -829,6 +856,10 @@ const claseEtiqueta = "mb-1 block text-sm font-medium text-gray-700";
         )
       ) {
         errores.estado_mdi_id = "Seleccione un estado MDI activo.";
+      }
+
+      if (datos.recursos_url !== null && !esEnlaceRecursosValido(datos.recursos_url)) {
+        errores.recursos_url = "Ingrese un enlace HTTP o HTTPS válido, sin espacios.";
       }
 
       if (datos.observacion_monitoreo?.includes("\0")) {
